@@ -89,6 +89,9 @@ main(int argc,
     return 0;
   }
   else {
+    // Fill in executable for 'info nameofexecutable/ in tcl9.
+    Tcl_FindExecutable(argv[0]);
+
     // Set argc to 1 so Tcl_Main doesn't source any files.
     // Store argc and argv in static variables for tclAppInit.
     cmd_argc = argc;
