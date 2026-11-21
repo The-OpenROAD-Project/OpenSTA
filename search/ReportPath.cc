@@ -738,9 +738,13 @@ ReportPath::reportFull(const PathEndPathDelay *end) const
       else {
         Arrival tgt_clk_delay = end->targetClkDelay(this);
         Arrival tgt_clk_arrival = delaySum(tgt_clk_delay, delay, this);
-        if (!delayZero(tgt_clk_delay, this))
-          reportLine(clkNetworkDelayIdealProp(isPropagated(tgt_clk_path)),
-                     tgt_clk_delay, tgt_clk_arrival, early_late);
+        if (!delayZero(tgt_clk_delay, this)) {
+          bool tgt_propagated = tgt_clk_path
+            ? isPropagated(tgt_clk_path)
+            : false;
+          reportLine(clkNetworkDelayIdealProp(tgt_propagated), tgt_clk_delay,
+                     tgt_clk_arrival, early_late);
+        }
         reportClkUncertainty(end, tgt_clk_arrival);
         reportCommonClkPessimism(end, tgt_clk_arrival);
       }

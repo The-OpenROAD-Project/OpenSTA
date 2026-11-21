@@ -215,6 +215,18 @@ protected:
   static float outputDelayMargin(OutputDelay *output_delay,
                                  const Path *path,
                                  const StaState *sta);
+  static Delay outputDelayTgtClkDelay(const OutputDelay *output_delay,
+                                      const Path *path,
+                                      const ClockEdge *tgt_clk_edge,
+                                      const TimingRole *check_role,
+                                      const StaState *sta);
+  // returns insertion, latency.
+  static std::pair<Delay, Delay>
+  outputDelayTgtClkLatencyInsertion(const OutputDelay *output_delay,
+                                    const Path *path,
+                                    const ClockEdge *tgt_clk_edge,
+                                    const TimingRole *check_role,
+                                    const StaState *sta);
   static float pathDelaySrcClkOffset(const Path *path,
                                      PathDelay *path_delay,
                                      Arrival src_clk_arrival,
@@ -544,6 +556,7 @@ public:
   const ClockEdge *targetClkEdge(const StaState *sta) const override;
   float targetClkTime(const StaState *sta) const override;
   float targetClkOffset(const StaState *sta) const override;
+  Delay targetClkDelay(const StaState *sta) const override;
   TimingArc *checkArc() const override { return check_arc_; }
   Required requiredTime(const StaState *sta) const override;
   int exceptPathCmp(const PathEnd *path_end,
