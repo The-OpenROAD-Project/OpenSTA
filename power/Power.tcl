@@ -284,6 +284,8 @@ define_cmd_args "read_vcd" \
   }
 
 proc read_vcd { args } {
+  variable vcd_null_time
+
   parse_key_args "read_vcd" args \
     keys {-scope -mode -begin_time -end_time} flags {}
 
@@ -294,11 +296,11 @@ proc read_vcd { args } {
     set scope $keys(-scope)
   }
   set mode [parse_mode keys]
-  set begin_time $sta::vcd_null_time
+  set begin_time $vcd_null_time
   if { [info exists keys(-begin_time)] } {
     set begin_time $keys(-begin_time)
   }
-  set end_time $sta::vcd_null_time
+  set end_time $vcd_null_time
   if { [info exists keys(-end_time)] } {
     set end_time $keys(-end_time)
   }
