@@ -788,21 +788,26 @@ proc sta_cmd_unknown { args } {
   return [uplevel 1 [list ::unknown {*}$args]]
 }
 
-# tcl9 'flie nativename' does not expand ~ in filenames.
-# tcl8 does not have  'file_tilde_expand'.
 proc file_tilde_expand { path } {
-  if { ![string match "~*" $path] } {
-    return $path
+  if {[llength [info commands ::tcl::file::tildeexpand]]} {
+    # tcl9
+    return [file tildeexpand $path]
+  } else {
+    # tcl8 does not have  'file tildeexpand'.
+    if { ![string match "~*" $path] } {
+      return $path
+    }
+    # Preserve trailing slash if present, since [file normalize] strips it
+    # on non-root paths
+    set has_slash [string match "*/" $path]
+    set expanded [file normalize $path]
+    if { $has_slash && ![string match "*/" $expanded] } {
+      append expanded "/"
+    }
+    return $expanded
   }
-  # Preserve trailing slash if present, since [file normalize] strips it on non-root paths
-  set has_slash [string match "*/" $path]
-  set expanded [file normalize $path]
-  if { $has_slash && ![string match "*/" $expanded] } {
-    append expanded "/"
-  }
-  return $expanded
 }
-
+  
 # sta namespace end
 }
 
