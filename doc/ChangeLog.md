@@ -3,6 +3,11 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/11/21
+
+The cmake build no longer enables tclreadline by default because
+version 2.3.8 is not compatible with tcl9.
+
 ## 2026/11/16
 
 The read_liberty command no longer supports -min/-max flags. Use define_scene instead.
