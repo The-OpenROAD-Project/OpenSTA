@@ -41,7 +41,7 @@ Files compressed with gzip are automatically uncompressed.} \
   }
 
 proc_redirect read_verilog {
-  read_verilog_cmd [file nativename [lindex $args 0]]
+  read_verilog_cmd [file_tilde_expand [lindex $args 0]]
 }
 
 define_cmd_args "write_verilog" {[-include_pwr_gnd]\
@@ -67,7 +67,7 @@ proc write_verilog { args } {
   }
   set include_pwr_gnd [info exists flags(-include_pwr_gnd)]
   check_argc_eq1 "write_verilog" $args
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   write_verilog_cmd $filename $include_pwr_gnd $remove_cells
 }
 

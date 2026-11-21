@@ -53,7 +53,7 @@ proc_redirect read_sdc {
 
   check_argc_eq1 "read_sdc" $args
   set echo [info exists flags(-echo)]
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
 
   set prev_unknown [namespace eval :: { namespace unknown }]
   namespace eval :: { namespace unknown sta::sta_sdc_unknown }
@@ -150,7 +150,7 @@ proc write_sdc { args } {
   }
   check_positive_integer "-digits" $digits
 
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   set gzip [info exists flags(-gzip)]
   set no_timestamp [info exists flags(-no_timestamp)]
   set map_hpins [info exists flags(-map_hpins)]

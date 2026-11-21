@@ -290,7 +290,7 @@ proc read_vcd { args } {
     keys {-scope -mode -begin_time -end_time} flags {}
 
   check_argc_eq1 "read_vcd" $args
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   set scope ""
   if { [info exists keys(-scope)] } {
     set scope $keys(-scope)
@@ -320,7 +320,7 @@ proc read_saif { args } {
   parse_key_args "read_saif" args keys {-scope} flags {}
 
   check_argc_eq1 "read_saif" $args
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   set scope ""
   if { [info exists keys(-scope)] } {
     set scope $keys(-scope)

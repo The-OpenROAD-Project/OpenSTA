@@ -1101,7 +1101,7 @@ proc write_timing_model { args } {
     keys {-library_name -cell_name -scene} flags {}
   check_argc_eq1 "write_timing_model" $args
 
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   if { [info exists keys(-cell_name)] } {
     set cell_name $keys(-cell_name)
   } else {
