@@ -675,9 +675,6 @@ public:
                      ExceptionTo *to,
                      std::string_view comment,
                      Sdc *sdc);
-  // Deprecated 10/24/2025
-  bool isGroupPathName(std::string_view group_name,
-                       const Sdc *sdc) __attribute__ ((deprecated));
   bool isPathGroupName(std::string_view group_name,
                        const Sdc *sdc) const;
   StringSeq pathGroupNames(const Sdc *sdc) const;

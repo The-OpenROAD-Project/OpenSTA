@@ -2187,13 +2187,6 @@ Sta::makeGroupPath(std::string_view name,
 }
 
 bool
-Sta::isGroupPathName(std::string_view group_name,
-                     const Sdc *sdc)
-{
-  return isPathGroupName(group_name, sdc);
-}
-
-bool
 Sta::isPathGroupName(std::string_view group_name,
                      const Sdc *sdc) const
 {

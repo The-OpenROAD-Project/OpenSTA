@@ -154,7 +154,7 @@ proc find_timing_paths_cmd { cmd args_var } {
 
   parse_key_args $cmd args \
     keys {-from -rise_from -fall_from -to -rise_to -fall_to \
-            -path_delay -scenes -group_count -endpoint_count \
+            -path_delay -scenes \
             -group_path_count -endpoint_path_count \
             -slack_max -slack_min -path_group} \
     flags {-unconstrained -sort_by_slack \
@@ -204,11 +204,6 @@ proc find_timing_paths_cmd { cmd args_var } {
   set scenes [parse_scenes_or_all keys]
 
   set endpoint_path_count 1
-  if { [info exists keys(-endpoint_count)] } {
-    # deprecated 2024-11-22
-    sta_warn 502 "$cmd -endpoint_count is deprecated. Use -endpoint_path_count instead."
-    set endpoint_path_count $keys(-endpoint_count)
-  }
   if [info exists keys(-endpoint_path_count)] {
     set endpoint_path_count $keys(-endpoint_path_count)
   }
@@ -217,11 +212,6 @@ proc find_timing_paths_cmd { cmd args_var } {
   }
 
   set group_path_count $endpoint_path_count
-  if { [info exists keys(-group_count)] } {
-    # deprecated 2024-11-22
-    sta_warn 503 "$cmd -group_count is deprecated. Use -group_path_count instead."
-    set group_path_count $keys(-group_count)
-  }
   if [info exists keys(-group_path_count)] {
     set group_path_count $keys(-group_path_count)
   }

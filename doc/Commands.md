@@ -1962,21 +1962,11 @@ Report the edges/timing arcs and their delays in the timing graph from/to/betwee
 ## report_instance
 
 <pre><code>report_instance
-    [<a href="#opt-report_instance-connections">-connections</a>]
-    [<a href="#opt-report_instance-verbose">-verbose</a>]
     instance_path
     [&gt; filename]
     [&gt;&gt; filename]</code></pre>
 
 Report information about an instance.
-
-### Options
-
-`-connections` {: #opt-report_instance-connections }
-: Deprecated; connections are always reported.
-
-`-verbose` {: #opt-report_instance-verbose }
-: Deprecated; verbose output is always used.
 
 ## report_lib_cell
 
@@ -4799,7 +4789,7 @@ The extracted timing model setup/hold checks are scalar (no input slew dependenc
     [<a href="#opt-write_verilog-remove_cells">-remove_cells</a> cells]
     filename</code></pre>
 
-The `write_verilog` command writes a Verilog netlist to filename. Use `-sort` to sort the instances so the results are reproducible across operating systems. Use `-remove_cells` to remove instances of lib_cells from the netlist.
+The `write_verilog` command writes a Verilog netlist to filename. Use `-remove_cells` to remove instances of lib_cells from the netlist.
 
 ### Options
 

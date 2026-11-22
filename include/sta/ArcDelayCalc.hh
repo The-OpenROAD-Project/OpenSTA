@@ -218,19 +218,6 @@ public:
                                    const LoadPinIndexMap &load_pin_index_map,
                                    const Scene *scene,
                                    const MinMax *min_max) = 0;
-  // deprecated 2024-02-27
-  virtual void gateDelay(const TimingArc *arc,
-                         const Slew &in_slew,
-                         float load_cap,
-                         const Parasitic *parasitic,
-                         float related_out_cap,
-                         const Pvt *pvt,
-                         const Scene *scene,
-                         const MinMax *min_max,
-                         // Return values.
-                         ArcDelay &gate_delay,
-                         Slew &drvr_slew) __attribute__ ((deprecated));
-
   // Find gate delays and slews for parallel gates.
   virtual ArcDcalcResultSeq gateDelays(ArcDcalcArgSeq &args,
                                        const LoadPinIndexMap &load_pin_index_map,
