@@ -5187,10 +5187,20 @@ Sta::replaceEquivCellBefore(const Instance *inst,
       Pin *pin = pin_iter->next();
       LibertyPort *port = network_->libertyPort(pin);
       if (port) {
-        if (port->direction()->isAnyInput()) {
-          Vertex *vertex = graph_->pinLoadVertex(pin);
-          replaceCellPinInvalidate(port, vertex, to_cell);
-
+        const PortDirection *dir = port->direction();
+        Vertex *vertex = nullptr;
+        if (dir->isAnyInput()) {
+          vertex = graph_->pinLoadVertex(pin);
+          if (vertex)
+            replaceCellPinInvalidate(port, vertex, to_cell);
+        }
+        else if (dir->isAnyOutput()) {
+          // Force delay calculation on output pins.
+          vertex = graph_->pinDrvrVertex(pin);
+          if (vertex)
+            graph_delay_calc_->delayInvalid(vertex);
+        }
+        if (vertex) {
           // Replace the timing arc sets in the graph edges.
           VertexOutEdgeIterator edge_iter(vertex, graph_);
           while (edge_iter.hasNext()) {
@@ -5205,12 +5215,6 @@ Sta::replaceEquivCellBefore(const Instance *inst,
                 report_->critical(1563, "corresponding timing arc set not found in equiv cells");
             }
           }
-        }
-        else {
-          // Force delay calculation on output pins.
-          Vertex *vertex = graph_->pinDrvrVertex(pin);
-          if (vertex)
-            graph_delay_calc_->delayInvalid(vertex);
         }
       }
     }
@@ -5286,20 +5290,28 @@ Sta::replaceCellBefore(const Instance *inst,
                        const LibertyCell *to_cell)
 {
   if (graph_) {
-    // Delete all graph edges between instance pins.
     InstancePinIterator *pin_iter = network_->pinIterator(inst);
     while (pin_iter->hasNext()) {
       Pin *pin = pin_iter->next();
       LibertyPort *port = network_->libertyPort(pin);
-      if (port->direction()->isAnyInput()) {
-        Vertex *vertex = graph_->pinLoadVertex(pin);
-        replaceCellPinInvalidate(port, vertex, to_cell);
-
-        VertexOutEdgeIterator edge_iter(vertex, graph_);
-        while (edge_iter.hasNext()) {
-          Edge *edge = edge_iter.next();
-          if (!edge->isWire())
-            deleteEdge(edge);
+      if (port) {
+        const PortDirection *dir = port->direction();
+        Vertex *vertex = nullptr;
+        if (dir->isAnyInput()) {
+          vertex = graph_->pinLoadVertex(pin);
+          replaceCellPinInvalidate(port, vertex, to_cell);
+        }
+        else if (dir->isAnyOutput())
+          // Force delay calculation on output pins.
+          vertex = graph_->pinDrvrVertex(pin);
+        if (vertex) {
+          // Delete all graph edges between instance pins.
+          VertexOutEdgeIterator edge_iter(vertex, graph_);
+          while (edge_iter.hasNext()) {
+            Edge *edge = edge_iter.next();
+            if (!edge->isWire())
+              deleteEdge(edge);
+          }
         }
       }
     }
