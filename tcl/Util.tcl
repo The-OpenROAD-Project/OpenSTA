@@ -751,39 +751,70 @@ define_common_arg_help {
   -min_coupling_ratio {The minimum ratio of aggressor coupling capaictance to victim net capacitance. Nets with less than this capacitance ratio are not annotated. The default value is sta::min_coupling_ratio_default, or .1.}
 }
 
+# Unique command abbreviation visible to the caller of the unknown handler.
+# These handlers run in sta::, so a bare [info commands] matches internal
+# procs the caller cannot invoke. Expanding one of those and eval'ing it in
+# the caller's frame misses again and re-enters unknown in a loop.
+# uplevel 2 is the frame that invoked the unknown handler.
+proc find_cmd_abbrev { name } {
+  global errorCode
+
+  set ret [catch {set cmds [uplevel 2 [list info commands $name*]]} msg]
+  if { [string equal $name "::"] } {
+    set name ""
+  }
+  if { $ret != 0 } {
+    return -code $ret -errorcode $errorCode \
+      "Error in unknown while checking if \"$name\"\
+       is a unique command abbreviation: $msg."
+  }
+  # Drop matches created by glob metacharacters in $name.
+  if { $name != "" } {
+    set matches {}
+    foreach cmd $cmds {
+      if { [string first $name $cmd] == 0 } {
+        lappend matches $cmd
+      }
+    }
+    set cmds $matches
+  }
+  if { [llength $cmds] == 1 } {
+    set cmd [lindex $cmds 0]
+    if { [uplevel 2 [list namespace which -command $cmd]] != "" } {
+      return $cmd
+    }
+  } elseif { [llength $cmds] > 1 } {
+    if { [string equal $name ""] } {
+      return -code error "Empty command name \"\""
+    } else {
+      return -code error \
+        "Ambiguous command name \"$name\": [lsort $cmds]."
+    }
+  }
+  return ""
+}
+
 # Unknown proc handler for command interpreter.
 # Bus signal names like foo[2] or bar[31:0] use brackets that
 # look like "eval" to TCL. Catch the numeric "function" with the
 # namespace's unknown handler and return the value instead of an error.
 proc sta_cmd_unknown { args } {
   global errorCode errorInfo
-  
+
   set name [lindex $args 0]
   if { [llength $args] == 1 && [sta::is_bus_subscript $args] } {
     sta::sta_warn 336 "bus subscripts will require quoting with {}'s in a future release."
     return "\[$args\]"
   }
-  
+
   # Command name abbreviation support.
-  set ret [catch {set cmds [info commands $name*]} msg]
-  if {[string equal $name "::"]} {
-    set name ""
-  }
+  set ret [catch {set abbrev [find_cmd_abbrev $name]} msg]
   if { $ret != 0 } {
-    return -code $ret -errorcode $errorCode \
-      "Error in unknown while checking if \"$name\" is a unique command abbreviation: $msg."
+    return -code $ret -errorcode $errorCode $msg
   }
-  if { [llength $cmds] == 1 } {
+  if { $abbrev != "" } {
     sta::sta_warn 337 "command abbreviation will not be supported in a future release."
-    return [uplevel 1 [lreplace $args 0 0 $cmds]]
-  }
-  if { [llength $cmds] > 1 } {
-    if {[string equal $name ""]} {
-      return -code error "Empty command name \"\""
-    } else {
-      return -code error \
-        "Ambiguous command name \"$name\": [lsort $cmds]."
-    }
+    return [uplevel 1 [lreplace $args 0 0 $abbrev]]
   }
   return [uplevel 1 [list ::unknown {*}$args]]
 }

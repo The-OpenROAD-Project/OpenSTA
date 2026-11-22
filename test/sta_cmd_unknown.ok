@@ -2,3 +2,9 @@ US/Pacific
 puts {hello world} {$literal}
 42 in ::
 invalid command name "nonexistent_sta_unknown_cmd"
+Warning 337: sta_cmd_unknown.tcl line 42, command abbreviation will not be supported in a future release.
+abbreviated
+invalid command name "parse_key"
+invalid command name "parse_key"
+Warning 338: sta_cmd_unknown.tcl line 54, command abbreviation will not be supported in a future release.
+abbreviated

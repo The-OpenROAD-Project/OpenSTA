@@ -91,25 +91,13 @@ proc sta_sdc_unknown { args } {
   }
 
   # Command name abbreviation support.
-  set ret [catch {set cmds [info commands $name*]} msg]
-  if {[string equal $name "::"]} {
-    set name ""
-  }
+  set ret [catch {set abbrev [find_cmd_abbrev $name]} msg]
   if { $ret != 0 } {
-    return -code $ret -errorcode $errorCode \
-      "Error in unknown while checking if \"$name\" is a unique command abbreviation: $msg."
+    return -code $ret -errorcode $errorCode $msg
   }
-  if { [llength $cmds] == 1 } {
+  if { $abbrev != "" } {
     sta::sta_warn 338 "command abbreviation will not be supported in a future release."
-    return [uplevel 1 [lreplace $args 0 0 $cmds]]
-  }
-  if { [llength $cmds] > 1 } {
-    if {[string equal $name ""]} {
-      return -code error "Empty command name \"\""
-    } else {
-      return -code error \
-        "Ambiguous command name \"$name\": [lsort $cmds]."
-    }
+    return [uplevel 1 [lreplace $args 0 0 $abbrev]]
   }
   return [uplevel 1 [::unknown {*}$args]]
 }

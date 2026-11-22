@@ -34,3 +34,22 @@ puts [call_autoload_with_local]
 # Truly unknown command still raises an invalid command name error.
 catch { nonexistent_sta_unknown_cmd arg1 } err
 puts $err
+
+# Unique abbreviation of a command visible to the caller.
+proc ::sta_cmd_unknown_abbrev_target {} {
+  return abbreviated
+}
+puts [sta_cmd_unknown_abbrev]
+
+# A unique prefix of an internal sta:: proc is not a caller command.
+# Resolving it inside sta:: used to expand and re-enter unknown forever.
+catch { parse_key arg } err
+puts $err
+
+# Same lookup while read_sdc's unknown handler is installed.
+set prev_unknown [namespace eval :: { namespace unknown }]
+namespace eval :: { namespace unknown sta::sta_sdc_unknown }
+catch { parse_key arg } err
+puts $err
+puts [sta_cmd_unknown_abbrev]
+namespace eval :: [list namespace unknown $prev_unknown]
