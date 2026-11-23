@@ -74,7 +74,7 @@ public:
   void
   setValue(TYPE value)
   {
-    for (auto mm_index : MinMax::rangeIndex()) {
+    for (size_t mm_index : MinMax::rangeIndex()) {
       values_[mm_index] = value;
       exists_[mm_index] = true;
     }
@@ -84,7 +84,7 @@ public:
   setValue(const MinMaxAll *min_max,
            TYPE value)
   {
-    for (auto mm_index : min_max->rangeIndex()) {
+    for (size_t mm_index : min_max->rangeIndex()) {
       values_[mm_index] = value;
       exists_[mm_index] = true;
     }
@@ -94,7 +94,7 @@ public:
   setValue(const MinMax *min_max,
            TYPE value)
   {
-    int mm_index = min_max->index();
+    size_t mm_index = min_max->index();
     values_[mm_index] = value;
     exists_[mm_index] = true;
   }
@@ -103,7 +103,7 @@ public:
   mergeValue(const MinMax *min_max,
              TYPE value)
   {
-    int mm_index = min_max->index();
+    size_t mm_index = min_max->index();
     if (!exists_[mm_index]
         || min_max->compare(value, values_[mm_index])) {
       values_[mm_index] = value;
@@ -114,7 +114,7 @@ public:
   TYPE
   value(const MinMax *min_max) const
   {
-    int mm_index = min_max->index();
+    size_t mm_index = min_max->index();
     bool exists = exists_[mm_index];
     if (exists)
       return values_[mm_index];
@@ -145,7 +145,7 @@ public:
   void
   removeValue(const MinMaxAll *min_max)
   {
-    for (auto mm_index : min_max->rangeIndex())
+    for (size_t mm_index : min_max->rangeIndex())
       exists_[mm_index] = false;
   }
 

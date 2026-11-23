@@ -336,7 +336,7 @@ Sdc::deleteConstraints()
 
   clk_sense_map_.clear();
 
-  for (int mm_index : MinMax::rangeIndex())
+  for (size_t mm_index : MinMax::rangeIndex())
     deleteContents(instance_pvt_maps_[mm_index]);
 
   removeDelaySlewAnnotations();
@@ -850,7 +850,7 @@ void
 Sdc::setOperatingConditions(OperatingConditions *op_cond,
                             const MinMaxAll *min_max)
 {
-  for (auto mm_index : min_max->rangeIndex())
+  for (size_t mm_index : min_max->rangeIndex())
     operating_conditions_[mm_index] = op_cond;
 }
 
@@ -858,7 +858,7 @@ void
 Sdc::setOperatingConditions(OperatingConditions *op_cond,
                             const MinMax *min_max)
 {
-  int mm_index = min_max->index();
+  size_t mm_index = min_max->index();
   operating_conditions_[mm_index] = op_cond;
 }
 
@@ -882,7 +882,7 @@ Sdc::setPvt(const Instance *inst,
             const MinMaxAll *min_max,
             const Pvt &pvt)
 {
-  for (auto mm_index : min_max->rangeIndex()) {
+  for (size_t mm_index : min_max->rangeIndex()) {
     InstancePvtMap &pvt_map = instance_pvt_maps_[mm_index];
     pvt_map[inst] = new Pvt(pvt);
   }
@@ -6092,7 +6092,7 @@ void
 Sdc::setWireload(Wireload *wireload,
                  const MinMaxAll *min_max)
 {
-  for (auto mm_index : min_max->rangeIndex())
+  for (size_t mm_index : min_max->rangeIndex())
     wireload_[mm_index] = wireload;
 }
 
@@ -6124,7 +6124,7 @@ void
 Sdc::setWireloadSelection(const WireloadSelection *selection,
                           const MinMaxAll *min_max)
 {
-  for (auto mm_index : min_max->rangeIndex())
+  for (size_t mm_index : min_max->rangeIndex())
     wireload_selection_[mm_index] = selection;
 }
 
