@@ -54,7 +54,7 @@ proc scan_file { file warn_regexp } {
   }
 }
 
-set subdirs {app dcalc graph liberty network parasitics \
+set subdirs {app dcalc graph liberty network otd parasitics \
                  power sdc sdf search spice util verilog tcl}
 set files_c {}
 foreach subdir $subdirs {

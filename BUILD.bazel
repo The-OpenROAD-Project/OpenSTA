@@ -135,6 +135,7 @@ tcl_srcs = [
     "parasitics/Parasitics.tcl",
     "power/Power.tcl",
     "sdc/Sdc.tcl",
+    "otd/Otd.tcl",
     "sdf/Sdf.tcl",
     "verilog/Verilog.tcl",
     "spice/WriteSpice.tcl",
@@ -225,6 +226,7 @@ filegroup(
         "parasitics/Parasitics.i",
         "power/Power.i",
         "sdc/Sdc.i",
+        "otd/Otd.i",
         "sdf/Sdf.i",
         # OpenROAD fork: analysis_corner support.
         "search/AnalysisCorner.i",
@@ -349,6 +351,7 @@ cc_library(
             "liberty/*.cc",
             "liberty/*.hh",
             "network/*.cc",
+            "otd/*.cc",
             "parasitics/*.cc",
             "parasitics/*.hh",
             "power/*.cc",
@@ -386,6 +389,7 @@ cc_library(
         # Required for swig
         "search/Tag.hh",
         "dcalc/ArcDcalcWaveforms.hh",
+        "otd/OtdWriter.hh",
         "power/Power.hh",
         "power/VcdParse.hh",
         "power/VcdReader.hh",

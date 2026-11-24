@@ -76,6 +76,7 @@
 #include "Mode.hh"
 #include "Network.hh"
 #include "NetworkClass.hh"
+#include "OtdOptions.hh"
 #include "Parasitics.hh"
 #include "PathExpanded.hh"
 #include "PathGroup.hh"
@@ -107,6 +108,7 @@
 #include "Wireload.hh"
 #include "dcalc/DelayNoise.hh"
 #include "liberty/LibertyReader.hh"
+#include "otd/OtdWriter.hh"
 #include "parasitics/ConcreteParasitics.hh"
 #include "parasitics/ReportParasiticAnnotation.hh"
 #include "parasitics/SpefReader.hh"
@@ -4156,6 +4158,51 @@ Sta::writeSdf(std::string_view filename,
   findDelays();
   sta::writeSdf(filename, scene, divider, include_typ, digits, gzip, no_timestamp,
                 no_version, this);
+}
+
+void
+Sta::writeOtd(std::string_view filename,
+              const Scene *scene,
+              int digits,
+              bool no_timestamp,
+              std::string_view objects)
+{
+  writeOtd(filename, scene, OtdOptions{digits, no_timestamp, objects});
+}
+
+void
+Sta::writeOtd(std::string_view filename,
+              const Scene *scene,
+              const OtdOptions &options)
+{
+  if (options.objects != "nets" && options.objects != "pins"
+      && options.objects != "both")
+    report_->error(2741, "write_otd -objects must be nets, pins, or both.");
+  if (options.coverage != "inventory" && options.coverage != "windowed")
+    report_->error(2742, "write_otd -coverage must be inventory or windowed.");
+  if (options.arcs != "extrema" && options.arcs != "none")
+    report_->error(2743, "write_otd -arcs must be extrema or none.");
+  if (options.window_fields != "arrival_slew" && options.window_fields != "arrival"
+      && options.window_fields != "none")
+    report_->error(2744, "-window_fields must be arrival_slew, arrival, or none.");
+  ensureLibLinked();
+  if (pocvMode() != PocvMode::scalar)
+    report_->error(2730, "write_otd requires scalar POCV mode.");
+  if (scene->libertyLibraries(MinMax::min()) != scene->libertyLibraries(MinMax::max()))
+    report_->error(2731, "Scene {} has different min and max Liberty libraries.",
+                   scene->name());
+  if (scene->parasitics(MinMax::min()) != scene->parasitics(MinMax::max()))
+    report_->error(2732, "write_otd scene {} has different min and max parasitics.",
+                   scene->name());
+  if (options.digits <= 0)
+    report_->error(2733, "write_otd digits must be a positive integer.");
+  searchPreamble();
+  // Reports can seed unconstrained internal roots in the shared arrival cache.
+  search_->arrivalsInvalid();
+  search_->findFilteredArrivals(nullptr, nullptr, nullptr, false, true);
+  if (options.measurements && options.window_fields != "none")
+    search_->findRequireds();
+  sta::writeOtd(filename, scene, options, this);
 }
 
 void

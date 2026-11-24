@@ -78,6 +78,7 @@ class StaSimObserver;
 class LevelizeObserver;
 class GraphLoop;
 class DelayNoise;
+struct OtdOptions;
 
 using ModeNameMap = std::map<std::string, Mode*, std::less<>>;
 using SceneNameMap = std::map<std::string, Scene*>;
@@ -961,6 +962,14 @@ public:
                 bool gzip,
                 bool no_timestamp,
                 bool no_version);
+  void writeOtd(std::string_view filename,
+                const Scene *scene,
+                int digits,
+                bool no_timestamp,
+                std::string_view objects = "both");
+  void writeOtd(std::string_view filename,
+                const Scene *scene,
+                const OtdOptions &options);
   // Remove all delay and slew annotations.
   void removeDelaySlewAnnotations();
   // Instance specific process/voltage/temperature.

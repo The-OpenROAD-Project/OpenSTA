@@ -4629,6 +4629,51 @@ The input file is parsed but not loaded as a library. The `read_liberty` command
 
 Files compressed with gzip are automatically uncompressed.
 
+## write_otd
+
+<pre><code>write_otd
+    [<a href="#opt-write_otd-scene">-scene</a> scene]
+    [<a href="#opt-write_otd-objects">-objects</a> nets|pins|both]
+    [<a href="#opt-write_otd-coverage">-coverage</a> inventory|windowed]
+    [<a href="#opt-write_otd-arcs">-arcs</a> extrema|none]
+    [<a href="#opt-write_otd-window_fields">-window_fields</a> arrival_slew|arrival|none]
+    [<a href="#opt-write_otd-measurements">-measurements</a>]
+    [<a href="#opt-write_otd-digits">-digits</a> digits]
+    [<a href="#opt-write_otd-gzip">-gzip</a>]
+    [<a href="#opt-write_otd-no_timestamp">-no_timestamp</a>]
+    filename</code></pre>
+
+Write OTD version 1 timing data in scalar POCV mode. The selected scene must use the same libraries, parasitics, and operating conditions for min and max analysis. A filename ending in `.gz` enables gzip compression. Windows on tri-state-driven nets and their sinks are omitted. A connected hierarchical net is named by its shallowest net path, with ties broken by path name. If a clock has multiple attachment pins, the first pin by path name supplies its source. Arrivals without a launch clock include synthetic unconstrained input arrivals and their downstream data arrivals.
+
+### Options
+
+`-scene` {: #opt-write_otd-scene }
+: Scene to export. Required if more than one scene is defined.
+
+`-objects` {: #opt-write_otd-objects }
+: Object layout recorded in `writer_options`. `nets` writes sole-driver timing and arc observations on nets and identifies their drivers. `pins` writes eligible driver and sink timing on pins and arc observations on driver pins. `both` is the default and places driver windows and arcs on nets and sink windows on pins.
+
+`-coverage` {: #opt-write_otd-coverage }
+: `inventory` retains objects without windows. `windowed` selects objects with at least one emitted window and drops empty instance groups. In this mode, the remaining object records can change downstream clock classification. The default is `inventory`.
+
+`-arcs` {: #opt-write_otd-arcs }
+: `extrema` exports the minimum and maximum evaluated delays for each output edge. `none` skips arc collection and output. The default is `extrema`.
+
+`-window_fields` {: #opt-write_otd-window_fields }
+: `arrival_slew` writes arrival and slew values. `arrival` writes arrival values and uses `-` for the four slew fields. `none` suppresses windows and arc observations. The default is `arrival_slew`.
+
+`-measurements` {: #opt-write_otd-measurements }
+: Include annotated external loads, explicit input drive and source resistance, and the numerical range of computed path slacks per window and transition. This runs required-time analysis when windows are enabled.
+
+`-digits` {: #opt-write_otd-digits }
+: Maximum number of fractional digits in window and arc values. The default is 4. The `writer_options` header records the effective precision.
+
+`-gzip` {: #opt-write_otd-gzip }
+: Require gzip output. The filename must end in .gz.
+
+`-no_timestamp` {: #opt-write_otd-no_timestamp }
+: Omit the date header.
+
 ## write_path_spice
 
 <pre><code>write_path_spice
