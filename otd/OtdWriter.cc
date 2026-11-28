@@ -704,7 +704,9 @@ OtdWriter::writeNets()
 void
 OtdWriter::writeNet(const Net *net)
 {
-  const PinSet &drivers = *network_->drivers(net);
+  const PinSet *net_drivers = network_->drivers(net);
+  const PinSet empty_drivers(network_);
+  const PinSet &drivers = net_drivers ? *net_drivers : empty_drivers;
   const Pin *sole_driver = drivers.size() == 1 ? *drivers.begin() : nullptr;
   Vertex *vertex = sole_driver ? graph_->pinDrvrVertex(sole_driver) : nullptr;
   Windows windows;
@@ -926,7 +928,7 @@ OtdWriter::isTristate(const Pin *driver) const
 bool
 OtdWriter::isUnconstrainedInput(const Pin *pin) const
 {
-  return network_->isTopLevelPort(pin) && network_->isDriver(pin)
+  return pin && network_->isTopLevelPort(pin) && network_->isDriver(pin)
     && !clk_network_->isClock(pin) && sceneSeesInputDelay(scene_, pin, nullptr);
 }
 
