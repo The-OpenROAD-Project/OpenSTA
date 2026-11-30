@@ -301,6 +301,7 @@ public:
   
   [[nodiscard]] bool bfsInQueue(BfsIndex index) const;
   void setBfsInQueue(BfsIndex index, bool value);
+  [[nodiscard]] bool trySetBfsInQueue(BfsIndex index);
   [[nodiscard]] bool bfsPredecessorChanged() const { return bfs_predecessor_changed_; }
   void setBfsPredecessorChanged(bool changed);
 

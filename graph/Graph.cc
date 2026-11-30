@@ -1325,6 +1325,13 @@ Vertex::setBfsInQueue(BfsIndex index,
     bfs_in_queue_ &= ~(1 << static_cast<unsigned>(index));
 }
 
+bool
+Vertex::trySetBfsInQueue(BfsIndex index)
+{
+  const uint8_t mask = uint8_t{1} << static_cast<unsigned>(index);
+  return (bfs_in_queue_.fetch_or(mask, std::memory_order_acq_rel) & mask) == 0;
+}
+
 void
 Vertex::setBfsPredecessorChanged(bool changed)
 {
