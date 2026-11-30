@@ -3,7 +3,8 @@
 #   rc/X = x ^ buf(x) is 0, and mx/X = x ? (x | y) : (x & y) is x (0.5);
 #     the formulas treat the inputs as independent.
 #   r/Q keeps its formula activity (0.45, not the simulated 0.5 of its D)
-#     and rx/X = r_q ^ !r_q is constant 1.
+#     and rx/X = r_q ^ !r_q is constant 1, as is rnx/X = rn_q ^ rn_qn of
+#     one register's Q and Q_N.
 #   The clock gate and the clock buffer cb keep their formula activities.
 #   l1/l2 is a combinational loop, evaluated in netlist order (warning).
 #   The unknown activity of a free running divider stays unannotated.
@@ -12,10 +13,10 @@ read_liberty ../../test/sky130hd/sky130_fd_sc_hd__tt_025C_1v80.lib
 
 set verilog [make_result_file power_activity_sim.v]
 set stream [open $verilog w]
-puts $stream {module top (clk, x, y, en, lp, z, m, r_q, g_q, c_q, l);
+puts $stream {module top (clk, x, y, en, lp, z, m, r_q, g_q, c_q, l, rn_x);
   input clk, x, y, en, lp;
-  output z, m, r_q, g_q, c_q, l;
-  wire xb, a, o, r_n, r_x, gclk, cclk, l2y;
+  output z, m, r_q, g_q, c_q, l, rn_x;
+  wire xb, a, o, r_n, r_x, gclk, cclk, l2y, rn_q, rn_qn;
   sky130_fd_sc_hd__buf_1 rb (.A(x), .X(xb));
   sky130_fd_sc_hd__xor2_1 rc (.A(x), .B(xb), .X(z));
   sky130_fd_sc_hd__and2_1 ma (.A(x), .B(y), .X(a));
@@ -24,6 +25,8 @@ puts $stream {module top (clk, x, y, en, lp, z, m, r_q, g_q, c_q, l);
   sky130_fd_sc_hd__dfxtp_1 r (.CLK(clk), .D(m), .Q(r_q));
   sky130_fd_sc_hd__inv_1 ri (.A(r_q), .Y(r_n));
   sky130_fd_sc_hd__xor2_1 rx (.A(r_q), .B(r_n), .X(r_x));
+  sky130_fd_sc_hd__dfxbp_1 rn (.CLK(clk), .D(m), .Q(rn_q), .Q_N(rn_qn));
+  sky130_fd_sc_hd__xor2_1 rnx (.A(rn_q), .B(rn_qn), .X(rn_x));
   sky130_fd_sc_hd__dlclkp_1 icg (.CLK(clk), .GATE(en), .GCLK(gclk));
   sky130_fd_sc_hd__dfxtp_1 g (.CLK(gclk), .D(r_x), .Q(g_q));
   sky130_fd_sc_hd__clkbuf_1 cb (.A(clk), .X(cclk));
@@ -47,7 +50,7 @@ proc show { pins } {
             $pin [expr {$density * 6e-9}] $duty $origin]
   }
 }
-set pins {rb/X rc/X mx/X r/Q rx/X icg/GCLK cb/X l1/Y}
+set pins {rb/X rc/X mx/X r/Q rx/X rn/Q rn/Q_N rnx/X icg/GCLK cb/X l1/Y}
 
 puts "Formulas."
 show $pins

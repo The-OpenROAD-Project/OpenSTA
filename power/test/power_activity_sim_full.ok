@@ -126,3 +126,20 @@ Simulation annotated 4 pins.
 l/Q1   toggles/cycle 0.500 duty 0.501 simulation
 l/Q2   toggles/cycle 0.500 duty 0.501 simulation
 x2/X   toggles/cycle 0.000 duty 0.000 simulation
+A clock rising at half its period (second phase or inverted clock) is
+low in the first phase and high in the second: rb on clk_n samples the
+toggle flop ra at the second phase, so ra ^ rb is 1 in the first phase
+and 0 in the second (2 toggles per cycle, duty 0.5). A clock rising
+elsewhere is not simulated: the automatic run uses the formulas (once
+warned), the command drives it from the start of the period.
+ra/Q   toggles/cycle 1.000 duty 0.500 simulation
+rb/Q   toggles/cycle 1.000 duty 0.500 simulation
+ab/X   toggles/cycle 2.000 duty 0.500 simulation
+Warning 2416: power activity simulation does not support clocks that rise elsewhere than at the start or the middle of their period; activities are propagated with formulas.
+ab/X   toggles/cycle 0.000 duty 0.000 unknown
+rc/Q   toggles/cycle 0.500 duty 0.500 propagated
+Warning 2417: clock clk_q rises elsewhere than at the start or the middle of its period; simulation drives it from the start.
+Simulation: 5 cells 3 sequential states 1 sources 10 signals, 256 lanes.
+Simulation annotated 5 pins.
+ab/X   toggles/cycle 2.000 duty 0.500 simulation
+rc/Q   toggles/cycle 0.500 duty 0.501 simulation

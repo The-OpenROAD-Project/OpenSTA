@@ -41,9 +41,11 @@
 // inputs and macro outputs are the two state processes; clock ports follow
 // their clock. Every clock cycle is evaluated as a high phase then a low
 // phase so flops capture on a rising edge of their own clock function and
-// latches are transparent while enabled. Clock gate cells are a latch on
-// the enable (or any driven test enable), transparent while the clock is
-// low (high for negative edge gates).
+// latches are transparent while enabled. A clock whose waveform rises at
+// half its period (an inverted or second phase clock) is low in the first
+// phase and high in the second. Clock gate cells are a latch on the enable
+// (or any driven test enable), transparent while the clock is low (high
+// for negative edge gates).
 //
 // Toggles and ones counted over the measured cycles annotate the driver of
 // each evaluated net; source drivers are annotated with the activity they
@@ -52,6 +54,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -61,6 +64,7 @@
 
 #include "ClkNetwork.hh"
 #include "Clock.hh"
+#include "Error.hh"
 #include "FuncExpr.hh"
 #include "Liberty.hh"
 #include "Mode.hh"
@@ -71,6 +75,7 @@
 #include "Scene.hh"
 #include "Sdc.hh"
 #include "Sequential.hh"
+#include "Transition.hh"
 #include "Units.hh"
 #include "search/Sim.hh"
 
@@ -85,10 +90,7 @@ using Word = uint64_t;
 inline int
 wordOnes(Word x)
 {
-  x = x - ((x >> 1) & 0x5555555555555555ULL);
-  x = (x & 0x3333333333333333ULL) + ((x >> 2) & 0x3333333333333333ULL);
-  x = (x + (x >> 4)) & 0x0f0f0f0f0f0f0f0fULL;
-  return static_cast<int>((x * 0x0101010101010101ULL) >> 56);
+  return std::popcount(x);
 }
 
 enum class TapeOp : uint8_t
@@ -174,7 +176,8 @@ public:
     z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
     return z ^ (z >> 31);
   }
-  // Each bit is 1 with probability prob (16 bit resolution).
+  // Each bit is 1 with probability prob: 16 bit resolution, 32 bits below
+  // 1/256 so that rare sources (resets, mode bits) are not rounded away.
   Word
   bernoulli(float prob)
   {
@@ -182,12 +185,16 @@ public:
       return 0;
     if (prob >= 1.0)
       return ~Word(0);
-    unsigned bits = static_cast<unsigned>(prob * 65536.0F + 0.5F);
-    if (bits >= 65536)
+    int resolution = prob < 1.0F / 256.0F ? 32 : 16;
+    uint64_t bits = static_cast<uint64_t>(std::round(
+      static_cast<double>(prob) * (uint64_t(1) << resolution)));
+    if (bits == 0)
+      return 0;
+    if (bits >= (uint64_t(1) << resolution))
       return ~Word(0);
     // Bits below the lowest set bit only AND into zero.
     Word word = 0;
-    for (int i = std::countr_zero(bits); i < 16; i++)
+    for (int i = std::countr_zero(bits); i < resolution; i++)
       word = ((bits >> i) & 1) ? (word | next()) : (word & next());
     return word;
   }
@@ -235,6 +242,11 @@ private:
   void addSequential(const Instance *inst,
                      const LibertyCell *cell,
                      const LibertyCell *seq_cell);
+  void addSequentialOutputs(const Instance *inst,
+                            const LibertyCell *cell,
+                            const LibertyCell *seq_cell);
+  void addClockSignal(int sig,
+                      const Clock *clk);
   void addSource(int sig,
                  const PwrActivity &activity,
                  float period);
@@ -280,8 +292,10 @@ private:
   std::vector<SimNode> nodes_;
   std::vector<int> order_;
   std::vector<SimSource> sources_;
-  // Full mode: signals that follow the clock phases.
+  // Full mode: signals that follow the clock phases, and whether they
+  // rise in the second phase.
   std::vector<int> clock_signals_;
+  std::vector<bool> clock_inverted_;
   int state_count_ = 0;
   int loop_count_ = 0;
 
@@ -517,6 +531,8 @@ ActivitySim::addInstance(const Instance *inst)
     else if (seq_cell) {
       if (full_)
         addSequential(inst, cell, seq_cell);
+      else
+        addSequentialOutputs(inst, cell, seq_cell);
     }
     else
       addCombInstance(inst);
@@ -696,6 +712,79 @@ ActivitySim::addSequential(const Instance *inst,
   cell_count_++;
 }
 
+// Combinational mode: the outputs of a sequential cell are sources at
+// their formula activity. An output that is the inverse of another (Q_N
+// of Q) follows it instead, so logic that uses both sees one signal.
+void
+ActivitySim::addSequentialOutputs(const Instance *inst,
+                                  const LibertyCell *cell,
+                                  const LibertyCell *seq_cell)
+{
+  for (const Sequential &seq : seq_cell->sequentials()) {
+    const Pin *out_pin = nullptr;
+    const Pin *inv_pin = nullptr;
+    InstancePinIterator *pin_iter = network_->pinIterator(inst);
+    while (pin_iter->hasNext()) {
+      const Pin *pin = pin_iter->next();
+      const LibertyPort *port = network_->libertyPort(pin);
+      if (port && network_->direction(pin)->isAnyOutput()) {
+        const LibertyPort *sport = seq_cell == cell
+          ? port : seq_cell->findLibertyPort(port->name());
+        const FuncExpr *func = sport ? sport->function() : nullptr;
+        if (func && func->op() == FuncExpr::Op::port) {
+          if (func->port() == seq.output())
+            out_pin = pin;
+          else if (func->port() == seq.outputInv()
+                   && !power_->hasUserActivity(pin))
+            inv_pin = pin;
+        }
+      }
+    }
+    delete pin_iter;
+    if (out_pin && inv_pin) {
+      int out_sig = signal(out_pin);
+      int inv_sig = signal(inv_pin);
+      pinned_[inv_sig] = false;
+      SimNode node;
+      node.deps.push_back(out_sig);
+      node.outputs.push_back({inv_sig, {{TapeOp::sig,
+                                         static_cast<uint32_t>(out_sig)},
+                                        {TapeOp::not_, 0}}});
+      max_stack_ = std::max<size_t>(max_stack_, 1);
+      nodes_.push_back(std::move(node));
+    }
+  }
+}
+
+// The phase of a clock's rising edge in the simulated cycle: 0 at the
+// start of its period, 1 at the middle (an inverted or second phase
+// clock), -1 elsewhere.
+static int
+clockRisePhase(const Clock *clk)
+{
+  const ClockEdge *rise = clk->waveformValid()
+    ? clk->edge(RiseFall::rise()) : nullptr;
+  float period = clk->period();
+  if (rise == nullptr || period <= 0.0)
+    return 0;
+  float frac = rise->time() / period;
+  frac -= std::floor(frac);
+  constexpr float tol = 1e-3;
+  if (frac < tol || frac > 1.0F - tol)
+    return 0;
+  if (std::abs(frac - 0.5F) < tol)
+    return 1;
+  return -1;
+}
+
+void
+ActivitySim::addClockSignal(int sig,
+                            const Clock *clk)
+{
+  clock_signals_.push_back(sig);
+  clock_inverted_.push_back(clockRisePhase(clk) == 1);
+}
+
 void
 ActivitySim::addSource(int sig,
                        const PwrActivity &activity,
@@ -729,7 +818,7 @@ ActivitySim::build(const PwrActivity &input_activity,
           forced_.push_back(-1);
           pinned_.push_back(true);
           load_signal_[pin] = sig;
-          clock_signals_.push_back(sig);
+          addClockSignal(sig, clk);
         }
       }
     }
@@ -750,7 +839,7 @@ ActivitySim::build(const PwrActivity &input_activity,
           int sig = itr->second;
           pinned_[sig] = true;
           is_clock[sig] = true;
-          clock_signals_.push_back(sig);
+          addClockSignal(sig, clk);
         }
       }
     }
@@ -929,9 +1018,10 @@ ActivitySim::loopNodes(const std::vector<std::vector<int>> &fanout)
     calls.emplace_back(root, 0);
     while (!calls.empty()) {
       int v = calls.back().first;
-      size_t &edge = calls.back().second;
+      size_t edge = calls.back().second;
       if (edge < fanout[v].size()) {
-        int w = fanout[v][edge++];
+        int w = fanout[v][edge];
+        calls.back().second = edge + 1;
         if (index[w] < 0) {
           index[w] = low[w] = next_index++;
           stack.push_back(w);
@@ -1232,10 +1322,11 @@ ActivitySim::runCycles(int settle_cycles,
           }
         }
       }
-      for (int clk_sig : clock_signals_) {
-        Word *value = sig(clk_sig);
+      for (size_t c = 0; c < clock_signals_.size(); c++) {
+        Word *value = sig(clock_signals_[c]);
+        Word clk = high != clock_inverted_[c] ? ~Word(0) : Word(0);
         for (int w = 0; w < W; w++)
-          value[w] = high ? ~Word(0) : Word(0);
+          value[w] = clk;
       }
       runTape<W>(eval_tape_);
       Word *value = signals_.data() + W;
@@ -1271,7 +1362,8 @@ ActivitySim::run(int settle_cycles,
   case 2: runCycles<2>(settle_cycles, cycles); break;
   case 4: runCycles<4>(settle_cycles, cycles); break;
   case 8: runCycles<8>(settle_cycles, cycles); break;
-  default: runCycles<16>(settle_cycles, cycles); break;
+  case 16: runCycles<16>(settle_cycles, cycles); break;
+  default: criticalError(2418, "unsupported lane count");
   }
   // Only the counts are needed to annotate.
   signals_ = {};
@@ -1386,6 +1478,23 @@ Power::simulateActivities(const Scene *scene,
       report_->warn(2412, "clock {} period differs from the fastest clock; "
                     "simulation runs all clocks at the fastest period.",
                     clk->name());
+    }
+    if (full && clockRisePhase(clk) < 0) {
+      // Only waveforms rising at the start or the middle of the period
+      // are simulated. The default run leaves activities to the formulas.
+      if (!command) {
+        if (!activity_sim_fallback_warned_) {
+          report_->warn(2416, "power activity simulation does not support "
+                        "clocks that rise elsewhere than at the start or "
+                        "the middle of their period; activities are "
+                        "propagated with formulas.");
+          activity_sim_fallback_warned_ = true;
+        }
+        return;
+      }
+      report_->warn(2417, "clock {} rises elsewhere than at the start or "
+                    "the middle of its period; simulation drives it from "
+                    "the start.", clk->name());
     }
   }
   PwrActivity input_activity = input_activity_;

@@ -4,37 +4,43 @@ rc/X   toggles/cycle 0.500 duty 0.500 propagated
 mx/X   toggles/cycle 0.450 duty 0.500 propagated
 r/Q    toggles/cycle 0.450 duty 0.500 propagated
 rx/X   toggles/cycle 0.495 duty 0.500 propagated
+rn/Q   toggles/cycle 0.450 duty 0.500 propagated
+rn/Q_N toggles/cycle 0.450 duty 0.500 propagated
+rnx/X  toggles/cycle 0.495 duty 0.500 propagated
 icg/GCLK toggles/cycle 0.400 duty 0.100 propagated
 cb/X   toggles/cycle 2.000 duty 0.500 clock
 l1/Y   toggles/cycle 0.000 duty 1.000 propagated
-Simulation: 9 combinational cells 4 sources 14 signals, 256 lanes.
+Simulation: 10 combinational cells 5 sources 17 signals, 256 lanes.
 Warning 2410: 2 cells in combinational loops are evaluated in netlist order.
-Simulation annotated 10 pins.
-rb/X   toggles/cycle 0.501 duty 0.499 simulation
+Simulation annotated 13 pins.
+rb/X   toggles/cycle 0.501 duty 0.500 simulation
 rc/X   toggles/cycle 0.000 duty 0.000 simulation
-mx/X   toggles/cycle 0.501 duty 0.499 simulation
+mx/X   toggles/cycle 0.501 duty 0.500 simulation
 r/Q    toggles/cycle 0.450 duty 0.500 simulation
 rx/X   toggles/cycle 0.000 duty 1.000 simulation
+rn/Q   toggles/cycle 0.450 duty 0.500 simulation
+rn/Q_N toggles/cycle 0.450 duty 0.499 simulation
+rnx/X  toggles/cycle 0.000 duty 1.000 simulation
 icg/GCLK toggles/cycle 0.400 duty 0.100 propagated
 cb/X   toggles/cycle 2.000 duty 0.500 clock
-l1/Y   toggles/cycle 0.499 duty 0.500 simulation
-simulation     10
+l1/Y   toggles/cycle 0.500 duty 0.500 simulation
+simulation     13
 input           4
-unannotated    37
+unannotated    42
 Annotations on a cell output and on a load pin are kept.
-Simulation: 8 combinational cells 5 sources 14 signals, 256 lanes.
+Simulation: 9 combinational cells 6 sources 17 signals, 256 lanes.
 Warning 2410: 2 cells in combinational loops are evaluated in netlist order.
-Simulation annotated 9 pins.
+Simulation annotated 12 pins.
 rc/X   toggles/cycle 0.200 duty 0.500 user
 mx/S   toggles/cycle 0.000 duty 0.000 user
-mx/X   toggles/cycle 0.276 duty 0.251 simulation
+mx/X   toggles/cycle 0.274 duty 0.250 simulation
 An input change removes the annotations (the formulas are used).
 input           4
-unannotated    47
+unannotated    55
 mx/X   toggles/cycle 0.475 duty 0.500 propagated
 Combinational mode, then formulas (the default).
 Warning 2410: 2 cells in combinational loops are evaluated in netlist order.
-mx/X   toggles/cycle 0.501 duty 0.500 simulation
+mx/X   toggles/cycle 0.501 duty 0.499 simulation
 mx/X   toggles/cycle 0.450 duty 0.500 propagated
 A register the formulas never reach (free running divider).
 Simulation: 1 combinational cells 1 sources 3 signals, 256 lanes.

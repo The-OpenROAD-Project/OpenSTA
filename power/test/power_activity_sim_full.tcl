@@ -382,3 +382,39 @@ simulate_power_activity -full -cycles 4000 -settle_cycles 500 -lanes 256 -seed 1
 show l/Q1
 show l/Q2
 show x2/X
+
+puts "A clock rising at half its period (second phase or inverted clock) is"
+puts "low in the first phase and high in the second: rb on clk_n samples the"
+puts "toggle flop ra at the second phase, so ra ^ rb is 1 in the first phase"
+puts "and 0 in the second (2 toggles per cycle, duty 0.5). A clock rising"
+puts "elsewhere is not simulated: the automatic run uses the formulas (once"
+puts "warned), the command drives it from the start of the period."
+set verilog10 [make_result_file power_activity_sim_full10.v]
+set stream [open $verilog10 w]
+puts $stream {module top10 (clk, clk_n, clk_q, x, q, cq);
+  input clk, clk_n, clk_q, x;
+  output q, cq;
+  wire a, a_n, b;
+  sky130_fd_sc_hd__inv_1 ai (.A(a), .Y(a_n));
+  sky130_fd_sc_hd__dfxtp_1 ra (.CLK(clk), .D(a_n), .Q(a));
+  sky130_fd_sc_hd__dfxtp_1 rb (.CLK(clk_n), .D(a), .Q(b));
+  sky130_fd_sc_hd__xor2_1 ab (.A(a), .B(b), .X(q));
+  sky130_fd_sc_hd__dfxtp_1 rc (.CLK(clk_q), .D(x), .Q(cq));
+endmodule}
+close $stream
+read_verilog $verilog10
+link_design top10
+create_clock -name clk -period 6 [get_ports clk]
+create_clock -name clk_n -period 6 -waveform {3 6} [get_ports clk_n]
+set_input x 0.5 0.5
+set_power_activity_mode full
+show ra/Q
+show rb/Q
+show ab/X
+create_clock -name clk_q -period 6 -waveform {1.5 4.5} [get_ports clk_q]
+show ab/X
+show rc/Q
+set_power_activity_mode vectorless
+simulate_power_activity -full -cycles 4000 -settle_cycles 500 -lanes 256 -seed 1
+show ab/X
+show rc/Q
