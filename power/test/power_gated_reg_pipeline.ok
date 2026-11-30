@@ -53,3 +53,18 @@ Registers on two port clocks: a 1ns register feeding a 4ns register,
 which samples random data (0.125 per ns).
 pa/Q   toggles/cycle 0.5000 duty 0.500 propagated
 pb/Q   toggles/cycle 0.1250 duty 0.500 propagated
+Clock gates sharing a scan enable port (held at 0) or a tie cell, with
+independent enables: the second register samples the first (0.167),
+it is not synchronous with it (0.25).
+Formulas.
+s1/Q   toggles/cycle 0.2500 duty 0.500 propagated
+s2/Q   toggles/cycle 0.1667 duty 0.500 propagated
+t1/Q   toggles/cycle 0.2500 duty 0.500 propagated
+t2/Q   toggles/cycle 0.1667 duty 0.500 propagated
+Full simulation.
+Simulation: 9 cells 8 sequential states 4 sources 16 signals, 256 lanes.
+Simulation annotated 8 pins.
+s1/Q   toggles/cycle 0.2499 duty 0.499 simulation
+s2/Q   toggles/cycle 0.1670 duty 0.499 simulation
+t1/Q   toggles/cycle 0.2499 duty 0.499 simulation
+t2/Q   toggles/cycle 0.1670 duty 0.499 simulation

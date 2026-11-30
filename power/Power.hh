@@ -320,7 +320,7 @@ protected:
                    const FuncExpr *data,
                    float period);
   const Pin *netDriver(const Pin *pin);
-  void combInputs(const Pin *drvr,
+  bool combInputs(const Pin *drvr,
                   // Return value.
                   PinSeq &inputs);
   void clockDomain(const Pin *clk_pin,

@@ -1509,18 +1509,20 @@ Power::netDriver(const Pin *pin)
   return drvr;
 }
 
-// Input pins of the driver's cell, for a combinational cell.
-void
+// Input pins of the driver's cell, for a combinational cell. Returns
+// false for a sequential cell, clock gate or macro.
+bool
 Power::combInputs(const Pin *drvr,
                   // Return value.
                   PinSeq &inputs)
 {
   const Instance *inst = network_->instance(drvr);
   const LibertyCell *cell = network_->libertyCell(inst);
-  if (cell && cell->sequentials().empty() && !cell->isMacro()
-      && !cell->isClockGate()
-      && (cell->testCell() == nullptr
-          || cell->testCell()->sequentials().empty())) {
+  bool comb = cell && cell->sequentials().empty() && !cell->isMacro()
+    && !cell->isClockGate()
+    && (cell->testCell() == nullptr
+        || cell->testCell()->sequentials().empty());
+  if (comb) {
     InstancePinIterator *pin_iter = network_->pinIterator(inst);
     while (pin_iter->hasNext()) {
       const Pin *pin = pin_iter->next();
@@ -1529,14 +1531,16 @@ Power::combInputs(const Pin *drvr,
     }
     delete pin_iter;
   }
+  return comb;
 }
 
-// The sample domain of a clock pin: the root drivers of the enables (and
-// driven test enables) of the clock gates driving it through clock
-// buffers and of the other inputs of combinational cells on the way, and
-// the clock pin at the end of the walk: a port, or the output of the
-// first cell with several clock inputs, a sequential cell (divider) or a
-// macro.
+// The sample domain of a clock pin: the root drivers of the enables of
+// the clock gates driving it through clock buffers and of the other inputs
+// of combinational cells on the way, and the clock pin at the end of the
+// walk: a port, or the output of the first cell with several clock inputs,
+// a sequential cell (divider) or a macro. Test enables are left out: a
+// scan enable shared by every clock gate would relate every gated
+// register (it still opens the gates, in the gated clock activity).
 void
 Power::clockDomain(const Pin *clk_pin,
                    // Return value.
@@ -1557,14 +1561,8 @@ Power::clockDomain(const Pin *clk_pin,
       if (cell && cell->isClockGate()) {
         const Pin *enable, *clk, *gclk;
         clockGatePins(inst, enable, clk, gclk);
-        InstancePinIterator *pin_iter = network_->pinIterator(inst);
-        while (pin_iter->hasNext()) {
-          const Pin *gate_pin = pin_iter->next();
-          const LibertyPort *port = network_->libertyPort(gate_pin);
-          if (gate_pin == enable || (port && port->isClockGateTest()))
-            rootDrivers(gate_pin, domain.enables);
-        }
-        delete pin_iter;
+        if (enable)
+          rootDrivers(enable, domain.enables);
         pin = clk;
         done = clk == nullptr;
       }
@@ -1598,12 +1596,15 @@ Power::clockDomain(const Pin *clk_pin,
 
 // The drivers of pin through combinational logic: ports, sequential and
 // macro outputs and clock pins (at most 64, deeper logic is cut off).
+// Constants (tie cells, case analysis) enable nothing and are left out,
+// so a tie cell shared by many enables does not relate their registers.
 void
 Power::rootDrivers(const Pin *pin,
                    // Return value.
                    std::vector<const Pin*> &roots)
 {
   const ClkNetwork *clk_network = scene_->mode()->clkNetwork();
+  const Sim *sim = scene_->mode()->sim();
   std::vector<const Pin*> pending{netDriver(pin)};
   std::vector<const Pin*> visited;
   while (!pending.empty() && roots.size() < 64) {
@@ -1613,8 +1614,13 @@ Power::rootDrivers(const Pin *pin,
         == visited.end()) {
       visited.push_back(drvr);
       PinSeq inputs;
+      bool comb = false;
       if (!network_->isTopLevelPort(drvr) && !clk_network->isClock(drvr))
-        combInputs(drvr, inputs);
+        comb = combInputs(drvr, inputs);
+      bool constant = sim->simValue(drvr) != LogicValue::unknown
+        || (comb && inputs.empty());
+      if (constant)
+        continue;
       if (inputs.empty())
         roots.push_back(drvr);
       else {

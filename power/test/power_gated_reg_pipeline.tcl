@@ -7,7 +7,8 @@
 # rate 0.1). Registers with a shared enable (en and en & m, nested clock
 # gates) are related the same way: exact with the subset enable sampling
 # the data of the other (0.125), high the other way (0.25 for 0.125).
-# Registers on different port clocks are not related. Clock period 1ns.
+# Registers on different port clocks are not related, nor are registers
+# whose clock gates share only a test enable or a tie cell. Clock period 1ns.
 source ../../test/helpers.tcl
 read_liberty ../../test/sky130hd/sky130_fd_sc_hd__tt_025C_1v80.lib
 
@@ -125,3 +126,37 @@ create_clock -name clkb -period 4 [get_ports clkb]
 set_input x 0.5 0.5
 show pa/Q
 show pb/Q
+
+puts "Clock gates sharing a scan enable port (held at 0) or a tie cell, with"
+puts "independent enables: the second register samples the first (0.167),"
+puts "it is not synchronous with it (0.25)."
+set verilog4 [make_result_file power_gated_reg_pipeline4.v]
+set stream [open $verilog4 w]
+puts $stream {module top4 (clk, x, en1, en2, se, q1, q2);
+  input clk, x, en1, en2, se;
+  output q1, q2;
+  wire gclk1, gclk2, gclk3, gclk4, b1, b2, lo;
+  sky130_fd_sc_hd__sdlclkp_1 icg1 (.CLK(clk), .GATE(en1), .SCE(se), .GCLK(gclk1));
+  sky130_fd_sc_hd__sdlclkp_1 icg2 (.CLK(clk), .GATE(en2), .SCE(se), .GCLK(gclk2));
+  sky130_fd_sc_hd__dfxtp_1 s1 (.CLK(gclk1), .D(x), .Q(b1));
+  sky130_fd_sc_hd__dfxtp_1 s2 (.CLK(gclk2), .D(b1), .Q(q1));
+  sky130_fd_sc_hd__conb_1 tie (.LO(lo));
+  sky130_fd_sc_hd__sdlclkp_1 icg3 (.CLK(clk), .GATE(en1), .SCE(lo), .GCLK(gclk3));
+  sky130_fd_sc_hd__sdlclkp_1 icg4 (.CLK(clk), .GATE(en2), .SCE(lo), .GCLK(gclk4));
+  sky130_fd_sc_hd__dfxtp_1 t1 (.CLK(gclk3), .D(x), .Q(b2));
+  sky130_fd_sc_hd__dfxtp_1 t2 (.CLK(gclk4), .D(b2), .Q(q2));
+endmodule}
+close $stream
+read_verilog $verilog4
+link_design top4
+create_clock -name clk -period 1 [get_ports clk]
+set_input x 0.5 0.5
+set_input en1 0.5 0.5
+set_input en2 0.5 0.5
+set_input se 0 0
+set pins {s1/Q s2/Q t1/Q t2/Q}
+puts "Formulas."
+foreach pin $pins { show $pin }
+puts "Full simulation."
+simulate_power_activity -full -cycles 4000 -settle_cycles 500 -lanes 256 -seed 1
+foreach pin $pins { show $pin }
