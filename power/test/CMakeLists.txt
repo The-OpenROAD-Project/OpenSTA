@@ -22,6 +22,7 @@ sta_module_tests("power"
     unset_case
     gated_reg_activity
     gated_reg_pipeline
+    scan_state_activity
 )
 
 add_subdirectory(cpp)

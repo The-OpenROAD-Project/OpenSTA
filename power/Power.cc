@@ -1392,11 +1392,11 @@ Power::annotatedStatePin(const Instance *reg,
   while (pin_iter->hasNext() && state_pin == nullptr) {
     const Pin *pin = pin_iter->next();
     const LibertyPort *port = network_->libertyPort(pin);
-    // The state of a scan flop is in the test cell.
-    const LibertyCell *test_cell = port ? port->libertyCell()->testCell()
-      : nullptr;
-    if (test_cell)
-      port = test_cell->findLibertyPort(port->name());
+    // The port of the cell that owns the state: the test cell of a scan
+    // flop whose sequentials are there, else the cell itself.
+    const LibertyCell *state_cell = state->libertyCell();
+    if (port && port->libertyCell() != state_cell)
+      port = state_cell->findLibertyPort(port->name());
     const FuncExpr *func = port ? port->function() : nullptr;
     if (func && hasUserActivity(pin)) {
       if (func->op() == FuncExpr::Op::port && func->port() == state) {
