@@ -331,7 +331,8 @@ protected:
                    std::vector<const Pin*> &roots);
   const PwrSampleDomain &regSampleDomain(const Instance *reg,
                                          const Sequential &seq);
-  const std::vector<PwrSampleDomain> &driverSampleDomains(const Pin *drvr);
+  const std::vector<PwrSampleDomain> &driverSampleDomains(const Pin *drvr,
+                                                          int depth);
   bool dataInSampleDomain(const Instance *reg,
                           const Sequential &seq);
   bool evalRegHoldActivity(const Instance *reg,
@@ -409,7 +410,8 @@ private:
 
   static constexpr int max_activity_passes_ = 50;
   // OpenROAD fork: clock gated register sampling.
-  std::unordered_map<const Instance*, PwrSampleDomain> reg_domain_cache_;
+  std::map<std::pair<const Instance*, const Sequential*>, PwrSampleDomain>
+    reg_domain_cache_;
   std::unordered_map<const Pin*, std::vector<PwrSampleDomain>>
     drvr_domains_cache_;
   std::unordered_map<const Pin*, float> launch_period_cache_;

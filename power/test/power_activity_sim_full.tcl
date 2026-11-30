@@ -418,3 +418,28 @@ set_power_activity_mode vectorless
 simulate_power_activity -full -cycles 4000 -settle_cycles 500 -lanes 256 -seed 1
 show ab/X
 show rc/Q
+
+puts "An annotated divider output with a generated clock is simulated, so"
+puts "the register it clocks sees its clock (0.25: x sampled every other"
+puts "cycle); the annotation is kept."
+set verilog11 [make_result_file power_activity_sim_full11.v]
+set stream [open $verilog11 w]
+puts $stream {module top11 (clk, x, dq, q);
+  input clk, x;
+  output dq, q;
+  wire dn;
+  sky130_fd_sc_hd__inv_1 di (.A(dq), .Y(dn));
+  sky130_fd_sc_hd__dfxtp_1 div (.CLK(clk), .D(dn), .Q(dq));
+  sky130_fd_sc_hd__dfxtp_1 r (.CLK(dq), .D(x), .Q(q));
+endmodule}
+close $stream
+read_verilog $verilog11
+link_design top11
+create_clock -name clk -period 6 [get_ports clk]
+create_generated_clock -name dclk -source [get_ports clk] -divide_by 2 \
+  [get_pins div/Q]
+set_input x 0.5 0.5
+set_power_activity -pins [get_pins div/Q] -density [expr {0.1 / 6.0}] -duty 0.5
+simulate_power_activity -full -cycles 4000 -settle_cycles 500 -lanes 256 -seed 1
+show div/Q
+show r/Q

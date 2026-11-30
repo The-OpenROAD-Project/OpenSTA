@@ -143,3 +143,10 @@ Simulation: 5 cells 3 sequential states 1 sources 10 signals, 256 lanes.
 Simulation annotated 5 pins.
 ab/X   toggles/cycle 2.000 duty 0.500 simulation
 rc/Q   toggles/cycle 0.500 duty 0.501 simulation
+An annotated divider output with a generated clock is simulated, so
+the register it clocks sees its clock (0.25: x sampled every other
+cycle); the annotation is kept.
+Simulation: 3 cells 2 sequential states 1 sources 6 signals, 256 lanes.
+Simulation annotated 2 pins.
+div/Q  toggles/cycle 0.100 duty 0.500 user
+r/Q    toggles/cycle 0.250 duty 0.500 simulation

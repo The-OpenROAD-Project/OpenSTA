@@ -38,7 +38,12 @@ An input change removes the annotations (the formulas are used).
 input           4
 unannotated    55
 mx/X   toggles/cycle 0.475 duty 0.500 propagated
-Combinational mode, then formulas (the default).
+Combinational mode, then formulas (the default). In a simulation mode
+an input change removes the annotations too, until the next report.
+Warning 2410: 2 cells in combinational loops are evaluated in netlist order.
+mx/X   toggles/cycle 0.501 duty 0.499 simulation
+input           4
+unannotated    55
 Warning 2410: 2 cells in combinational loops are evaluated in netlist order.
 mx/X   toggles/cycle 0.501 duty 0.499 simulation
 mx/X   toggles/cycle 0.450 duty 0.500 propagated

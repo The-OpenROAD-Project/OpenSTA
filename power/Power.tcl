@@ -367,7 +367,10 @@ proc simulate_power_activity { args } {
   set seed 1
   if { [info exists keys(-seed)] } {
     set seed $keys(-seed)
-    check_positive_integer "-seed" $seed
+    if { !([string is wideinteger $seed] && $seed >= 0) } {
+      sta_error 314 "simulate_power_activity -seed '$seed' is not a positive\
+        integer."
+    }
   }
   simulate_power_activity_cmd [cmd_scene] $full $settle_cycles $cycles $lanes $seed
 }

@@ -259,7 +259,10 @@ private:
   template <int W>
   void runCycles(int settle_cycles,
                  int cycles);
-  Word *sig(int index) { return &signals_[index * words_]; }
+  Word *sig(int index)
+  {
+    return &signals_[static_cast<size_t>(index) * words_];
+  }
 
   Power *power_;
   Network *network_;
@@ -683,8 +686,10 @@ ActivitySim::addSequential(const Instance *inst,
   while (pin_iter->hasNext()) {
     const Pin *pin = pin_iter->next();
     LibertyPort *port = network_->libertyPort(pin);
+    // An annotated output on the clock network (a divider) is simulated,
+    // as in addCombInstance, so the flops it clocks see a clock.
     if (network_->direction(pin)->isAnyOutput() && port
-        && !power_->hasUserActivity(pin)) {
+        && (clk_network_->isClock(pin) || !power_->hasUserActivity(pin))) {
       const LibertyPort *sport = seq_cell == cell
         ? port : seq_cell->findLibertyPort(port->name());
       FuncExpr *func = sport ? sport->function() : nullptr;
@@ -1529,8 +1534,10 @@ Power::simulatedClockSource(const Clock *clk)
       PinSet *drvrs = network_->drivers(pin);
       drvr = (drvrs && !drvrs->empty()) ? *drvrs->begin() : nullptr;
     }
+    // An annotated driver (vcd, saif) with a function is simulated too, as
+    // the other annotated pins on the clock network are in full mode.
     bool pin_simulated = false;
-    if (drvr && !network_->isTopLevelPort(drvr) && !hasUserActivity(drvr)) {
+    if (drvr && !network_->isTopLevelPort(drvr)) {
       const LibertyCell *cell = network_->libertyCell(network_->instance(drvr));
       const LibertyPort *port = network_->libertyPort(drvr);
       const LibertyCell *test_cell = cell ? cell->testCell() : nullptr;
@@ -1558,8 +1565,6 @@ Power::setActivityMode(PwrActivityMode mode)
 {
   if (mode != activity_mode_) {
     activity_mode_ = mode;
-    if (mode == PwrActivityMode::vectorless)
-      clearActivitySimResults();
     activitiesInvalid();
   }
 }

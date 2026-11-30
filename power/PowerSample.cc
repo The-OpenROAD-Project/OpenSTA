@@ -287,7 +287,8 @@ const PwrSampleDomain &
 Power::regSampleDomain(const Instance *reg,
                        const Sequential &seq)
 {
-  auto itr = reg_domain_cache_.find(reg);
+  const auto key = std::pair(reg, &seq);
+  auto itr = reg_domain_cache_.find(key);
   if (itr == reg_domain_cache_.end()) {
     PwrSampleDomain domain;
     FuncExpr *clk_func = seq.clock();
@@ -308,14 +309,15 @@ Power::regSampleDomain(const Instance *reg,
       Cudd_Ref(hold);
       int *support = Cudd_SupportIndex(mgr, hold);
       for (const auto [port, var_node] : bdd_.portVarMap()) {
-        if (support[Cudd_NodeReadIndex(var_node)]
+        if (support && support[Cudd_NodeReadIndex(var_node)]
             && !port->direction()->isInternal()) {
           const Pin *pin = network_->findPin(reg, port);
           if (pin)
             rootDrivers(pin, domain.enables);
         }
       }
-      free(support);
+      if (support)
+        free(support);
       Cudd_RecursiveDeref(mgr, hold);
       Cudd_RecursiveDeref(mgr, state_next[0]);
       Cudd_RecursiveDeref(mgr, state_next[1]);
@@ -326,22 +328,42 @@ Power::regSampleDomain(const Instance *reg,
     domain.enables.erase(std::unique(domain.enables.begin(),
                                      domain.enables.end()),
                          domain.enables.end());
-    itr = reg_domain_cache_.emplace(reg, std::move(domain)).first;
+    itr = reg_domain_cache_.emplace(key, std::move(domain)).first;
   }
   return itr->second;
 }
 
+// The sequential of a cell whose state the output port function reads,
+// or the first.
+static const Sequential &
+outputSequential(const LibertyCell *seq_cell,
+                 const LibertyPort *port)
+{
+  const SequentialSeq &seqs = seq_cell->sequentials();
+  const FuncExpr *func = port ? port->function() : nullptr;
+  if (func) {
+    for (const Sequential &seq : seqs) {
+      if ((seq.output() && func->hasPort(seq.output()))
+          || (seq.outputInv() && func->hasPort(seq.outputInv())))
+        return seq;
+    }
+  }
+  return seqs[0];
+}
+
 // Sample domains of the registers that launch the driver's net through
-// combinational logic.
+// combinational logic (at most 64; deeper logic than 1000 levels is cut
+// off).
 const std::vector<PwrSampleDomain> &
-Power::driverSampleDomains(const Pin *drvr)
+Power::driverSampleDomains(const Pin *drvr,
+                           int depth)
 {
   auto itr = drvr_domains_cache_.find(drvr);
   if (itr == drvr_domains_cache_.end()) {
     // Combinational loops end at the entry made here.
     drvr_domains_cache_[drvr] = {};
     std::vector<PwrSampleDomain> domains;
-    if (drvr && !network_->isTopLevelPort(drvr)
+    if (drvr && depth < 1000 && !network_->isTopLevelPort(drvr)
         && !scene_->mode()->clkNetwork()->isClock(drvr)) {
       const Instance *inst = network_->instance(drvr);
       const LibertyCell *cell = network_->libertyCell(inst);
@@ -351,15 +373,21 @@ Power::driverSampleDomains(const Pin *drvr)
       else if (cell && cell->testCell()
                && !cell->testCell()->sequentials().empty())
         seq_cell = cell->testCell();
-      if (seq_cell)
-        domains.push_back(regSampleDomain(inst, seq_cell->sequentials()[0]));
+      if (seq_cell) {
+        const LibertyPort *port = network_->libertyPort(drvr);
+        if (port && seq_cell != cell)
+          port = seq_cell->findLibertyPort(port->name());
+        domains.push_back(regSampleDomain(inst,
+                                          outputSequential(seq_cell, port)));
+      }
       else {
         PinSeq inputs;
         combInputs(drvr, inputs);
         for (const Pin *input : inputs) {
           for (const PwrSampleDomain &domain
-                 : driverSampleDomains(netDriver(input))) {
-            if (std::find(domains.begin(), domains.end(), domain)
+                 : driverSampleDomains(netDriver(input), depth + 1)) {
+            if (domains.size() < 64
+                && std::find(domains.begin(), domains.end(), domain)
                 == domains.end())
               domains.push_back(domain);
           }
@@ -385,7 +413,7 @@ Power::dataInSampleDomain(const Instance *reg,
         ? nullptr : network_->findPin(reg, port);
       if (pin) {
         for (const PwrSampleDomain &launch_domain
-               : driverSampleDomains(netDriver(pin)))
+               : driverSampleDomains(netDriver(pin), 0))
           same |= launch_domain.related(domain);
       }
     }
@@ -411,7 +439,9 @@ Power::sampledChange(float change,
   float sampled = 0.0;
   if (change > 0.0 && random_change > 0.0) {
     if (synchronous)
-      sampled = std::min(change / p, 2.0F * std::min(duty, 1.0F - duty));
+      sampled = p > 0.0 ? std::min(change / p,
+                                   2.0F * std::min(duty, 1.0F - duty))
+                        : 0.0F;
     else {
       float u = change / random_change;
       sampled = change / (p + (1.0F - p) * u);

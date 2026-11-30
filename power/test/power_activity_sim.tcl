@@ -71,9 +71,14 @@ report_activity_annotation
 show mx/X
 set_power_activity -input_ports [get_ports y] -activity 0.1
 
-puts "Combinational mode, then formulas (the default)."
+puts "Combinational mode, then formulas (the default). In a simulation mode"
+puts "an input change removes the annotations too, until the next report."
 set_power_activity_mode combinational
 show mx/X
+set_power_activity -input_ports [get_ports y] -activity 0.3
+report_activity_annotation
+show mx/X
+set_power_activity -input_ports [get_ports y] -activity 0.1
 set_power_activity_mode vectorless
 show mx/X
 
@@ -95,7 +100,8 @@ close $stream
 read_verilog $verilog2
 link_design top2
 create_clock -name clk -period 6 [get_ports clk]
-simulate_power_activity -cycles 4000 -lanes 256 -seed 1
+# A 64 bit seed.
+simulate_power_activity -cycles 4000 -lanes 256 -seed 4294967296
 show {d_r/Q x_r/Q}
 report_activity_annotation
 

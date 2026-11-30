@@ -160,9 +160,10 @@ Power::activitiesInvalid()
 {
   activities_valid_ = false;
   instance_powers_valid_ = false;
-  // OpenROAD fork: power activity simulation. Inputs or SDC changed; in
-  // vectorless mode the annotations of a command run go stale now.
-  if (activity_mode_ == PwrActivityMode::vectorless && activity_sim_valid_)
+  // OpenROAD fork: power activity simulation. Inputs or SDC changed, so
+  // the simulation annotations are stale; a simulation mode runs again
+  // when activities are next needed.
+  if (activity_sim_valid_)
     clearActivitySimResults();
   activity_sim_valid_ = false;
 }
@@ -2037,7 +2038,7 @@ Power::whenBdd(FuncExpr *when,
     int *support = Cudd_SupportIndex(cudd_mgr, bdd);
     for (const auto &[port, var_node] : port_vars) {
       unsigned var_index = Cudd_NodeReadIndex(var_node);
-      if (support[var_index] && canSubstitute(port)) {
+      if (support && support[var_index] && canSubstitute(port)) {
         DdNode *func_bdd = bdd_.funcBdd(port->function());
         DdNode *composed = Cudd_bddCompose(cudd_mgr, bdd, func_bdd,
                                            var_index);

@@ -68,3 +68,6 @@ s1/Q   toggles/cycle 0.2499 duty 0.499 simulation
 s2/Q   toggles/cycle 0.1670 duty 0.499 simulation
 t1/Q   toggles/cycle 0.2499 duty 0.499 simulation
 t2/Q   toggles/cycle 0.1670 duty 0.499 simulation
+With the scan enable held at 0 by case analysis.
+s1/Q   toggles/cycle 0.2500 duty 0.500 propagated
+s2/Q   toggles/cycle 0.1667 duty 0.500 propagated

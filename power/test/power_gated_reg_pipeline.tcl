@@ -160,3 +160,6 @@ foreach pin $pins { show $pin }
 puts "Full simulation."
 simulate_power_activity -full -cycles 4000 -settle_cycles 500 -lanes 256 -seed 1
 foreach pin $pins { show $pin }
+puts "With the scan enable held at 0 by case analysis."
+set_case_analysis 0 [get_ports se]
+foreach pin {s1/Q s2/Q} { show $pin }
