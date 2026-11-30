@@ -1389,10 +1389,12 @@ WriteSdc::standardCollection(ExceptionFromTo *from_to) const
   else if (pin_count > 1 && inst_count == 0) {
     if (*pins == allOutputPins())
       return "[all_outputs]";
-    if (*pins == allInputPins(true))
-      return "[all_inputs -no_clocks]";
+    // Without clock ports the two input sets are the same; plain SDC wins.
     if (*pins == allInputPins(false))
       return "[all_inputs]";
+    // -no_clocks is an OpenSTA extension, not SDC.
+    if (native_ && *pins == allInputPins(true))
+      return "[all_inputs -no_clocks]";
   }
   return {};
 }

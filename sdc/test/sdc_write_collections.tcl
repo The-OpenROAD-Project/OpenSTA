@@ -17,3 +17,15 @@ set_false_path -from [get_cells {reg1 reg2}] -to [all_registers]
 set sdc_file [make_result_file sdc_write_collections.sdc]
 write_sdc -no_timestamp $sdc_file
 report_file $sdc_file
+
+# -no_clocks is an OpenSTA extension: -compatible writes the ports.
+set sdc_compat [make_result_file sdc_write_collections_compat.sdc]
+write_sdc -no_timestamp -compatible $sdc_compat
+report_file $sdc_compat
+
+# With no clock on a port, all_inputs and all_inputs -no_clocks are the
+# same set: group_path -from [all_inputs] is written as [all_inputs].
+delete_clock [all_clocks]
+set sdc_noclk [make_result_file sdc_write_collections_noclk.sdc]
+write_sdc -no_timestamp $sdc_noclk
+report_file $sdc_noclk
