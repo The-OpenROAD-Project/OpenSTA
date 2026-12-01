@@ -278,7 +278,6 @@ Path Type: max
 
 
 --- find_timing_paths with recovery/removal/gating_setup/gating_hold ---
-Warning 502: search_sta_extra.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Paths: 5
 --- report_annotated_delay ---
                                                           Not   

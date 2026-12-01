@@ -183,7 +183,7 @@ set_input_delay -clock clk 0 {in1 in2}
 set_output_delay -clock clk 0 [get_ports out]
 set_input_transition 0.1 [all_inputs]
 
-report_checks -endpoint_count 3
+report_checks -endpoint_path_count 3
 
 report_checks -path_delay min
 

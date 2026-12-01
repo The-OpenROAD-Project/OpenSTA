@@ -247,38 +247,16 @@ TEST(VertexStandaloneTest, SlewAnnotated)
 {
   Vertex v;
   EXPECT_FALSE(v.slewAnnotated());
-  EXPECT_FALSE(v.slewAnnotated(RiseFall::rise(), MinMax::min()));
-  EXPECT_FALSE(v.slewAnnotated(RiseFall::rise(), MinMax::max()));
-  EXPECT_FALSE(v.slewAnnotated(RiseFall::fall(), MinMax::min()));
-  EXPECT_FALSE(v.slewAnnotated(RiseFall::fall(), MinMax::max()));
 
-  v.setSlewAnnotated(true, RiseFall::rise(), 0);
+  v.setSlewAnnotated(true);
   EXPECT_TRUE(v.slewAnnotated());
-  EXPECT_TRUE(v.slewAnnotated(RiseFall::rise(), MinMax::min()));
 
+  v.setSlewAnnotated(false);
+  EXPECT_FALSE(v.slewAnnotated());
+
+  v.setSlewAnnotated(true);
   v.removeSlewAnnotated();
   EXPECT_FALSE(v.slewAnnotated());
-}
-
-TEST(VertexStandaloneTest, SlewAnnotatedMultiple)
-{
-  Vertex v;
-  v.setSlewAnnotated(true, RiseFall::rise(), 0);
-  v.setSlewAnnotated(true, RiseFall::fall(), 1);
-  EXPECT_TRUE(v.slewAnnotated(RiseFall::rise(), MinMax::min()));
-  EXPECT_TRUE(v.slewAnnotated(RiseFall::fall(), MinMax::max()));
-
-  v.setSlewAnnotated(false, RiseFall::rise(), 0);
-  EXPECT_FALSE(v.slewAnnotated(RiseFall::rise(), MinMax::min()));
-  EXPECT_TRUE(v.slewAnnotated(RiseFall::fall(), MinMax::max()));
-}
-
-TEST(VertexStandaloneTest, SlewAnnotatedHighApIndex)
-{
-  Vertex v;
-  // ap_index > 1 should map to ap_index 0
-  v.setSlewAnnotated(true, RiseFall::rise(), 5);
-  EXPECT_TRUE(v.slewAnnotated(RiseFall::rise(), MinMax::min()));
 }
 
 // Test Vertex paths
@@ -636,29 +614,6 @@ TEST(EdgeStandaloneTest, HasSimSenseAllValues)
 
   e.setHasSimSense(false);
   EXPECT_FALSE(e.hasSimSense());
-}
-
-// Test Vertex slewAnnotated with all rf/mm combinations
-// Covers: Vertex::setSlewAnnotated, Vertex::slewAnnotated
-TEST(VertexStandaloneTest, SlewAnnotatedAllCombinations)
-{
-  Vertex v;
-  // Set all 4 combinations
-  v.setSlewAnnotated(true, RiseFall::rise(), 0);  // rise/min
-  v.setSlewAnnotated(true, RiseFall::rise(), 1);  // rise/max
-  v.setSlewAnnotated(true, RiseFall::fall(), 0);  // fall/min
-  v.setSlewAnnotated(true, RiseFall::fall(), 1);  // fall/max
-  EXPECT_TRUE(v.slewAnnotated(RiseFall::rise(), MinMax::min()));
-  EXPECT_TRUE(v.slewAnnotated(RiseFall::rise(), MinMax::max()));
-  EXPECT_TRUE(v.slewAnnotated(RiseFall::fall(), MinMax::min()));
-  EXPECT_TRUE(v.slewAnnotated(RiseFall::fall(), MinMax::max()));
-  EXPECT_TRUE(v.slewAnnotated());
-
-  // Remove all
-  v.removeSlewAnnotated();
-  EXPECT_FALSE(v.slewAnnotated());
-  EXPECT_FALSE(v.slewAnnotated(RiseFall::rise(), MinMax::min()));
-  EXPECT_FALSE(v.slewAnnotated(RiseFall::fall(), MinMax::max()));
 }
 
 // Test Vertex tagGroupIndex max value

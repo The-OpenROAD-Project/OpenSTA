@@ -2457,9 +2457,8 @@ TEST_F(StaDesignTest, UnsetTimingDerate) {
 TEST_F(StaDesignTest, SetAnnotatedSlew) {
   Vertex *v = findVertex("u1/Z");
   ASSERT_NE(v, nullptr);
-  Scene *corner = sta_->cmdScene();
-  sta_->setAnnotatedSlew(v, corner, MinMaxAll::all(),
-                          RiseFallBoth::riseFall(), 1.0e-10f);
+  sta_->setAnnotatedSlew(v->pin(), sta_->cmdMode(), MinMaxAll::all(),
+                         RiseFallBoth::riseFall(), 1.0e-10f);
 }
 
 // --- Sta: vertexPathIterator with MinMax ---

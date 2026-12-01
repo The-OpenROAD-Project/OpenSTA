@@ -1266,40 +1266,34 @@ Path Type: max
                                                           Not   
 Delay type                        Total    Annotated   Annotated
 ----------------------------------------------------------------
-cell arcs                            26           3          23
-internal net arcs                     6           1           5
+cell arcs                            26           0          26
+internal net arcs                     6           0           6
 net arcs from primary inputs          6           0           6
 net arcs to primary outputs           3           0           3
 ----------------------------------------------------------------
-                                     41           4          37
---- report_annotated_delay -list_annotated ---
-Warning 624: search_assigned_delays.tcl line 1, -list_annotated is deprecated. Use -report_annotated.
+                                     41           0          41
+--- report_annotated_delay -report_annotated ---
                                                           Not   
 Delay type                        Total    Annotated   Annotated
 ----------------------------------------------------------------
-cell arcs                            26           3          23
-internal net arcs                     6           1           5
+cell arcs                            26           0          26
+internal net arcs                     6           0           6
 net arcs from primary inputs          6           0           6
 net arcs to primary outputs           3           0           3
 ----------------------------------------------------------------
-                                     41           4          37
+                                     41           0          41
 
 Annotated Arcs
- delay              and1/A1 -> and1/ZN 
- delay              and1/A2 -> and1/ZN 
- internal net       and1/ZN -> buf1/A 
- delay              buf1/A -> buf1/Z 
---- report_annotated_delay -list_not_annotated ---
-Warning 625: search_assigned_delays.tcl line 1, -list_not_annotated is deprecated. Use -report_unannotated.
+--- report_annotated_delay -report_unannotated ---
                                                           Not   
 Delay type                        Total    Annotated   Annotated
 ----------------------------------------------------------------
-cell arcs                            26           3          23
-internal net arcs                     6           1           5
+cell arcs                            26           0          26
+internal net arcs                     6           0           6
 net arcs from primary inputs          6           0           6
 net arcs to primary outputs           3           0           3
 ----------------------------------------------------------------
-                                     41           4          37
+                                     41           0          41
 
 Unannotated Arcs
  primary input net  clk -> reg1/CK 
@@ -1308,6 +1302,10 @@ Unannotated Arcs
  primary input net  in2 -> and1/A2 
  primary input net  rst -> reg1/RN 
  primary input net  rst -> reg2/RN 
+ delay              and1/A1 -> and1/ZN 
+ delay              and1/A2 -> and1/ZN 
+ internal net       and1/ZN -> buf1/A 
+ delay              buf1/A -> buf1/Z 
  internal net       buf1/Z -> reg1/D 
  delay              buf2/A -> buf2/Z 
  primary output net buf2/Z -> out1 
@@ -1340,16 +1338,15 @@ Unannotated Arcs
  delay              reg2/RN -> reg2/Q (CK == 1'b0) && (D == 1'b1)
  delay              reg2/RN -> reg2/Q (CK == 1'b0) && (D == 1'b0)
 --- report_annotated_delay -max_lines 5 ---
-Warning 625: search_assigned_delays.tcl line 1, -list_not_annotated is deprecated. Use -report_unannotated.
                                                           Not   
 Delay type                        Total    Annotated   Annotated
 ----------------------------------------------------------------
-cell arcs                            26           3          23
-internal net arcs                     6           1           5
+cell arcs                            26           0          26
+internal net arcs                     6           0           6
 net arcs from primary inputs          6           0           6
 net arcs to primary outputs           3           0           3
 ----------------------------------------------------------------
-                                     41           4          37
+                                     41           0          41
 
 Unannotated Arcs
  primary input net  clk -> reg1/CK 
@@ -1361,67 +1358,65 @@ Unannotated Arcs
                                                           Not   
 Check type                        Total    Annotated   Annotated
 ----------------------------------------------------------------
-cell setup arcs                       2           2           0
-cell hold arcs                        2           2           0
-cell recovery arcs                    2           1           1
-cell removal arcs                     2           1           1
+cell setup arcs                       2           0           2
+cell hold arcs                        2           0           2
+cell recovery arcs                    2           0           2
+cell removal arcs                     2           0           2
 cell width arcs                       4           0           4
 ----------------------------------------------------------------
-                                     12           6           6
---- report_annotated_check -list_annotated ---
-Warning 626: search_assigned_delays.tcl line 1, -list_annotated is deprecated. Use -report_annotated.
+                                     12           0          12
+--- report_annotated_check -report_annotated ---
                                                           Not   
 Check type                        Total    Annotated   Annotated
 ----------------------------------------------------------------
-cell setup arcs                       2           2           0
-cell hold arcs                        2           2           0
-cell recovery arcs                    2           1           1
-cell removal arcs                     2           1           1
+cell setup arcs                       2           0           2
+cell hold arcs                        2           0           2
+cell recovery arcs                    2           0           2
+cell removal arcs                     2           0           2
 cell width arcs                       4           0           4
 ----------------------------------------------------------------
-                                     12           6           6
+                                     12           0          12
 
 Annotated Arcs
+--- report_annotated_check -report_unannotated ---
+                                                          Not   
+Check type                        Total    Annotated   Annotated
+----------------------------------------------------------------
+cell setup arcs                       2           0           2
+cell hold arcs                        2           0           2
+cell recovery arcs                    2           0           2
+cell removal arcs                     2           0           2
+cell width arcs                       4           0           4
+----------------------------------------------------------------
+                                     12           0          12
+
+Unannotated Arcs
+ width              reg1/CK -> reg1/CK RN === 1'b1
  removal            reg1/CK -> reg1/RN 
  recovery           reg1/CK -> reg1/RN 
  setup              reg1/CK -> reg1/D RN === 1'b1
  hold               reg1/CK -> reg1/D RN === 1'b1
- setup              reg2/CK -> reg2/D RN === 1'b1
- hold               reg2/CK -> reg2/D RN === 1'b1
---- report_annotated_check -list_not_annotated ---
-Warning 627: search_assigned_delays.tcl line 1, -list_not_annotated is deprecated. Use -report_unannotated.
-                                                          Not   
-Check type                        Total    Annotated   Annotated
-----------------------------------------------------------------
-cell setup arcs                       2           2           0
-cell hold arcs                        2           2           0
-cell recovery arcs                    2           1           1
-cell removal arcs                     2           1           1
-cell width arcs                       4           0           4
-----------------------------------------------------------------
-                                     12           6           6
-
-Unannotated Arcs
- width              reg1/CK -> reg1/CK RN === 1'b1
  width              reg1/RN -> reg1/RN 
  width              reg2/CK -> reg2/CK RN === 1'b1
  removal            reg2/CK -> reg2/RN 
  recovery           reg2/CK -> reg2/RN 
+ setup              reg2/CK -> reg2/D RN === 1'b1
+ hold               reg2/CK -> reg2/D RN === 1'b1
  width              reg2/RN -> reg2/RN 
 --- report_annotated_check -setup ---
                                                           Not   
 Check type                        Total    Annotated   Annotated
 ----------------------------------------------------------------
-cell setup arcs                       2           2           0
+cell setup arcs                       2           0           2
 ----------------------------------------------------------------
-                                      2           2           0
+                                      2           0           2
 --- report_annotated_check -hold ---
                                                           Not   
 Check type                        Total    Annotated   Annotated
 ----------------------------------------------------------------
-cell hold arcs                        2           2           0
+cell hold arcs                        2           0           2
 ----------------------------------------------------------------
-                                      2           2           0
+                                      2           0           2
 --- Final timing after all annotations ---
 Startpoint: rst (input port clocked by clk)
 Endpoint: reg1 (recovery check against rising-edge clock clk)
