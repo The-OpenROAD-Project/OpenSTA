@@ -73,8 +73,11 @@ public:
   // Edge is disabled by constants in condition (when) function.
   bool isDisabledCond(const Edge *edge) const;
 
+  // When bdd is non-null, evaluate using that caller-owned BDD manager
+  // without taking bdd_lock_.
   LogicValue evalExpr(const FuncExpr *expr,
-                      const Instance *inst);
+                      const Instance *inst,
+                      Bdd *bdd = nullptr);
   // Timing sense for the function between from_pin and to_pin
   // after simplifying the function based constants on the pins.
   TimingSense functionSense(const Instance *inst,
@@ -175,7 +178,8 @@ protected:
   void propagateDrvrToLoad(const Pin *drvr_pin,
                            const Pin *load_pin);
   DdNode *funcBddSim(const FuncExpr *expr,
-                     const Instance *inst);
+                     const Instance *inst,
+                     Bdd &bdd) const;
 
   Mode *mode_{nullptr};
   SimObserver *observer_{nullptr};
