@@ -796,16 +796,6 @@ proc sta_unknown { args } {
     return -code $ret -errorcode $errorCode \
       "Error in unknown while checking if \"$name\" is a unique command abbreviation: $msg."
   }
-  # Drop matches created by glob metacharacters in $name.
-  if { $name != "" } {
-    set matches {}
-    foreach cmd $cmds {
-      if { [string first $name $cmd] == 0 } {
-        lappend matches $cmd
-      }
-    }
-    set cmds $matches
-  }
   if { [llength $cmds] == 1 } {
     return [uplevel 1 [lreplace $args 0 0 $cmds]]
   }
