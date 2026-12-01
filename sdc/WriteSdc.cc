@@ -72,9 +72,9 @@ using ClockSenseSet = std::set<ClockSense*>;
 using ClockSenseSeq = std::vector<ClockSense*>;
 
 static std::string_view
-transRiseFallFlag(const RiseFall *rf);
+riseFallFlag(const RiseFall *rf);
 static std::string_view
-transRiseFallFlag(const RiseFallBoth *rf);
+riseFallFlag(const RiseFallBoth *rf);
 static std::string_view
 minMaxFlag(const MinMaxAll *min_max);
 static std::string_view
@@ -805,8 +805,12 @@ WriteSdc::writePortDelay(PortDelay *port_delay,
     if (clk_edge->transition() == RiseFall::fall())
       sta::print(stream_, " -clock_fall");
   }
+  if (port_delay->networkLatencyIncluded())
+    sta::print(stream_, " -network_latency_included");
+  if (port_delay->sourceLatencyIncluded())
+    sta::print(stream_, " -source_latency_included");
   sta::print(stream_, "{}{} -add_delay ",
-             transRiseFallFlag(rf),
+             riseFallFlag(rf),
              minMaxFlag(min_max));
   const Pin *ref_pin = port_delay->refPin();
   if (ref_pin) {
@@ -1318,7 +1322,7 @@ WriteSdc::writeExceptionTo(ExceptionTo *to) const
 {
   const RiseFallBoth *end_rf = to->endTransition();
   if (end_rf != RiseFallBoth::riseFall())
-    sta::print(stream_, "{} ", transRiseFallFlag(end_rf));
+    sta::print(stream_, "{} ", riseFallFlag(end_rf));
   if (to->hasObjects())
     writeExceptionFromTo(to, "to", false);
 }
@@ -1769,12 +1773,12 @@ writeAssignedDelayValue(const WriteSdc *writer,
   if (group.role)
     sta::print(stream, "set_assigned_check {}{}{}",
                assignedCheckFlag(group.role),
-               transRiseFallFlag(rf),
+               riseFallFlag(rf),
                minMaxFlag(min_max));
   else
     sta::print(stream, "set_assigned_delay {}{}{}",
                group.is_wire ? "-net" : "-cell",
-               transRiseFallFlag(rf),
+               riseFallFlag(rf),
                minMaxFlag(min_max));
   sta::print(stream, " -from ");
   writer->writeGetPin(group.from, true);
@@ -1802,7 +1806,7 @@ WriteSdc::writeAssignedTransitions() const
                                       const RiseFallBoth *rf,
                                       const MinMaxAll *min_max) {
       sta::print(stream_, "set_assigned_transition{}{} ",
-                 transRiseFallFlag(rf),
+                 riseFallFlag(rf),
                  minMaxFlag(min_max));
       writeTime(value);
       sta::print(stream_, " ");
@@ -1961,7 +1965,7 @@ WriteSdc::writeDriveResistances() const
           bool exists;
           drive->driveResistance(rf, MinMax::max(), res, exists);
           sta::print(stream_, "set_drive {} ",
-                    transRiseFallFlag(rf));
+                    riseFallFlag(rf));
           writeResistance(res);
           sta::print(stream_, " ");
           writeGetPort(port);
@@ -1974,7 +1978,7 @@ WriteSdc::writeDriveResistances() const
             drive->driveResistance(rf, min_max, res, exists);
             if (exists) {
               sta::print(stream_, "set_drive {} {} ",
-                         transRiseFallFlag(rf),
+                         riseFallFlag(rf),
                          minMaxFlag(min_max));
               writeResistance(res);
               sta::print(stream_, " ");
@@ -2058,7 +2062,7 @@ WriteSdc::writeDrivingCell(Port *port,
   const LibertyLibrary *lib = drive_cell->library();
   sta::print(stream_, "set_driving_cell");
   if (rf)
-    sta::print(stream_, " {}", transRiseFallFlag(rf));
+    sta::print(stream_, " {}", riseFallFlag(rf));
   if (min_max)
     sta::print(stream_, " {}", minMaxFlag(min_max));
   // Only write -library if it was specified in the sdc.
@@ -2353,7 +2357,7 @@ WriteSdc::writeDerating(DeratingFactors *factors,
             sta::print(stream_, "set_timing_derate {} {} {} {} ",
                        type_key,
                        clk_data_key,
-                       transRiseFallFlag(rf),
+                       riseFallFlag(rf),
                        earlyLateFlag(early_late));
             writeFloat(factor);
             if (write_obj) {
@@ -3045,7 +3049,7 @@ WriteSdc::writeRiseFallMinMaxCmd(std::string_view sdc_cmd,
 {
   sta::print(stream_, "{}{}{} ",
              sdc_cmd,
-             transRiseFallFlag(rf),
+             riseFallFlag(rf),
              minMaxFlag(min_max));
   writeFloat(value / scale);
   sta::print(stream_, " ");
@@ -3221,13 +3225,13 @@ WriteSdc::writeIntSeq(const IntSeq &ints) const
 ////////////////////////////////////////////////////////////////
 
 static std::string_view
-transRiseFallFlag(const RiseFall *rf)
+riseFallFlag(const RiseFall *rf)
 {
   return (rf == RiseFall::rise()) ? "-rise" : "-fall";
 }
 
 static std::string_view
-transRiseFallFlag(const RiseFallBoth *rf)
+riseFallFlag(const RiseFallBoth *rf)
 {
   if (rf == RiseFallBoth::rise())
     return " -rise";
