@@ -378,7 +378,7 @@ PathGroups::makeGroups(size_t group_path_count,
 
 PathGroups::~PathGroups()
 {
-  for (auto mm_index : MinMax::rangeIndex()) {
+  for (size_t mm_index : MinMax::rangeIndex()) {
     deleteContents(named_map_[mm_index]);
     deleteContents(clk_map_[mm_index]);
     delete path_delay_[mm_index];

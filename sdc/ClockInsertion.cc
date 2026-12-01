@@ -39,7 +39,7 @@ ClockInsertion::setDelay(const RiseFallBoth *rf,
                          const EarlyLateAll *early_late,
                          float delay)
 {
-  for (auto el_index : early_late->rangeIndex())
+  for (size_t el_index : early_late->rangeIndex())
     delays_[el_index].setValue(rf, min_max, delay);
 }
 
@@ -83,7 +83,7 @@ ClockInsertion::setDelay(const RiseFall *rf,
 void
 ClockInsertion::setDelays(RiseFallMinMax *delays)
 {
-  for (auto el_index : EarlyLate::rangeIndex())
+  for (size_t el_index : EarlyLate::rangeIndex())
     delays_[el_index].setValues(delays);
 }
 

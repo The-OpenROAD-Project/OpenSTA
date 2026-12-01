@@ -1012,7 +1012,7 @@ The `get_property` command returns a property of an object. Properties for each 
 | mode | `name`, `full_name` |
 | net | `full_name`, `name` |
 | path (PathEnd) | `endpoint`, `endpoint_clock`, `endpoint_clock_pin`, `slack`, `startpoint`, `startpoint_clock`, `points` |
-| pin | `activity`, `slew_max_fall`, `slew_max_rise`, `slew_min_fall`, `slew_min_rise`, `clocks`, `clock_domains`, `direction`, `full_name`, `is_hierarchical`, `is_port`, `is_register_clock`, `lib_pin_name`, `name`, `slack_max`, `slack_max_fall`, `slack_max_rise`, `slack_min`, `slack_min_fall`, `slack_min_rise` |
+| pin | `activity`, `slew_max_fall`, `slew_max_rise`, `slew_min_fall`, `slew_min_rise`, `clocks`, `clock_domains`, `direction`, `full_name`, `is_hierarchical`, `is_port`, `is_register_clock`, `lib_pin_name`, `name`, `arrival_max`, `arrival_min`, `arrival_min_rise`,  `arrival_min_fall`,  `arrival_max_rise`,  `arrival_max_fall`,  `slack_max`, `slack_max_fall`, `slack_max_rise`, `slack_min`, `slack_min_fall`, `slack_min_rise` |
 | point (PathRef) | `arrival`, `pin`, `required`, `slack` |
 | port | `activity`, `slew_max_fall`, `slew_max_rise`, `slew_min_fall`, `slew_min_rise`, `direction`, `full_name`, `liberty_port`, `name`, `slack_max`, `slack_max_fall`, `slack_max_rise`, `slack_min`, `slack_min_fall`, `slack_min_rise` |
 | scene | `name`, `full_name` |
@@ -1867,11 +1867,11 @@ See `set_false_path` for a description of allowed from_list, through_list and to
   - `full_clock`: Report path start and end points, the path, and the source and target clock paths.
   - `full_clock_expanded`: Report path start and end points, the path, and the source and target clock paths. If the clock is generated and propagated, the path from the clock source pin is also reported.
   - `short`: Report only path start and end points.
-  - `summary`: Report only path ends with delay.
+  - `summary`: Report only path ends with delay. See `-fields` for additional columns.
   - `json`: Report in json format. `-fields` is ignored.
 
 `-fields` {: #opt-report_checks-fields }
-: List of capacitance|slew|input_pins|hierarchical_pins|net|fanout|src_attr|variation
+: List of capacitance|slew|input_pins|hierarchical_pins|net|fanout|src_attr|variation. With `-format summary`, capacitance, slew, fanout and src_attr are each reported in a startpoint and an endpoint column; the other fields are ignored. Capacitance and fanout are only reported for driver pins.
 
 `-digits` {: #opt-report_checks-digits }
 : Number of digits to print after the decimal point. The default value is the variable sta_report_default_digits.
@@ -2027,21 +2027,11 @@ Report the edges/timing arcs and their delays in the timing graph from/to/betwee
 ## report_instance
 
 <pre><code>report_instance
-    [<a href="#opt-report_instance-connections">-connections</a>]
-    [<a href="#opt-report_instance-verbose">-verbose</a>]
     instance_path
     [&gt; filename]
     [&gt;&gt; filename]</code></pre>
 
 Report information about an instance.
-
-### Options
-
-`-connections` {: #opt-report_instance-connections }
-: Deprecated; connections are always reported.
-
-`-verbose` {: #opt-report_instance-verbose }
-: Deprecated; verbose output is always used.
 
 ## report_lib_cell
 
@@ -2364,7 +2354,6 @@ Report the worst slack in the design.
     <a href="#opt-set_assigned_check-setup">-setup</a>|<a href="#opt-set_assigned_check-hold">-hold</a>|<a href="#opt-set_assigned_check-recovery">-recovery</a>|<a href="#opt-set_assigned_check-removal">-removal</a>
     [<a href="#opt-set_assigned_check-rise">-rise</a>]
     [<a href="#opt-set_assigned_check-fall">-fall</a>]
-    [<a href="#opt-set_assigned_check-scene">-scene</a> scene]
     [<a href="#opt-set_assigned_check-min">-min</a>]
     [<a href="#opt-set_assigned_check-max">-max</a>]
     [<a href="#opt-set_assigned_check-from">-from</a> from_pins]
@@ -2395,9 +2384,6 @@ The `set_assigned_check` command is used to annotate the timing checks between t
 `-fall` {: #opt-set_assigned_check-fall }
 : Restrict the command to falling transitions.
 
-`-scene` {: #opt-set_assigned_check-scene }
-: The name of a scene. The `-scene` keyword is required if more than one scene  is defined.
-
 `-min` {: #opt-set_assigned_check-min }
 : Apply to minimum (hold) analysis.
 
@@ -2422,7 +2408,6 @@ The `set_assigned_check` command is used to annotate the timing checks between t
     <a href="#opt-set_assigned_delay-cell">-cell</a>|<a href="#opt-set_assigned_delay-net">-net</a>
     [<a href="#opt-set_assigned_delay-rise">-rise</a>]
     [<a href="#opt-set_assigned_delay-fall">-fall</a>]
-    [<a href="#opt-set_assigned_delay-scene">-scene</a> scene]
     [<a href="#opt-set_assigned_delay-min">-min</a>]
     [<a href="#opt-set_assigned_delay-max">-max</a>]
     [<a href="#opt-set_assigned_delay-from">-from</a> from_pins]
@@ -2445,9 +2430,6 @@ The `set_assigned_delay` command is used to annotate the delays between two pins
 `-fall` {: #opt-set_assigned_delay-fall }
 : Restrict the command to falling transitions.
 
-`-scene` {: #opt-set_assigned_delay-scene }
-: The name of a scene. The `-scene` keyword is required if more than one scene is defined.
-
 `-min` {: #opt-set_assigned_delay-min }
 : Apply to minimum (hold) analysis.
 
@@ -2465,7 +2447,6 @@ The `set_assigned_delay` command is used to annotate the delays between two pins
 <pre><code>set_assigned_transition
     [<a href="#opt-set_assigned_transition-rise">-rise</a>]
     [<a href="#opt-set_assigned_transition-fall">-fall</a>]
-    [<a href="#opt-set_assigned_transition-scene">-scene</a> scene]
     [<a href="#opt-set_assigned_transition-min">-min</a>]
     [<a href="#opt-set_assigned_transition-max">-max</a>]
     slew
@@ -2480,9 +2461,6 @@ The `set_assigned_transition` command is used to annotate the transition time (s
 
 `-fall` {: #opt-set_assigned_transition-fall }
 : Restrict the command to falling transitions.
-
-`-scene` {: #opt-set_assigned_transition-scene }
-: Annotate delays for scene.
 
 `-min` {: #opt-set_assigned_transition-min }
 : Apply to minimum (hold) analysis.
@@ -4204,6 +4182,123 @@ The `set_wire_load_selection_group` command is parsed but not supported.
 
 The `suppress_msg` command suppresses specified error/warning messages by ID. The list of message IDs can be found in `doc/Messages.md`.
 
+## unset_assigned_check
+
+<pre><code>unset_assigned_check
+    <a href="#opt-unset_assigned_check-setup">-setup</a>|<a href="#opt-unset_assigned_check-hold">-hold</a>|<a href="#opt-unset_assigned_check-recovery">-recovery</a>|<a href="#opt-unset_assigned_check-removal">-removal</a>
+    [<a href="#opt-unset_assigned_check-rise">-rise</a>]
+    [<a href="#opt-unset_assigned_check-fall">-fall</a>]
+    [<a href="#opt-unset_assigned_check-min">-min</a>]
+    [<a href="#opt-unset_assigned_check-max">-max</a>]
+    [<a href="#opt-unset_assigned_check-from">-from</a> from_pins]
+    [<a href="#opt-unset_assigned_check-to">-to</a> to_pins]
+    [<a href="#opt-unset_assigned_check-clock">-clock</a> rise|fall]
+    [<a href="#opt-unset_assigned_check-cond">-cond</a> sdf_cond]</code></pre>
+
+The `unset_assigned_check` command removes timing checks annotated by `set_assigned_check`.
+
+### Options
+
+`-setup` {: #opt-unset_assigned_check-setup }
+: Apply to setup checks.
+
+`-hold` {: #opt-unset_assigned_check-hold }
+: Apply to hold checks.
+
+`-recovery` {: #opt-unset_assigned_check-recovery }
+: Remove annotated recovery timing checks.
+
+`-removal` {: #opt-unset_assigned_check-removal }
+: Remove annotated removal timing checks.
+
+`-rise` {: #opt-unset_assigned_check-rise }
+: Restrict the command to rising transitions.
+
+`-fall` {: #opt-unset_assigned_check-fall }
+: Restrict the command to falling transitions.
+
+`-min` {: #opt-unset_assigned_check-min }
+: Apply to minimum (hold) analysis.
+
+`-max` {: #opt-unset_assigned_check-max }
+: Apply to maximum (setup) analysis.
+
+`-from` {: #opt-unset_assigned_check-from }
+: A list of pins for the clock.
+
+`-to` {: #opt-unset_assigned_check-to }
+: A list of pins for the data.
+
+`-clock` {: #opt-unset_assigned_check-clock }
+: `rise|fall`: The timing check clock pin transition.
+
+`-cond` {: #opt-unset_assigned_check-cond }
+: SDF condition string for the annotated check.
+
+## unset_assigned_delay
+
+<pre><code>unset_assigned_delay
+    <a href="#opt-unset_assigned_delay-cell">-cell</a>|<a href="#opt-unset_assigned_delay-net">-net</a>
+    [<a href="#opt-unset_assigned_delay-rise">-rise</a>]
+    [<a href="#opt-unset_assigned_delay-fall">-fall</a>]
+    [<a href="#opt-unset_assigned_delay-min">-min</a>]
+    [<a href="#opt-unset_assigned_delay-max">-max</a>]
+    [<a href="#opt-unset_assigned_delay-from">-from</a> from_pins]
+    [<a href="#opt-unset_assigned_delay-to">-to</a> to_pins]</code></pre>
+
+The `unset_assigned_delay` command removes delays annotated by `set_assigned_delay`.
+
+### Options
+
+`-cell` {: #opt-unset_assigned_delay-cell }
+: Remove annotated delays between two pins on an instance.
+
+`-net` {: #opt-unset_assigned_delay-net }
+: Remove annotated delays between two pins on a net.
+
+`-rise` {: #opt-unset_assigned_delay-rise }
+: Restrict the command to rising transitions.
+
+`-fall` {: #opt-unset_assigned_delay-fall }
+: Restrict the command to falling transitions.
+
+`-min` {: #opt-unset_assigned_delay-min }
+: Apply to minimum (hold) analysis.
+
+`-max` {: #opt-unset_assigned_delay-max }
+: Apply to maximum (setup) analysis.
+
+`-from` {: #opt-unset_assigned_delay-from }
+: A list of pins.
+
+`-to` {: #opt-unset_assigned_delay-to }
+: A list of pins.
+
+## unset_assigned_slew
+
+<pre><code>unset_assigned_slew
+    [<a href="#opt-unset_assigned_slew-rise">-rise</a>]
+    [<a href="#opt-unset_assigned_slew-fall">-fall</a>]
+    [<a href="#opt-unset_assigned_slew-min">-min</a>]
+    [<a href="#opt-unset_assigned_slew-max">-max</a>]
+    pins</code></pre>
+
+The `unset_assigned_slew` command removes transition times annotated by `set_assigned_transition`.
+
+### Options
+
+`-rise` {: #opt-unset_assigned_slew-rise }
+: Restrict the command to rising transitions.
+
+`-fall` {: #opt-unset_assigned_slew-fall }
+: Restrict the command to falling transitions.
+
+`-min` {: #opt-unset_assigned_slew-min }
+: Apply to minimum (hold) analysis.
+
+`-max` {: #opt-unset_assigned_slew-max }
+: Apply to maximum (setup) analysis.
+
 ## unset_case_analysis
 
 <pre><code>unset_case_analysis
@@ -4800,7 +4895,7 @@ The extracted timing model setup/hold checks are scalar (no input slew dependenc
     [<a href="#opt-write_verilog-remove_cells">-remove_cells</a> cells]
     filename</code></pre>
 
-The `write_verilog` command writes a Verilog netlist to filename. Use `-sort` to sort the instances so the results are reproducible across operating systems. Use `-remove_cells` to remove instances of lib_cells from the netlist.
+The `write_verilog` command writes a Verilog netlist to filename. Use `-remove_cells` to remove instances of lib_cells from the netlist.
 
 ### Options
 
