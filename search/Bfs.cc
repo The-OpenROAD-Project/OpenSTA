@@ -162,9 +162,6 @@ BfsIterator::visitParallel(Level to_level,
       visit_count = visit(to_level, visitor);
     else {
       std::vector<VertexVisitor *> visitors;
-      visitors.reserve(thread_count_);
-      for (size_t k = 0; k < thread_count_; k++)
-        visitors.push_back(visitor->copy());
       while (levelLessOrEqual(first_level_, last_level_)
              && levelLessOrEqual(first_level_, to_level)) {
         VertexSeq &level_vertices = queue_[first_level_];
@@ -182,6 +179,12 @@ BfsIterator::visitParallel(Level to_level,
             }
           }
           else {
+            if (visitors.empty()) {
+              visitors.reserve(thread_count);
+              for (size_t k = 0; k < thread_count; k++) {
+                visitors.push_back(visitor->copy());
+              }
+            }
             // ---- OpenROAD fork: BFS chunked dispatch (begin) ----
             visitLevelChunked(level_vertices, level, visitors);
             // ---- OpenROAD fork: BFS chunked dispatch (end) ----
