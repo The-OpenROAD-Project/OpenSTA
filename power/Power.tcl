@@ -284,21 +284,23 @@ define_cmd_args "read_vcd" \
   }
 
 proc read_vcd { args } {
+  variable vcd_null_time
+
   parse_key_args "read_vcd" args \
     keys {-scope -mode -begin_time -end_time} flags {}
 
   check_argc_eq1 "read_vcd" $args
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   set scope ""
   if { [info exists keys(-scope)] } {
     set scope $keys(-scope)
   }
   set mode [parse_mode keys]
-  set begin_time $::sta::vcd_null_time
+  set begin_time $vcd_null_time
   if { [info exists keys(-begin_time)] } {
     set begin_time $keys(-begin_time)
   }
-  set end_time $::sta::vcd_null_time
+  set end_time $vcd_null_time
   if { [info exists keys(-end_time)] } {
     set end_time $keys(-end_time)
   }
@@ -318,7 +320,7 @@ proc read_saif { args } {
   parse_key_args "read_saif" args keys {-scope} flags {}
 
   check_argc_eq1 "read_saif" $args
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   set scope ""
   if { [info exists keys(-scope)] } {
     set scope $keys(-scope)

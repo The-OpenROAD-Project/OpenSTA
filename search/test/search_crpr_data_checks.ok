@@ -438,7 +438,6 @@ fall -> fall
 
 
 --- find_timing_paths with CRPR ---
-Warning 502: search_crpr_data_checks.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Found 7 paths
   slack=7.334127083424846e-9 pin=out1
   slack=7.3365340469422335e-9 pin=out1
@@ -448,7 +447,6 @@ Found 7 paths
   slack=5.46777734200532e-9 pin=out2
   slack=5.469566577431806e-9 pin=out2
 --- find_timing_paths min with CRPR ---
-Warning 502: search_crpr_data_checks.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Found 7 hold paths
   slack=-2.327258247225572e-10
   slack=-2.3130949933225509e-10

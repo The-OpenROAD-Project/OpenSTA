@@ -182,9 +182,6 @@ public:
   // Find the parasitic node connected to pin.
   virtual ParasiticNode *findParasiticNode(const Parasitic *parasitic,
                                            const Pin *pin) const = 0;
-  // deprecated 2024-02-27
-  virtual ParasiticNode *findNode(const Parasitic *parasitic,
-                                  const Pin *pin) const __attribute__ ((deprecated));
   // Make a subnode of the parasitic network net connected to pin.
   virtual ParasiticNode *ensureParasiticNode(Parasitic *parasitic,
                                              const Pin *pin,

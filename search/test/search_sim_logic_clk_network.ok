@@ -374,7 +374,6 @@ fall -> fall
 Clock gclk
 
 --- find_timing_paths for clock groups ---
-Warning 502: search_sim_logic_clk_network.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Max paths: 2
   pin=out1 slack=7.978649740891797e-9
   pin=out1 slack=7.983420147184006e-9

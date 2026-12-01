@@ -423,11 +423,7 @@ slow_drivers(4): 4
   buf1
   buf2
 --- find_timing_paths combos ---
-Warning 502: search_sta_bidirect_extcap.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 1 path: 1
-Warning 502: search_sta_bidirect_extcap.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 5 paths: 6
-Warning 502: search_sta_bidirect_extcap.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 min paths: 5
-Warning 502: search_sta_bidirect_extcap.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 min_max paths: 6

@@ -210,7 +210,7 @@ if { $wv != "NULL" } {
 ############################################################
 puts "--- report_path_end header/footer ---"
 # report_path_end_header/footer/2 removed from API
-set pes [find_timing_paths -path_delay max -endpoint_count 3]
+set pes [find_timing_paths -path_delay max -endpoint_path_count 3]
 foreach pe $pes {
   sta::report_path_end $pe
 }

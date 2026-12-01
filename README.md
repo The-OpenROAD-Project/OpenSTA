@@ -97,7 +97,7 @@ work, but these are the versions used for development.
 cmake    3.24.2    3.29.2
 clang             15.0.0
 gcc      11.4.0
-tcl       8.6      8.6.16
+tcl       8.6      9.1.0
 swig      4.1.0    4.1.1
 bison     3.8.2    3.8.2
 flex      2.6.4    2.6.4
@@ -115,7 +115,13 @@ libfmt      8.1.1   N/A     MIT   required if std::format not available
 
 The [TCL readline library](https://tclreadline.sourceforge.net/tclreadline.html)
 links the GNU readline library to the TCL interpreter for command line
-editing To enable TCL readline support use the following Cmake option:
+editing. It is disabled by default because version 2.3.8 is not compatible with Tcl9.
+To enable TCL readline support for use with tcl8, use the following Cmake option:
+
+```
+cmake -DUSE_TCL_READLINE=ON
+```
+
 See (https://tclreadline.sourceforge.net/) for TCL readline
 documentation. To change the overly verbose default prompt, add
 something this to your ~/.sta init file:

@@ -105,6 +105,9 @@ corner-neutral commands:
   show_warranty
   simulate_power_activity
   suppress_msg
+  unset_assigned_check
+  unset_assigned_delay
+  unset_assigned_slew
   unset_cmd_analysis_corner
   unset_disable_clock_gating_check
   unset_disable_inferred_clock_gating
