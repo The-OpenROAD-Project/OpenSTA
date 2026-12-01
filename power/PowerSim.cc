@@ -1414,6 +1414,23 @@ ActivitySim::annotate(int cycles,
     report_->report("Simulation annotated {} pins.", annotated);
 }
 
+// A clock whose source pin another listed clock drives with a waveform
+// rising at the other phase of the period, or null.
+static const Clock *
+conflictingWaveformClock(const std::vector<const Clock *> &clocks)
+{
+  std::map<const Pin *, int> pin_phases;
+  for (const Clock *clk : clocks) {
+    const int phase = std::max(clockRisePhase(clk), 0);
+    for (const Pin *pin : clk->leafPins()) {
+      auto [itr, inserted] = pin_phases.emplace(pin, phase);
+      if (!inserted && itr->second != phase)
+        return clk;
+    }
+  }
+  return nullptr;
+}
+
 void
 Power::simulateActivities(const Scene *scene,
                           bool full,
@@ -1500,6 +1517,24 @@ Power::simulateActivities(const Scene *scene,
       report_->warn(2417, "clock {} rises elsewhere than at the start or "
                     "the middle of its period; simulation drives it from "
                     "the start.", clk->name());
+    }
+  }
+  if (full) {
+    // A source pin takes the waveform of its first clock.
+    const Clock *clk = conflictingWaveformClock(clocks);
+    if (clk) {
+      if (!command) {
+        if (!activity_sim_fallback_warned_) {
+          report_->warn(2419, "power activity simulation does not support "
+                        "clocks on one source pin with different waveforms; "
+                        "activities are propagated with formulas.");
+          activity_sim_fallback_warned_ = true;
+        }
+        return;
+      }
+      report_->warn(2420, "clock {} shares its source pin with a clock of "
+                    "another waveform; simulation drives the pin with the "
+                    "first clock's waveform.", clk->name());
     }
   }
   PwrActivity input_activity = input_activity_;

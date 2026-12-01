@@ -443,3 +443,26 @@ set_power_activity -pins [get_pins div/Q] -density [expr {0.1 / 6.0}] -duty 0.5
 simulate_power_activity -full -cycles 4000 -settle_cycles 500 -lanes 256 -seed 1
 show div/Q
 show r/Q
+
+puts "Two clocks on one source pin: the same waveform is fine, a different"
+puts "one falls back to the formulas (2419); the command drives the pin"
+puts "with the first clock's waveform (2420)."
+set verilog12 [make_result_file power_activity_sim_full12.v]
+set stream [open $verilog12 w]
+puts $stream {module top12 (clk, x, q);
+  input clk, x;
+  output q;
+  sky130_fd_sc_hd__dfxtp_1 ra (.CLK(clk), .D(x), .Q(q));
+endmodule}
+close $stream
+read_verilog $verilog12
+link_design top12
+create_clock -name clk -period 6 [get_ports clk]
+create_clock -name clk_s -add -period 6 [get_ports clk]
+set_input x 0.5 0.5
+set_power_activity_mode full
+show ra/Q
+create_clock -name clk_n -add -period 6 -waveform {3 6} [get_ports clk]
+show ra/Q
+simulate_power_activity -full -cycles 4000 -settle_cycles 500 -lanes 256 -seed 1
+show ra/Q

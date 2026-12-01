@@ -150,3 +150,13 @@ Simulation: 3 cells 2 sequential states 1 sources 6 signals, 256 lanes.
 Simulation annotated 2 pins.
 div/Q  toggles/cycle 0.100 duty 0.500 user
 r/Q    toggles/cycle 0.250 duty 0.500 simulation
+Two clocks on one source pin: the same waveform is fine, a different
+one falls back to the formulas (2419); the command drives the pin
+with the first clock's waveform (2420).
+ra/Q   toggles/cycle 0.499 duty 0.501 simulation
+Warning 2419: power activity simulation does not support clocks on one source pin with different waveforms; activities are propagated with formulas.
+ra/Q   toggles/cycle 0.500 duty 0.500 propagated
+Warning 2420: clock clk_n shares its source pin with a clock of another waveform; simulation drives the pin with the first clock's waveform.
+Simulation: 1 cells 1 sequential states 1 sources 4 signals, 256 lanes.
+Simulation annotated 1 pins.
+ra/Q   toggles/cycle 0.500 duty 0.501 simulation

@@ -4230,7 +4230,7 @@ Annotate activities from a random zero-delay simulation. Activities are first pr
 : `lanes`: Number of independent random copies of the design simulated in parallel, rounded up to a power of two multiple of 64 (at most 1024). Defaults to 256.
 
 `-seed` {: #opt-simulate_power_activity-seed }
-: `seed`: Random number generator seed. Defaults to 1.
+: `seed`: Random number generator seed, 0 to 2^64-1. Defaults to 1.
 
 ## suppress_msg
 

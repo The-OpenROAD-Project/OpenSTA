@@ -52,6 +52,16 @@ Simulation: 1 combinational cells 1 sources 3 signals, 256 lanes.
 Simulation annotated 0 pins.
 d_r/Q  toggles/cycle 0.000 duty 0.000 unknown
 x_r/Q  toggles/cycle 0.100 duty 0.500 propagated
+Simulation: 1 combinational cells 1 sources 3 signals, 256 lanes.
+Simulation annotated 0 pins.
+Simulation: 1 combinational cells 1 sources 3 signals, 256 lanes.
+Simulation annotated 0 pins.
+d_r/Q  toggles/cycle 0.000 duty 0.000 unknown
+x_r/Q  toggles/cycle 0.100 duty 0.500 propagated
+Error 314: power_activity_sim.tcl line 1, simulate_power_activity -seed '-1' is not an integer from 0 to 2^64-1.
+Error 314: power_activity_sim.tcl line 1, simulate_power_activity -seed '18446744073709551616' is not an integer from 0 to 2^64-1.
+Error 314: power_activity_sim.tcl line 1, simulate_power_activity -seed '1.5' is not an integer from 0 to 2^64-1.
+Error 314: power_activity_sim.tcl line 1, simulate_power_activity -seed '' is not an integer from 0 to 2^64-1.
 unannotated    12
 A faster generated clock on a cell output: the formulas are used in
 combinational mode (once warned), the command runs at its period.

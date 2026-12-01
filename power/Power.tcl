@@ -338,7 +338,7 @@ define_cmd_args "simulate_power_activity" { [-full] [-cycles cycles] \
     -cycles {`cycles`: Number of measured clock cycles. Defaults to 2000.}
     -settle_cycles {`cycles`: With -full, number of clock cycles simulated before counting starts, so the initial state has settled. Defaults to 500.}
     -lanes {`lanes`: Number of independent random copies of the design simulated in parallel, rounded up to a power of two multiple of 64 (at most 1024). Defaults to 256.}
-    -seed {`seed`: Random number generator seed. Defaults to 1.}
+    -seed {`seed`: Random number generator seed, 0 to 2^64-1. Defaults to 1.}
   }
 
 proc simulate_power_activity { args } {
@@ -367,9 +367,10 @@ proc simulate_power_activity { args } {
   set seed 1
   if { [info exists keys(-seed)] } {
     set seed $keys(-seed)
-    if { !([string is wideinteger $seed] && $seed >= 0) } {
-      sta_error 314 "simulate_power_activity -seed '$seed' is not a positive\
-        integer."
+    if { !([string is entier -strict $seed] && $seed >= 0 \
+           && $seed <= 18446744073709551615) } {
+      sta_error 314 "simulate_power_activity -seed '$seed' is not an integer\
+        from 0 to 2^64-1."
     }
   }
   simulate_power_activity_cmd [cmd_scene] $full $settle_cycles $cycles $lanes $seed

@@ -144,7 +144,8 @@ PwrSampleDomain::related(const PwrSampleDomain &other) const
   for (const Pin *enable : enables)
     shared |= std::find(other.enables.begin(), other.enables.end(), enable)
       != other.enables.end();
-  return clock == other.clock && shared;
+  // An unresolved (null) clock relates to nothing.
+  return clock && clock == other.clock && shared;
 }
 
 // Driver of pin, or null.
@@ -358,12 +359,18 @@ const std::vector<PwrSampleDomain> &
 Power::driverSampleDomains(const Pin *drvr,
                            int depth)
 {
+  // The cutoff is not cached, so a shallower path to the driver still sees
+  // its domains.
+  if (depth >= 1000) {
+    static const std::vector<PwrSampleDomain> none;
+    return none;
+  }
   auto itr = drvr_domains_cache_.find(drvr);
   if (itr == drvr_domains_cache_.end()) {
     // Combinational loops end at the entry made here.
     drvr_domains_cache_[drvr] = {};
     std::vector<PwrSampleDomain> domains;
-    if (drvr && depth < 1000 && !network_->isTopLevelPort(drvr)
+    if (drvr && !network_->isTopLevelPort(drvr)
         && !scene_->mode()->clkNetwork()->isClock(drvr)) {
       const Instance *inst = network_->instance(drvr);
       const LibertyCell *cell = network_->libertyCell(inst);

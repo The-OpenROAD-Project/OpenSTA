@@ -103,6 +103,13 @@ create_clock -name clk -period 6 [get_ports clk]
 # A 64 bit seed.
 simulate_power_activity -cycles 4000 -lanes 256 -seed 4294967296
 show {d_r/Q x_r/Q}
+simulate_power_activity -cycles 4000 -lanes 256 -seed 0
+simulate_power_activity -cycles 4000 -lanes 256 -seed 18446744073709551615
+show {d_r/Q x_r/Q}
+foreach seed {-1 18446744073709551616 1.5 {}} {
+  catch { simulate_power_activity -cycles 4000 -lanes 256 -seed $seed } msg
+  puts $msg
+}
 report_activity_annotation
 
 puts "A faster generated clock on a cell output: the formulas are used in"
