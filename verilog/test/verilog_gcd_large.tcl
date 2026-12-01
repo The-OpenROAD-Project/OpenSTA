@@ -10,7 +10,7 @@
 #     VerilogError reporting for missing modules
 #   VerilogWriter.cc: writeVerilog, writeModule, writeInstance,
 #     writeNet, writeBus, writePowerGround, writeSort,
-#     -remove_cells, -include_pwr_gnd, -sort
+#     -remove_cells, -include_pwr_gnd
 #   VerilogLex.ll: tokenization of larger file, bus brackets,
 #     escaped identifiers, string tokens
 source ../../test/helpers.tcl
@@ -72,9 +72,9 @@ puts "re-read cells: [llength [get_cells *]]"
 puts "--- Test 4: timing ---"
 source ../../examples/gcd_sky130hd.sdc
 
-report_checks -endpoint_count 3
+report_checks -endpoint_path_count 3
 
-report_checks -path_delay min -endpoint_count 3
+report_checks -path_delay min -endpoint_path_count 3
 
 report_checks -fields {slew cap input_pins fanout}
 

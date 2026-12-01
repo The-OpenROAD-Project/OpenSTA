@@ -588,7 +588,7 @@ InterClockUncertainty::setUncertainty(const RiseFallBoth *src_rf,
                                       const SetupHoldAll *setup_hold,
                                       float uncertainty)
 {
-  for (auto src_rf_index : src_rf->rangeIndex())
+  for (size_t src_rf_index : src_rf->rangeIndex())
     uncertainties_[src_rf_index].setValue(tgt_rf, setup_hold, uncertainty);
 }
 
@@ -597,7 +597,7 @@ InterClockUncertainty::removeUncertainty(const RiseFallBoth *src_rf,
                                          const RiseFallBoth *tgt_rf,
                                          const SetupHoldAll *setup_hold)
 {
-  for (auto src_rf_index : src_rf->rangeIndex())
+  for (size_t src_rf_index : src_rf->rangeIndex())
     uncertainties_[src_rf_index].removeValue(tgt_rf, setup_hold);
 }
 
