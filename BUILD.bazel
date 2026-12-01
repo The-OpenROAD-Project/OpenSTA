@@ -11,7 +11,7 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load("//bazel:bison.bzl", "genyacc")
 load("//bazel:flex.bzl", "genlex")
 load("//bazel:tcl_encode_sta.bzl", "tcl_encode_sta")
-load("//bazel:tcl_wrap_cc.bzl", "tcl_wrap_cc")
+load("//bazel:tcl_wrap_cc.bzl", "swig_defs", "tcl_wrap_cc")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -133,6 +133,34 @@ tcl_srcs = [
     "spice/WriteSpice.tcl",
     "verilog/Verilog.tcl",
 ]
+
+# OpenROAD embeds OpenSTA: it encodes these Tcl files itself, declares
+# its own swig options, and encodes tcl/Util.tcl a second time into its
+# own namespace.
+exports_files(["etc/TclEncode.tcl"])
+
+# Files only the standalone shell needs; OpenROAD supplies its own
+# init, link, and verilog commands.
+sta_only_tcl = [
+    "tcl/Init.tcl",
+    "network/Link.tcl",
+    "verilog/Verilog.tcl",
+]
+
+filegroup(
+    name = "tcl_scripts",
+    srcs = [f for f in tcl_srcs if f not in sta_only_tcl],
+)
+
+filegroup(
+    name = "tcl_util",
+    srcs = ["tcl/Util.tcl"],
+)
+
+swig_defs(
+    name = "sta_swig_defs",
+    swig_options = [],
+)
 
 tcl_encode_sta(
     name = "StaTclInitVar",
@@ -283,7 +311,27 @@ cc_library(
         "@platforms//os:windows": ["util/MachineWin32.cc"],
         "//conditions:default": ["util/MachineUnknown.cc"],
     }),
-    hdrs = glob(["include/sta/*.hh"]),
+    hdrs = glob(["include/sta/*.hh"]) + [
+        # Included by OpenROAD, directly or through the swig .i files it
+        # wraps into its own Tcl module.
+        "dcalc/ArcDcalcWaveforms.hh",
+        "dcalc/DmpCeff.hh",
+        "dcalc/PrimaDelayCalc.hh",
+        "liberty/LibertyBuilder.hh",
+        "power/Power.hh",
+        "power/SaifReader.hh",
+        "power/VcdParse.hh",
+        "power/VcdReader.hh",
+        "sdf/ReportAnnotation.hh",
+        "sdf/SdfWriter.hh",
+        "search/Levelize.hh",
+        "search/ReportPath.hh",
+        "search/Tag.hh",
+        "spice/WriteGateGnuplot.hh",
+        "spice/WriteGateSpice.hh",
+        "spice/WritePathGnuplot.hh",
+        "spice/WritePathSpice.hh",
+    ],
     copts = GENERATED_COPTS,
     features = ["-use_header_modules"],
     includes = [
