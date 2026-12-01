@@ -24,6 +24,9 @@
 
 #include "Graph.hh"
 
+#include <atomic>
+#include <cstdint>
+
 #include "ContainerHelpers.hh"
 #include "Debug.hh"
 #include "FuncExpr.hh"
