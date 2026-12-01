@@ -154,7 +154,7 @@ proc find_timing_paths_cmd { cmd args_var } {
 
   parse_key_args $cmd args \
     keys {-from -rise_from -fall_from -to -rise_to -fall_to \
-            -path_delay -scenes -group_count -endpoint_count \
+            -path_delay -scenes \
             -group_path_count -endpoint_path_count \
             -slack_max -slack_min -path_group} \
     flags {-unconstrained -sort_by_slack \
@@ -204,11 +204,6 @@ proc find_timing_paths_cmd { cmd args_var } {
   set scenes [parse_scenes_or_all keys]
 
   set endpoint_path_count 1
-  if { [info exists keys(-endpoint_count)] } {
-    # deprecated 2024-11-22
-    sta_warn 502 "$cmd -endpoint_count is deprecated. Use -endpoint_path_count instead."
-    set endpoint_path_count $keys(-endpoint_count)
-  }
   if [info exists keys(-endpoint_path_count)] {
     set endpoint_path_count $keys(-endpoint_path_count)
   }
@@ -217,11 +212,6 @@ proc find_timing_paths_cmd { cmd args_var } {
   }
 
   set group_path_count $endpoint_path_count
-  if { [info exists keys(-group_count)] } {
-    # deprecated 2024-11-22
-    sta_warn 503 "$cmd -group_count is deprecated. Use -group_path_count instead."
-    set group_path_count $keys(-group_count)
-  }
   if [info exists keys(-group_path_count)] {
     set group_path_count $keys(-group_path_count)
   }
@@ -310,7 +300,7 @@ proc_redirect report_clock_skew {
 
   set scenes [parse_scenes_or_all keys]
   if [info exists keys(-clocks)] {
-    puts "clks1 = [get_object_names $clks]"
+    set clks [get_clocks_warn "-clocks" $keys(-clocks)]
   } else {
     set clks [get_scene_clocks $scenes]
   }
@@ -413,8 +403,8 @@ See `set_false_path` for a description of allowed from_list, through_list and to
     -slack_min {Only report paths with more slack than min_slack.}
     -sort_by_slack {Sort paths by slack rather than slack grouped by path group.}
     -path_group {List of path groups to report. The default is to report all path groups.}
-    -format {`end`: Report path ends in one line with delay, required time and slack. `full`: Report path start and end points and the path. This is the default path type. `full_clock`: Report path start and end points, the path, and the source and target clock paths. `full_clock_expanded`: Report path start and end points, the path, and the source and target clock paths. If the clock is generated and propagated, the path from the clock source pin is also reported. `short`: Report only path start and end points. `summary`: Report only path ends with delay. `json`: Report in json format. `-fields` is ignored.}
-    -fields {List of capacitance|slew|input_pins|hierarchical_pins|net|fanout|src_attr|variation}
+    -format {`end`: Report path ends in one line with delay, required time and slack. `full`: Report path start and end points and the path. This is the default path type. `full_clock`: Report path start and end points, the path, and the source and target clock paths. `full_clock_expanded`: Report path start and end points, the path, and the source and target clock paths. If the clock is generated and propagated, the path from the clock source pin is also reported. `short`: Report only path start and end points. `summary`: Report only path ends with delay. See `-fields` for additional columns. `json`: Report in json format. `-fields` is ignored.}
+    -fields {List of capacitance|slew|input_pins|hierarchical_pins|net|fanout|src_attr|variation. With `-format summary`, capacitance, slew, fanout and src_attr are each reported in a startpoint and an endpoint column; the other fields are ignored. Capacitance and fanout are only reported for driver pins.}
     -digits default
     -no_line_splits default
   }
@@ -1101,7 +1091,7 @@ proc write_timing_model { args } {
     keys {-library_name -cell_name -scene} flags {}
   check_argc_eq1 "write_timing_model" $args
 
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   if { [info exists keys(-cell_name)] } {
     set cell_name $keys(-cell_name)
   } else {

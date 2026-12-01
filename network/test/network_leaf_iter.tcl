@@ -219,8 +219,8 @@ report_checks -format full_clock
 report_checks -format full_clock_expanded
 
 # Reports with endpoint/group counts
-report_checks -endpoint_count 3
-report_checks -group_count 2
+report_checks -endpoint_path_count 3
+report_checks -group_path_count 2
 
 #---------------------------------------------------------------
 # Network modification in hierarchical context

@@ -119,7 +119,7 @@ proc_redirect read_spef {
   set reduce [info exists flags(-reduce)]
   set replace [info exists flags(-replace)]
 
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   return [read_spef_cmd $name $filename $instance $scene $min_max \
             $pin_cap_included $keep_coupling_caps \
             $coupling_reduction_factor $reduce $replace]

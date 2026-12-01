@@ -195,6 +195,7 @@ record_public_tests {
   non_seq_timing
   package_require
   parasitic_network_new_net
+  path_delay_to_sets
   path_group_names
   port_delay_delete_inst
   port_delay_hier_pin
@@ -203,6 +204,10 @@ record_public_tests {
   power_activity_cases
   power_enable_flop
   power_pin_delete
+  power_clock_gate_test_enable
+  power_delay_change
+  power_leakage_when_output
+  power_slew_limit
   prima3
   prima10
   prima_singular
@@ -211,6 +216,7 @@ record_public_tests {
   read_spef_twice
   report_checks_sorted
   report_checks_src_attr
+  report_checks_summary_fields
   report_json1
   report_json2
   sdc_hpin_delete
@@ -218,6 +224,7 @@ record_public_tests {
   sdc_move_hpin
   sdc_net_delete
   sdc_pin_delete
+  sdc_write_rise_fall_min_max
   set_max_time_borrow_pg_pin
   set_path_margin1
   set_path_margin2
@@ -225,8 +232,10 @@ record_public_tests {
   set_path_margin4
   set_path_margin5
   set_path_margin6
+  sim_incr_const_func_drvr
   slash_port_test
   spef_hier_reduce
+  sta_cmd_unknown
   suppress_msg
   swig_seq_double_free
   swig_seq_leak

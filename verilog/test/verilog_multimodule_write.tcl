@@ -39,10 +39,10 @@ set out2 [make_result_file verilog_mm_pwr.v]
 write_verilog -include_pwr_gnd $out2
 
 set out3 [make_result_file verilog_mm_sort.v]
-write_verilog -sort $out3
+write_verilog $out3
 
 set out4 [make_result_file verilog_mm_pwr_sort.v]
-write_verilog -include_pwr_gnd -sort $out4
+write_verilog -include_pwr_gnd $out4
 
 ############################################################
 # Scenario 2: Nangate default roundtrip + timing/queries

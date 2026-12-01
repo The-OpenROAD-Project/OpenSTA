@@ -112,11 +112,11 @@ report_checks -sort_by_slack -format slack_only
 report_checks -sort_by_slack -format summary
 
 puts "--- report_checks multi-path ---"
-report_checks -path_delay max -endpoint_count 5 -group_path_count 5
-report_checks -path_delay min -endpoint_count 5 -group_path_count 5
+report_checks -path_delay max -endpoint_path_count 5 -group_path_count 5
+report_checks -path_delay min -endpoint_path_count 5 -group_path_count 5
 
 puts "--- report_checks unique_paths_to_endpoint ---"
-report_checks -path_delay max -endpoint_count 3 -unique_paths_to_endpoint
+report_checks -path_delay max -endpoint_path_count 3 -unique_paths_to_endpoint
 
 puts "--- report_path_end with prev_end ---"
 # report_path_end2 removed from API

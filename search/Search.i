@@ -671,7 +671,7 @@ max_fanout_violation_count()
 }
 
 float
-max_fanout_min_slack()
+max_fanout_check_slack()
 {
   Sta *sta = Sta::sta();
   const Pin *pin;
@@ -681,15 +681,8 @@ max_fanout_min_slack()
   return slack;;
 }
 
-// Deprecated 11/16/2025
 float
-max_fanout_check_slack()
-{
-  return max_fanout_min_slack();
-}
-
-float
-max_fanout_min_slack_limit()
+max_fanout_check_limit()
 {
   Sta *sta = Sta::sta();
   const Pin *pin;
@@ -697,13 +690,6 @@ max_fanout_min_slack_limit()
   const Mode *mode;
   sta->maxFanoutMinSlackPin(sta->modes(), pin, fanout, limit, slack, mode);
   return limit;;
-}
-
-// Deprecated 11/16/2025
-float
-max_fanout_check_limit()
-{
-  return max_fanout_min_slack_limit();
 }
 
 ////////////////////////////////////////////////////////////////

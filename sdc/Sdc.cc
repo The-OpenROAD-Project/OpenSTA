@@ -48,6 +48,7 @@
 #include "ExceptionPath.hh"
 #include "Format.hh"
 #include "Graph.hh"
+#include "Hash.hh"
 #include "HpinDrvrLoad.hh"
 #include "InputDrive.hh"
 #include "Liberty.hh"
@@ -96,6 +97,30 @@ ClockPairLess::operator()(const ClockPair &pair1,
 using ClockPairSeq = std::vector<ClockPair>;
 using PvtSet = std::set<Pvt*>;
 
+ArcAnnotationHash::ArcAnnotationHash(const Network *network) :
+  network_(network)
+{
+}
+
+size_t
+ArcAnnotationHash::operator()(const ArcAnnotationKey &key) const
+{
+  size_t hash = hash_init_value;
+  hashIncr(hash, network_->id(key.from));
+  hashIncr(hash, network_->id(key.to));
+  hashIncr(hash, std::hash<const void*>()(key.arc));
+  return hash;
+}
+
+bool
+ArcAnnotationEqual::operator()(const ArcAnnotationKey &key1,
+                               const ArcAnnotationKey &key2) const
+{
+  return key1.from == key2.from
+    && key1.to == key2.to
+    && key1.arc == key2.arc;
+}
+
 static ExceptionThruSeq *
 clone(ExceptionThruSeq *thrus,
       Network *network);
@@ -137,7 +162,9 @@ Sdc::Sdc(Mode *mode,
   path_delay_internal_from_(network_),
   path_delay_internal_from_break_(network_),
   path_delay_internal_to_(network_),
-  path_delay_internal_to_break_(network_)
+  path_delay_internal_to_break_(network_),
+  annotated_slews_(0, PinIdHash(network_)),
+  annotated_delays_(0, ArcAnnotationHash(network_))
 {
   initVariables();
   setWireload(nullptr, MinMaxAll::all());
@@ -312,8 +339,10 @@ Sdc::deleteConstraints()
 
   clk_sense_map_.clear();
 
-  for (int mm_index : MinMax::rangeIndex())
+  for (size_t mm_index : MinMax::rangeIndex())
     deleteContents(instance_pvt_maps_[mm_index]);
+
+  removeDelaySlewAnnotations();
 }
 
 void
@@ -369,6 +398,22 @@ hasEmptyPt(ExceptionPath *exception,
   return to && to_had_objects && !to->hasObjects();
 }
 
+// True if a -through of exception has pin pairs derived from its
+// nets, instances or hierarchical pins.
+static bool
+hasThruEdges(const ExceptionPath *exception)
+{
+  bool has_edges = false;
+  ExceptionThruSeq *thrus = exception->thrus();
+  if (thrus) {
+    for (ExceptionThru *thru : *thrus) {
+      if (thru->edges())
+        has_edges = true;
+    }
+  }
+  return has_edges;
+}
+
 // Apply edit to the from/thru/to points of exceptions.
 // Exceptions left with an empty from/thru/to no longer apply to any
 // path and are deleted. Return true if any exception was deleted.
@@ -377,26 +422,69 @@ Sdc::editExceptions(const ExceptionPathSeq &exceptions,
                     const ExceptionPtEdit &edit)
 {
   bool deleted = false;
+  for (ExceptionPath *exception : exceptions)
+    deleted |= editException(exception, edit);
+  return deleted;
+}
+
+bool
+Sdc::editException(ExceptionPath *exception,
+                   const ExceptionPtEdit &edit)
+{
+  // The indices and merge hashes depend on the exception points.
+  unrecordMergeHashes(exception);
+  unrecordExceptionFirstPts(exception);
+  unrecordExceptionPins(exception);
+  unrecordExceptionTo(exception);
+  bool deleted = editExceptionPts(exception, edit);
+  if (!deleted) {
+    recordMergeHashes(exception);
+    recordExceptionFirstPts(exception);
+    recordExceptionPins(exception);
+    recordExceptionTo(exception);
+    checkForThruHpins(exception);
+  }
+  return deleted;
+}
+
+// Apply edit to the points of exception and delete it if a point is
+// left empty. Return true if it was deleted.
+bool
+Sdc::editExceptionPts(ExceptionPath *exception,
+                      const ExceptionPtEdit &edit)
+{
+  ExceptionTo *to = exception->to();
+  bool to_had_objects = to && to->hasObjects();
+  ExceptionPtIterator pt_iter(exception);
+  while (pt_iter.hasNext())
+    edit(pt_iter.next());
+  // The report path filter is owned and deleted by deleteFilter.
+  bool deleted = !exception->isFilter()
+    && hasEmptyPt(exception, to_had_objects);
+  if (deleted)
+    deleteException(exception);
+  return deleted;
+}
+
+// Delete objects from the points of exceptions. The index entries of
+// the objects that remain are unchanged and the caller erases the
+// deleted object's, so only the merge hashes are recorded again.
+bool
+Sdc::deleteFromExceptions(const ExceptionPathSeq &exceptions,
+                          const ExceptionPtEdit &edit)
+{
+  bool deleted = false;
   for (ExceptionPath *exception : exceptions) {
-    // The indices and merge hashes depend on the exception points.
-    unrecordMergeHashes(exception);
-    unrecordExceptionFirstPts(exception);
-    unrecordExceptionPins(exception);
-    ExceptionTo *to = exception->to();
-    bool to_had_objects = to && to->hasObjects();
-    ExceptionPtIterator pt_iter(exception);
-    while (pt_iter.hasNext())
-      edit(pt_iter.next());
-    // The report path filter is owned and deleted by deleteFilter.
-    if (!exception->isFilter() && hasEmptyPt(exception, to_had_objects)) {
-      deleteException(exception);
-      deleted = true;
-    }
+    if (hasThruEdges(exception))
+      // Pin pairs derived from -through objects are keyed by pins the
+      // caller does not erase.
+      deleted |= editException(exception, edit);
     else {
-      recordMergeHashes(exception);
-      recordExceptionFirstPts(exception);
-      recordExceptionPins(exception);
-      checkForThruHpins(exception);
+      unrecordMergeHashes(exception);
+      if (editExceptionPts(exception, edit))
+        deleted = true;
+      else
+        recordMergeHashes(exception);
     }
   }
   return deleted;
@@ -446,7 +534,7 @@ Sdc::deleteNetBefore(const Net *net)
       NetSet *nets = pt->nets();
       return nets && nets->contains(net);
     });
-  bool deleted = editExceptions(exceptions, [this, net](ExceptionPt *pt) {
+  bool deleted = deleteFromExceptions(exceptions, [this, net](ExceptionPt *pt) {
     pt->replaceNet(net, nullptr, network_);
   });
   first_thru_net_exceptions_.erase(net);
@@ -477,12 +565,13 @@ Sdc::deleteInstanceBefore(const Instance *inst)
       InstanceSet *insts = pt->instances();
       return insts && insts->contains(inst);
     });
-  bool deleted = editExceptions(exceptions, [this, inst](ExceptionPt *pt) {
+  bool deleted = deleteFromExceptions(exceptions, [this, inst](ExceptionPt *pt) {
     pt->deleteInstance(inst, network_);
   });
   first_from_inst_exceptions_.erase(inst);
   first_thru_inst_exceptions_.erase(inst);
   first_to_inst_exceptions_.erase(inst);
+  to_inst_exceptions_.erase(inst);
   return deleted;
 }
 
@@ -490,6 +579,157 @@ void
 Sdc::makeSceneBefore()
 {
   removeNetLoadCaps();
+}
+
+void
+Sdc::setAnnotatedSlew(const Pin *pin,
+                      const RiseFallBoth *rf,
+                      const MinMaxAll *min_max,
+                      float slew)
+{
+  RiseFallMinMax &values = annotated_slews_[pin];
+  values.setValue(rf, min_max, slew);
+}
+
+void
+Sdc::removeAnnotatedSlew(const Pin *pin,
+                         const RiseFallBoth *rf,
+                         const MinMaxAll *min_max)
+{
+  auto itr = annotated_slews_.find(pin);
+  if (itr != annotated_slews_.end()) {
+    RiseFallMinMax &values = itr->second;
+    values.removeValue(rf, min_max);
+    if (!values.hasValue())
+      annotated_slews_.erase(itr);
+  }
+}
+
+void
+Sdc::annotatedSlew(const Pin *pin,
+                   const RiseFall *rf,
+                   const MinMax *min_max,
+                   float &slew,
+                   bool &exists) const
+{
+  exists = false;
+  auto itr = annotated_slews_.find(pin);
+  if (itr != annotated_slews_.end())
+    itr->second.value(rf, min_max, slew, exists);
+}
+
+bool
+Sdc::hasAnnotatedSlew(const Pin *pin) const
+{
+  auto itr = annotated_slews_.find(pin);
+  if (itr != annotated_slews_.end())
+    return itr->second.hasValue();
+  return false;
+}
+
+void
+Sdc::setAnnotatedDelay(const Pin *from_pin,
+                       const Pin *to_pin,
+                       const TimingArc *arc,
+                       const MinMaxAll *min_max,
+                       float delay)
+{
+  const RiseFall *rf = arc->toEdge()->asRiseFall();
+  const RiseFallBoth *rf_both = rf ? rf->asRiseFallBoth() : RiseFallBoth::riseFall();
+  RiseFallMinMax &values = annotated_delays_[{from_pin, to_pin, arc}];
+  values.setValue(rf_both, min_max, delay);
+}
+
+bool
+Sdc::removeAnnotatedDelay(const Pin *from_pin,
+                          const Pin *to_pin,
+                          const TimingArc *arc,
+                          const MinMaxAll *min_max)
+{
+  bool removed = false;
+  auto itr = annotated_delays_.find({from_pin, to_pin, arc});
+  if (itr != annotated_delays_.end()) {
+    RiseFallMinMax &values = itr->second;
+    const RiseFall *rf = arc->toEdge()->asRiseFall();
+    const RiseFallBoth *rf_both = rf ? rf->asRiseFallBoth() : RiseFallBoth::riseFall();
+    for (const RiseFall *to_rf : rf_both->range()) {
+      for (const MinMax *mm : min_max->range()) {
+        if (values.hasValue(to_rf, mm))
+          removed = true;
+      }
+    }
+    if (removed) {
+      values.removeValue(rf_both, min_max);
+      if (!values.hasValue())
+        annotated_delays_.erase(itr);
+    }
+  }
+  return removed;
+}
+
+void
+Sdc::annotatedDelay(const Pin *from_pin,
+                    const Pin *to_pin,
+                    const TimingArc *arc,
+                    const MinMax *min_max,
+                    float &delay,
+                    bool &exists) const
+{
+  exists = false;
+  auto itr = annotated_delays_.find({from_pin, to_pin, arc});
+  if (itr != annotated_delays_.end()) {
+    const RiseFallMinMax &values = itr->second;
+    const RiseFall *rf = arc->toEdge()->asRiseFall();
+    if (rf)
+      values.value(rf, min_max, delay, exists);
+    else {
+      values.value(RiseFall::rise(), min_max, delay, exists);
+      if (!exists)
+        values.value(RiseFall::fall(), min_max, delay, exists);
+    }
+  }
+}
+
+bool
+Sdc::hasAnnotatedDelay(const Pin *from_pin,
+                       const Pin *to_pin,
+                       const TimingArcSet *arc_set) const
+{
+  for (TimingArc *arc : arc_set->arcs()) {
+    if (annotated_delays_.contains({from_pin, to_pin, arc}))
+      return true;
+  }
+  return false;
+}
+
+bool
+Sdc::hasAnnotatedDelay(const Pin *pin) const
+{
+  for (const auto &[key, values] : annotated_delays_) {
+    if ((key.from == pin || key.to == pin)
+        && values.hasValue())
+      return true;
+  }
+  return false;
+}
+
+void
+Sdc::removeDelaySlewAnnotations()
+{
+  annotated_slews_.clear();
+  annotated_delays_.clear();
+}
+
+static void
+eraseAnnotatedDelays(ArcDelayAnnotationMap &delays,
+                     const Pin *pin)
+{
+  for (auto itr = delays.begin(); itr != delays.end(); ) {
+    if (itr->first.from == pin || itr->first.to == pin)
+      itr = delays.erase(itr);
+    else
+      ++itr;
+  }
 }
 
 ////////////////////////////////////////////////////////////////
@@ -521,6 +761,8 @@ Sdc::isConstrained(const Pin *pin) const
     || case_value_map_.contains(pin)
     || pin_latch_borrow_limit_map_.contains(pin)
     || pin_min_pulse_width_map_.contains(pin)
+    || hasAnnotatedSlew(pin)
+    || hasAnnotatedDelay(pin)
     || (port && (port_slew_limit_map_.contains(port)
                  || port_cap_limit_map_.contains(port)
                  || port_fanout_limit_map_.contains(port)
@@ -614,7 +856,7 @@ void
 Sdc::setOperatingConditions(OperatingConditions *op_cond,
                             const MinMaxAll *min_max)
 {
-  for (auto mm_index : min_max->rangeIndex())
+  for (size_t mm_index : min_max->rangeIndex())
     operating_conditions_[mm_index] = op_cond;
 }
 
@@ -622,7 +864,7 @@ void
 Sdc::setOperatingConditions(OperatingConditions *op_cond,
                             const MinMax *min_max)
 {
-  int mm_index = min_max->index();
+  size_t mm_index = min_max->index();
   operating_conditions_[mm_index] = op_cond;
 }
 
@@ -646,7 +888,7 @@ Sdc::setPvt(const Instance *inst,
             const MinMaxAll *min_max,
             const Pvt &pvt)
 {
-  for (auto mm_index : min_max->rangeIndex()) {
+  for (size_t mm_index : min_max->rangeIndex()) {
     InstancePvtMap &pvt_map = instance_pvt_maps_[mm_index];
     pvt_map[inst] = new Pvt(pvt);
   }
@@ -4889,21 +5131,15 @@ Sdc::recordException(ExceptionPath *exception)
   recordMergeHashes(exception);
   recordExceptionFirstPts(exception);
   recordExceptionPins(exception);
+  recordExceptionTo(exception);
   checkForThruHpins(exception);
 }
 
 void
 Sdc::checkForThruHpins(ExceptionPath *exception)
 {
-  ExceptionThruSeq *thrus = exception->thrus();
-  if (thrus) {
-    for (ExceptionThru *thru : *thrus) {
-      if (thru->edges()) {
-        have_thru_hpin_exceptions_ = true;
-        break;
-      }
-    }
-  }
+  if (hasThruEdges(exception))
+    have_thru_hpin_exceptions_ = true;
 }
 
 void
@@ -5114,6 +5350,8 @@ Sdc::findMergeMatch(ExceptionPath *exception)
           unrecordMergeHashes(match);
           missing_pt->mergeInto(match_missing_pt, network_);
           recordMergeHashes(match);
+          // The merge adds to match's points, its -to's among them.
+          recordExceptionTo(match);
           // The merged objects are recorded in the first point maps
           // (all -through nets) and the pin map.
           recordExceptionFirstPts(match);
@@ -5155,6 +5393,8 @@ Sdc::deleteExceptions()
   path_delay_internal_to_.clear();
   path_delay_internal_to_break_.clear();
   pin_exceptions_.clear();
+  to_pin_exceptions_.clear();
+  to_inst_exceptions_.clear();
 
   exception_merge_hash_.clear();
   exception_merge_hash_.clear();
@@ -5221,6 +5461,7 @@ Sdc::unrecordException(ExceptionPath *exception)
   unrecordMergeHashes(exception);
   unrecordExceptionFirstPts(exception);
   unrecordExceptionPins(exception);
+  unrecordExceptionTo(exception);
   exceptions_.erase(exception);
 }
 
@@ -5311,6 +5552,26 @@ unrecordMapException(ExceptionsMap &exception_map,
     exceptions.erase(exception);
     if (exceptions.empty())
       exception_map.erase(itr);
+  }
+}
+
+void
+Sdc::recordExceptionTo(ExceptionPath *exception)
+{
+  ExceptionTo *to = exception->to();
+  if (to) {
+    recordExceptionPins(exception, to->pins(), to_pin_exceptions_);
+    recordExceptionInsts(exception, to->instances(), to_inst_exceptions_);
+  }
+}
+
+void
+Sdc::unrecordExceptionTo(ExceptionPath *exception)
+{
+  ExceptionTo *to = exception->to();
+  if (to) {
+    unrecordExceptionPins(exception, to->pins(), to_pin_exceptions_);
+    unrecordExceptionInsts(exception, to->instances(), to_inst_exceptions_);
   }
 }
 
@@ -5772,6 +6033,10 @@ Sdc::exceptionMatchesTo(ExceptionPath *exception,
     && ((to == nullptr
          && !require_to_pin)
         || (to
+            // A -to with clocks, or with no objects, is not in the hash.
+            && (to->clks()
+                || (to->pins() == nullptr && to->instances() == nullptr)
+                || mayCompleteTo(exception, pin))
             && to->matches(pin, clk_edge, rf, network_)));
 }
 
@@ -5800,7 +6065,24 @@ Sdc::isCompleteTo(ExceptionState *state,
   return state->nextThru() == nullptr
     && to
     && exception->matches(min_max, true)
+    && mayCompleteTo(exception, pin)
     && to->matches(pin, rf, network_);
+}
+
+bool
+Sdc::mayCompleteTo(const ExceptionPath *exception,
+                   const Pin *pin) const
+{
+  ExceptionPath *path = const_cast<ExceptionPath*>(exception);
+  const ExceptionPathSet *exceptions = findKeyValuePtr(to_pin_exceptions_, pin);
+  if (exceptions && exceptions->contains(path))
+    return true;
+  if (!to_inst_exceptions_.empty()) {
+    exceptions = findKeyValuePtr(to_inst_exceptions_, network_->instance(pin));
+    if (exceptions && exceptions->contains(path))
+      return true;
+  }
+  return false;
 }
 
 ////////////////////////////////////////////////////////////////
@@ -5866,7 +6148,7 @@ void
 Sdc::setWireload(Wireload *wireload,
                  const MinMaxAll *min_max)
 {
-  for (auto mm_index : min_max->rangeIndex())
+  for (size_t mm_index : min_max->rangeIndex())
     wireload_[mm_index] = wireload;
 }
 
@@ -5898,7 +6180,7 @@ void
 Sdc::setWireloadSelection(const WireloadSelection *selection,
                           const MinMaxAll *min_max)
 {
-  for (auto mm_index : min_max->rangeIndex())
+  for (size_t mm_index : min_max->rangeIndex())
     wireload_selection_[mm_index] = selection;
 }
 
@@ -6050,13 +6332,14 @@ Sdc::deletePinExceptions(const Pin *pin)
         exceptions.push_back(exception);
     }
   }
-  bool deleted = editExceptions(exceptions, [this, pin](ExceptionPt *pt) {
+  bool deleted = deleteFromExceptions(exceptions, [this, pin](ExceptionPt *pt) {
     pt->deletePinBefore(pin, network_);
   });
   first_from_pin_exceptions_.erase(pin);
   first_thru_pin_exceptions_.erase(pin);
   first_to_pin_exceptions_.erase(pin);
   pin_exceptions_.erase(pin);
+  to_pin_exceptions_.erase(pin);
   return deleted;
 }
 
@@ -6111,6 +6394,8 @@ Sdc::deletePinBefore(const Pin *pin)
   case_value_map_.erase(pin);
   pin_latch_borrow_limit_map_.erase(pin);
   deletePinMapKey(pin_min_pulse_width_map_, pin);
+  annotated_slews_.erase(pin);
+  eraseAnnotatedDelays(annotated_delays_, pin);
   return deleted;
 }
 
@@ -6167,6 +6452,30 @@ moveSetKey(Set &set,
   return false;
 }
 
+static bool
+moveAnnotatedDelays(ArcDelayAnnotationMap &delays,
+                    const Pin *from,
+                    const Pin *to)
+{
+  std::vector<std::pair<ArcAnnotationKey, RiseFallMinMax>> moved;
+  for (auto itr = delays.begin(); itr != delays.end(); ) {
+    if (itr->first.from == from || itr->first.to == from) {
+      ArcAnnotationKey key = itr->first;
+      if (key.from == from)
+        key.from = to;
+      if (key.to == from)
+        key.to = to;
+      moved.emplace_back(key, std::move(itr->second));
+      itr = delays.erase(itr);
+    }
+    else
+      ++itr;
+  }
+  for (auto &[key, values] : moved)
+    delays[key] = std::move(values);
+  return !moved.empty();
+}
+
 bool
 Sdc::moveConstraints(const Pin *from,
                      const Pin *to)
@@ -6209,6 +6518,8 @@ Sdc::moveConstraints(const Pin *from,
   moved |= moveMapKey(case_value_map_, from, to);
   moved |= moveMapKey(pin_latch_borrow_limit_map_, from, to);
   moved |= moveOwnedMapKey(pin_min_pulse_width_map_, from, to);
+  moved |= moveMapKey(annotated_slews_, from, to);
+  moved |= moveAnnotatedDelays(annotated_delays_, from, to);
   return moved;
 }
 
