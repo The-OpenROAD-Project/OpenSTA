@@ -250,10 +250,32 @@ private:
   void addSource(int sig,
                  const PwrActivity &activity,
                  float period);
+  size_t addSequentialNodes(const Instance *inst,
+                            const SequentialSeq &seqs,
+                            std::map<const LibertyPort *, int> &states);
+  void addClocksOnLoads(const std::vector<const Clock *> &clocks);
+  void addClocksOnDrivers(const std::vector<const Clock *> &clocks,
+                          std::vector<bool> &is_clock);
+  void addSources(const std::vector<bool> &is_clock,
+                  float period);
+  void allocateLanes();
+  void reportStats();
   void sortNodes();
+  void buildNodeGraph(std::vector<std::vector<int>> &fanout,
+                      std::vector<int> &indegree,
+                      std::vector<bool> &self_loop);
   void markUnknown();
   std::vector<int> loopNodes(const std::vector<std::vector<int>> &fanout);
   void lower();
+  std::vector<int> orderSignals();
+  void emitProgram(std::vector<TapeInstr> &tape,
+                   const SimProgram &prog,
+                   const std::vector<int> &sig_perm,
+                   const std::vector<int> &state_perm);
+  void lowerNode(const SimNode &node,
+                 const std::vector<int> &sig_perm,
+                 const std::vector<int> &state_perm);
+  void renumberSignals(const std::vector<int> &sig_perm);
   template <int W>
   void runTape(const std::vector<TapeInstr> &tape);
   template <int W>
@@ -637,16 +659,14 @@ ActivitySim::addClockGate(const Instance *inst,
   }
 }
 
-// One node per sequential; state ports map to their state index. Outputs
-// go to the node of the state their function reads. Outputs without a
-// function stay sources, like macro outputs.
-void
-ActivitySim::addSequential(const Instance *inst,
-                           const LibertyCell *cell,
-                           const LibertyCell *seq_cell)
+// One node per sequential; state ports map to their state index (negative,
+// offset by one, for the inverted output). Returns the first node.
+size_t
+ActivitySim::addSequentialNodes(const Instance *inst,
+                                const SequentialSeq &seqs,
+                                // Return value.
+                                std::map<const LibertyPort *, int> &states)
 {
-  const SequentialSeq &seqs = seq_cell->sequentials();
-  std::map<const LibertyPort *, int> states;
   int first_state = state_count_;
   state_count_ += seqs.size();
   for (size_t i = 0; i < seqs.size(); i++) {
@@ -682,6 +702,19 @@ ActivitySim::addSequential(const Instance *inst,
     }
     nodes_.push_back(std::move(node));
   }
+  return first_node;
+}
+
+// Outputs go to the node of the state their function reads. Outputs
+// without a function stay sources, like macro outputs.
+void
+ActivitySim::addSequential(const Instance *inst,
+                           const LibertyCell *cell,
+                           const LibertyCell *seq_cell)
+{
+  const SequentialSeq &seqs = seq_cell->sequentials();
+  std::map<const LibertyPort *, int> states;
+  size_t first_node = addSequentialNodes(inst, seqs, states);
   InstancePinIterator *pin_iter = network_->pinIterator(inst);
   while (pin_iter->hasNext()) {
     const Pin *pin = pin_iter->next();
@@ -803,52 +836,53 @@ ActivitySim::addSource(int sig,
   sources_.push_back({sig, duty, rise, fall});
 }
 
+// Full mode: a clock defined on a cell input pin drives only that pin; the
+// other loads of its net keep the driver.
 void
-ActivitySim::build(const PwrActivity &input_activity,
-                   float period,
-                   const std::vector<const Clock *> &clocks)
+ActivitySim::addClocksOnLoads(const std::vector<const Clock *> &clocks)
 {
-  input_activity_ = input_activity;
-  period_ = period;
-  if (full_) {
-    // A clock defined on a cell input pin drives only that pin; the other
-    // loads of its net keep the driver.
-    for (const Clock *clk : clocks) {
-      for (const Pin *pin : clk->leafPins()) {
-        if (!network_->isDriver(pin) && network_->isLoad(pin)
-            && !load_signal_.contains(pin)
-            && sim_->simValue(pin) == LogicValue::unknown) {
-          int sig = signal_drvr_.size();
-          signal_drvr_.push_back(nullptr);
-          forced_.push_back(-1);
-          pinned_.push_back(true);
-          load_signal_[pin] = sig;
-          addClockSignal(sig, clk);
-        }
+  for (const Clock *clk : clocks) {
+    for (const Pin *pin : clk->leafPins()) {
+      if (!network_->isDriver(pin) && network_->isLoad(pin)
+          && !load_signal_.contains(pin)
+          && sim_->simValue(pin) == LogicValue::unknown) {
+        int sig = signal_drvr_.size();
+        signal_drvr_.push_back(nullptr);
+        forced_.push_back(-1);
+        pinned_.push_back(true);
+        load_signal_[pin] = sig;
+        addClockSignal(sig, clk);
       }
     }
   }
-  LeafInstanceIterator *inst_iter = network_->leafInstanceIterator();
-  while (inst_iter->hasNext())
-    addInstance(inst_iter->next());
-  delete inst_iter;
+}
 
-  std::vector<bool> is_clock(signal_drvr_.size(), false);
-  if (full_) {
-    // Clocks drive the net of each driver source pin (port or cell output).
-    for (const Clock *clk : clocks) {
-      for (const Pin *pin : clk->leafPins()) {
-        auto itr = drvr_signal_.find(pin);
-        if (itr != drvr_signal_.end() && !is_clock[itr->second]
-            && forced_[itr->second] < 0) {
-          int sig = itr->second;
-          pinned_[sig] = true;
-          is_clock[sig] = true;
-          addClockSignal(sig, clk);
-        }
+// Full mode: clocks drive the net of each driver source pin (port or cell
+// output).
+void
+ActivitySim::addClocksOnDrivers(const std::vector<const Clock *> &clocks,
+                                // Return value.
+                                std::vector<bool> &is_clock)
+{
+  for (const Clock *clk : clocks) {
+    for (const Pin *pin : clk->leafPins()) {
+      auto itr = drvr_signal_.find(pin);
+      if (itr != drvr_signal_.end() && !is_clock[itr->second]
+          && forced_[itr->second] < 0) {
+        int sig = itr->second;
+        pinned_[sig] = true;
+        is_clock[sig] = true;
+        addClockSignal(sig, clk);
       }
     }
   }
+}
+
+// The pinned signals that are not clocks are sources.
+void
+ActivitySim::addSources(const std::vector<bool> &is_clock,
+                        float period)
+{
   unknown_.assign(signal_drvr_.size(), false);
   for (size_t sig = 1; sig < signal_drvr_.size(); sig++) {
     const Pin *drvr = signal_drvr_[sig];
@@ -859,10 +893,12 @@ ActivitySim::build(const PwrActivity &input_activity,
       addSource(sig, activity, period);
     }
   }
-  sortNodes();
-  markUnknown();
-  lower();
+}
 
+// The lane words, with random states and source values.
+void
+ActivitySim::allocateLanes()
+{
   size_t signal_count = signal_drvr_.size();
   signals_.assign(signal_count * words_, 0);
   prev_signals_.assign(signal_count * words_, 0);
@@ -883,6 +919,12 @@ ActivitySim::build(const PwrActivity &input_activity,
       value[w] = forced >= 0 ? (forced ? ~Word(0) : Word(0))
                              : rng_.bernoulli(source.duty);
   }
+}
+
+void
+ActivitySim::reportStats()
+{
+  size_t signal_count = signal_drvr_.size();
   if (verbose_) {
     if (full_)
       report_->report("Simulation: {} cells {} sequential states {} sources "
@@ -903,7 +945,35 @@ ActivitySim::build(const PwrActivity &input_activity,
 }
 
 void
-ActivitySim::sortNodes()
+ActivitySim::build(const PwrActivity &input_activity,
+                   float period,
+                   const std::vector<const Clock *> &clocks)
+{
+  input_activity_ = input_activity;
+  period_ = period;
+  if (full_)
+    addClocksOnLoads(clocks);
+  LeafInstanceIterator *inst_iter = network_->leafInstanceIterator();
+  while (inst_iter->hasNext())
+    addInstance(inst_iter->next());
+  delete inst_iter;
+  std::vector<bool> is_clock(signal_drvr_.size(), false);
+  if (full_)
+    addClocksOnDrivers(clocks, is_clock);
+  addSources(is_clock, period);
+  sortNodes();
+  markUnknown();
+  lower();
+  allocateLanes();
+  reportStats();
+}
+
+// Node dependency graph: the fanout and in-degree of each node, and the
+// nodes that read their own outputs.
+void
+ActivitySim::buildNodeGraph(std::vector<std::vector<int>> &fanout,
+                            std::vector<int> &indegree,
+                            std::vector<bool> &self_loop)
 {
   // Signal -> producing node.
   std::vector<int> producer(signal_drvr_.size(), -1);
@@ -916,9 +986,6 @@ ActivitySim::sortNodes()
   for (size_t i = 0; i < nodes_.size(); i++)
     if (nodes_[i].state >= 0)
       state_owner[nodes_[i].state] = i;
-  std::vector<int> indegree(nodes_.size(), 0);
-  std::vector<std::vector<int>> fanout(nodes_.size());
-  std::vector<bool> self_loop(nodes_.size(), false);
   for (size_t i = 0; i < nodes_.size(); i++) {
     std::vector<int> &deps = nodes_[i].deps;
     std::sort(deps.begin(), deps.end());
@@ -942,6 +1009,15 @@ ActivitySim::sortNodes()
         self_loop[i] = true;
     }
   }
+}
+
+void
+ActivitySim::sortNodes()
+{
+  std::vector<int> indegree(nodes_.size(), 0);
+  std::vector<std::vector<int>> fanout(nodes_.size());
+  std::vector<bool> self_loop(nodes_.size(), false);
+  buildNodeGraph(fanout, indegree, self_loop);
   std::vector<int> loop_nodes = loopNodes(fanout);
   for (int node : loop_nodes)
     self_loop[node] = false;
@@ -1000,78 +1076,95 @@ ActivitySim::markUnknown()
   }
 }
 
+// Tarjan's strongly connected components, iterative.
+struct TarjanState
+{
+  std::vector<int> index;
+  std::vector<int> low;
+  std::vector<int> comp;
+  std::vector<int> comp_size;
+  std::vector<bool> on_stack;
+  std::vector<int> stack;
+  std::vector<std::pair<int, size_t>> calls;  // node, next fanout
+  int next_index = 0;
+};
+
+// Visit the nodes reachable from root that have no index yet.
+static void
+tarjanVisit(size_t root,
+            const std::vector<std::vector<int>> &fanout,
+            TarjanState &tarjan)
+{
+  tarjan.index[root] = tarjan.low[root] = tarjan.next_index++;
+  tarjan.stack.push_back(root);
+  tarjan.on_stack[root] = true;
+  tarjan.calls.emplace_back(root, 0);
+  while (!tarjan.calls.empty()) {
+    int v = tarjan.calls.back().first;
+    size_t edge = tarjan.calls.back().second;
+    if (edge < fanout[v].size()) {
+      int w = fanout[v][edge];
+      tarjan.calls.back().second = edge + 1;
+      if (tarjan.index[w] < 0) {
+        tarjan.index[w] = tarjan.low[w] = tarjan.next_index++;
+        tarjan.stack.push_back(w);
+        tarjan.on_stack[w] = true;
+        tarjan.calls.emplace_back(w, 0);
+      }
+      else if (tarjan.on_stack[w])
+        tarjan.low[v] = std::min(tarjan.low[v], tarjan.index[w]);
+    }
+    else {
+      tarjan.calls.pop_back();
+      if (!tarjan.calls.empty()) {
+        int u = tarjan.calls.back().first;
+        tarjan.low[u] = std::min(tarjan.low[u], tarjan.low[v]);
+      }
+      if (tarjan.low[v] == tarjan.index[v]) {
+        int c = tarjan.comp_size.size();
+        int size = 0;
+        int w;
+        do {
+          w = tarjan.stack.back();
+          tarjan.stack.pop_back();
+          tarjan.on_stack[w] = false;
+          tarjan.comp[w] = c;
+          size++;
+        } while (w != v);
+        tarjan.comp_size.push_back(size);
+      }
+    }
+  }
+}
+
 // Cells on combinational loops (strongly connected components with more
-// than one cell, Tarjan), loops upstream first.
+// than one cell), loops upstream first.
 std::vector<int>
 ActivitySim::loopNodes(const std::vector<std::vector<int>> &fanout)
 {
   size_t node_count = fanout.size();
-  std::vector<int> index(node_count, -1);
-  std::vector<int> low(node_count, 0);
-  std::vector<int> comp(node_count, -1);
-  std::vector<int> comp_size;
-  std::vector<bool> on_stack(node_count, false);
-  std::vector<int> stack;
-  std::vector<std::pair<int, size_t>> calls;  // node, next fanout
-  int next_index = 0;
-  for (size_t root = 0; root < node_count; root++) {
-    if (index[root] >= 0)
-      continue;
-    index[root] = low[root] = next_index++;
-    stack.push_back(root);
-    on_stack[root] = true;
-    calls.emplace_back(root, 0);
-    while (!calls.empty()) {
-      int v = calls.back().first;
-      size_t edge = calls.back().second;
-      if (edge < fanout[v].size()) {
-        int w = fanout[v][edge];
-        calls.back().second = edge + 1;
-        if (index[w] < 0) {
-          index[w] = low[w] = next_index++;
-          stack.push_back(w);
-          on_stack[w] = true;
-          calls.emplace_back(w, 0);
-        }
-        else if (on_stack[w])
-          low[v] = std::min(low[v], index[w]);
-      }
-      else {
-        calls.pop_back();
-        if (!calls.empty()) {
-          int u = calls.back().first;
-          low[u] = std::min(low[u], low[v]);
-        }
-        if (low[v] == index[v]) {
-          int c = comp_size.size();
-          int size = 0;
-          int w;
-          do {
-            w = stack.back();
-            stack.pop_back();
-            on_stack[w] = false;
-            comp[w] = c;
-            size++;
-          } while (w != v);
-          comp_size.push_back(size);
-        }
-      }
-    }
-  }
+  TarjanState tarjan;
+  tarjan.index.assign(node_count, -1);
+  tarjan.low.assign(node_count, 0);
+  tarjan.comp.assign(node_count, -1);
+  tarjan.on_stack.assign(node_count, false);
+  for (size_t root = 0; root < node_count; root++)
+    if (tarjan.index[root] < 0)
+      tarjanVisit(root, fanout, tarjan);
   // Tarjan finds downstream components first.
   std::vector<int> loop_nodes;
   for (size_t i = 0; i < node_count; i++)
-    if (comp_size[comp[i]] > 1)
+    if (tarjan.comp_size[tarjan.comp[i]] > 1)
       loop_nodes.push_back(i);
   std::stable_sort(loop_nodes.begin(), loop_nodes.end(),
-                   [&](int a, int b) { return comp[a] > comp[b]; });
+                   [&](int a, int b) { return tarjan.comp[a] > tarjan.comp[b]; });
   return loop_nodes;
 }
 
-// Lower the sorted nodes to flat instruction tapes with signals and states
-// renumbered in evaluation order, so a phase streams through memory.
-void
-ActivitySim::lower()
+// Signal numbers in evaluation order: the constant, the sources, the
+// clocks, then the node outputs in sorted order.
+std::vector<int>
+ActivitySim::orderSignals()
 {
   size_t signal_count = signal_drvr_.size();
   std::vector<int> sig_perm(signal_count, -1);
@@ -1079,7 +1172,6 @@ ActivitySim::lower()
   auto mapSig = [&](int old) {
     if (sig_perm[old] < 0)
       sig_perm[old] = next_sig++;
-    return sig_perm[old];
   };
   mapSig(0);
   for (const SimSource &source : sources_)
@@ -1091,67 +1183,77 @@ ActivitySim::lower()
       mapSig(output.signal);
   for (size_t old = 0; old < signal_count; old++)
     mapSig(old);
+  return sig_perm;
+}
 
-  // Each state belongs to one node.
-  std::vector<int> state_perm(state_count_, -1);
-  int next_state = 0;
-  for (int n : order_)
-    if (nodes_[n].state >= 0)
-      state_perm[nodes_[n].state] = next_state++;
+// Append prog to tape with its signals and states renumbered.
+void
+ActivitySim::emitProgram(std::vector<TapeInstr> &tape,
+                         const SimProgram &prog,
+                         const std::vector<int> &sig_perm,
+                         const std::vector<int> &state_perm)
+{
+  for (TapeInstr instr : prog) {
+    if (instr.op == TapeOp::sig)
+      instr.arg = sig_perm[instr.arg];
+    else if (instr.op == TapeOp::state || instr.op == TapeOp::state_inv)
+      instr.arg = state_perm[instr.arg];
+    tape.push_back(instr);
+  }
+}
 
-  auto emit = [&](std::vector<TapeInstr> &tape, const SimProgram &prog) {
-    for (TapeInstr instr : prog) {
-      if (instr.op == TapeOp::sig)
-        instr.arg = sig_perm[instr.arg];
-      else if (instr.op == TapeOp::state || instr.op == TapeOp::state_inv)
-        instr.arg = state_perm[instr.arg];
-      tape.push_back(instr);
+// The state update and the outputs of one node.
+void
+ActivitySim::lowerNode(const SimNode &node,
+                       const std::vector<int> &sig_perm,
+                       const std::vector<int> &state_perm)
+{
+  uint32_t st = node.state >= 0 ? state_perm[node.state] : 0;
+  switch (node.kind) {
+  case SimNodeKind::comb:
+    break;
+  case SimNodeKind::flop:
+    emitProgram(eval_tape_, node.clock, sig_perm, state_perm);
+    eval_tape_.push_back({TapeOp::flop, st});
+    emitProgram(next_tape_, node.next, sig_perm, state_perm);
+    next_tape_.push_back({TapeOp::store_next, st});
+    break;
+  case SimNodeKind::latch:
+    emitProgram(eval_tape_, node.clock, sig_perm, state_perm);
+    emitProgram(eval_tape_, node.next, sig_perm, state_perm);
+    eval_tape_.push_back({TapeOp::latch, st});
+    break;
+  }
+  // The last of clear and preset wins.
+  for (bool clear : {!node.clear_wins, node.clear_wins}) {
+    if (clear && !node.clear.empty()) {
+      emitProgram(eval_tape_, node.clear, sig_perm, state_perm);
+      eval_tape_.push_back({TapeOp::clear, st});
     }
-  };
-  for (int n : order_) {
-    const SimNode &node = nodes_[n];
-    uint32_t st = node.state >= 0 ? state_perm[node.state] : 0;
-    switch (node.kind) {
-    case SimNodeKind::comb:
-      break;
-    case SimNodeKind::flop:
-      emit(eval_tape_, node.clock);
-      eval_tape_.push_back({TapeOp::flop, st});
-      emit(next_tape_, node.next);
-      next_tape_.push_back({TapeOp::store_next, st});
-      break;
-    case SimNodeKind::latch:
-      emit(eval_tape_, node.clock);
-      emit(eval_tape_, node.next);
-      eval_tape_.push_back({TapeOp::latch, st});
-      break;
-    }
-    // The last of clear and preset wins.
-    for (bool clear : {!node.clear_wins, node.clear_wins}) {
-      if (clear && !node.clear.empty()) {
-        emit(eval_tape_, node.clear);
-        eval_tape_.push_back({TapeOp::clear, st});
-      }
-      else if (!clear && !node.preset.empty()) {
-        emit(eval_tape_, node.preset);
-        eval_tape_.push_back({TapeOp::preset, st});
-      }
-    }
-    for (const SimOutput &output : node.outputs) {
-      // Clock source pins on cell outputs follow the clock instead.
-      if (!pinned_[output.signal]) {
-        int8_t forced = forced_[output.signal];
-        if (forced >= 0)
-          eval_tape_.push_back({forced ? TapeOp::one : TapeOp::zero, 0});
-        else
-          emit(eval_tape_, output.func);
-        eval_tape_.push_back({TapeOp::store,
-                              static_cast<uint32_t>(sig_perm[output.signal])});
-      }
+    else if (!clear && !node.preset.empty()) {
+      emitProgram(eval_tape_, node.preset, sig_perm, state_perm);
+      eval_tape_.push_back({TapeOp::preset, st});
     }
   }
+  for (const SimOutput &output : node.outputs) {
+    // Clock source pins on cell outputs follow the clock instead.
+    if (!pinned_[output.signal]) {
+      int8_t forced = forced_[output.signal];
+      if (forced >= 0)
+        eval_tape_.push_back({forced ? TapeOp::one : TapeOp::zero, 0});
+      else
+        emitProgram(eval_tape_, output.func, sig_perm, state_perm);
+      eval_tape_.push_back({TapeOp::store,
+                            static_cast<uint32_t>(sig_perm[output.signal])});
+    }
+  }
+}
 
-  // Renumber the per-signal tables.
+// Renumber the per-signal tables.
+void
+ActivitySim::renumberSignals(const std::vector<int> &sig_perm)
+{
+  size_t signal_count = signal_drvr_.size();
   std::vector<const Pin *> drvrs(signal_count);
   std::vector<int8_t> forced(signal_count);
   std::vector<bool> pinned(signal_count);
@@ -1170,9 +1272,97 @@ ActivitySim::lower()
     source.signal = sig_perm[source.signal];
   for (int &clk_sig : clock_signals_)
     clk_sig = sig_perm[clk_sig];
+}
+
+// Lower the sorted nodes to flat instruction tapes with signals and states
+// renumbered in evaluation order, so a phase streams through memory.
+void
+ActivitySim::lower()
+{
+  std::vector<int> sig_perm = orderSignals();
+  // Each state belongs to one node.
+  std::vector<int> state_perm(state_count_, -1);
+  int next_state = 0;
+  for (int n : order_)
+    if (nodes_[n].state >= 0)
+      state_perm[nodes_[n].state] = next_state++;
+  for (int n : order_)
+    lowerNode(nodes_[n], sig_perm, state_perm);
+  renumberSignals(sig_perm);
   nodes_ = {};
   drvr_signal_ = {};
   load_signal_ = {};
+}
+
+// Word operations of the tape interpreter on the W words of the lanes.
+// The stack grows upwards; top is the next free slot.
+template <int W>
+static inline void
+pushWords(Word *&top,
+          const Word *src)
+{
+  for (int w = 0; w < W; w++)
+    top[w] = src[w];
+  top += W;
+}
+
+template <int W>
+static inline void
+pushInvWords(Word *&top,
+             const Word *src)
+{
+  for (int w = 0; w < W; w++)
+    top[w] = ~src[w];
+  top += W;
+}
+
+template <int W>
+static inline void
+pushConstWords(Word *&top,
+               Word value)
+{
+  for (int w = 0; w < W; w++)
+    top[w] = value;
+  top += W;
+}
+
+template <int W>
+static inline void
+popWords(Word *&top,
+         Word *dst)
+{
+  top -= W;
+  for (int w = 0; w < W; w++)
+    dst[w] = top[w];
+}
+
+// Capture next on a rising edge of the clock function on the stack.
+template <int W>
+static inline void
+updateFlop(Word *&top,
+           Word *st,
+           Word *prev,
+           const Word *next)
+{
+  top -= W;
+  for (int w = 0; w < W; w++) {
+    Word rise = top[w] & ~prev[w];
+    st[w] = (rise & next[w]) | (st[w] & ~rise);
+    prev[w] = top[w];
+  }
+}
+
+// Stack: enable, data.
+template <int W>
+static inline void
+updateLatch(Word *&top,
+            Word *st)
+{
+  top -= 2 * W;
+  const Word *en = top;
+  const Word *data = top + W;
+  for (int w = 0; w < W; w++)
+    st[w] = (en[w] & data[w]) | (st[w] & ~en[w]);
 }
 
 template <int W>
@@ -1186,37 +1376,22 @@ ActivitySim::runTape(const std::vector<TapeInstr> &tape)
   // top is the next free stack slot; the operands are below it.
   Word *top = stack_.data();
   for (const TapeInstr &instr : tape) {
+    const size_t off = static_cast<size_t>(instr.arg) * W;
     switch (instr.op) {
-    case TapeOp::sig: {
-      const Word *src = sigs + static_cast<size_t>(instr.arg) * W;
-      for (int w = 0; w < W; w++)
-        top[w] = src[w];
-      top += W;
+    case TapeOp::sig:
+      pushWords<W>(top, sigs + off);
       break;
-    }
-    case TapeOp::state: {
-      const Word *src = sts + static_cast<size_t>(instr.arg) * W;
-      for (int w = 0; w < W; w++)
-        top[w] = src[w];
-      top += W;
+    case TapeOp::state:
+      pushWords<W>(top, sts + off);
       break;
-    }
-    case TapeOp::state_inv: {
-      const Word *src = sts + static_cast<size_t>(instr.arg) * W;
-      for (int w = 0; w < W; w++)
-        top[w] = ~src[w];
-      top += W;
+    case TapeOp::state_inv:
+      pushInvWords<W>(top, sts + off);
       break;
-    }
     case TapeOp::one:
-      for (int w = 0; w < W; w++)
-        top[w] = ~Word(0);
-      top += W;
+      pushConstWords<W>(top, ~Word(0));
       break;
     case TapeOp::zero:
-      for (int w = 0; w < W; w++)
-        top[w] = 0;
-      top += W;
+      pushConstWords<W>(top, Word(0));
       break;
     case TapeOp::not_:
       for (int w = 0; w < W; w++)
@@ -1237,58 +1412,28 @@ ActivitySim::runTape(const std::vector<TapeInstr> &tape)
       for (int w = 0; w < W; w++)
         top[w - W] ^= top[w];
       break;
-    case TapeOp::store: {
-      Word *dst = sigs + static_cast<size_t>(instr.arg) * W;
+    case TapeOp::store:
+      popWords<W>(top, sigs + off);
+      break;
+    case TapeOp::store_next:
+      popWords<W>(top, nexts + off);
+      break;
+    case TapeOp::flop:
+      updateFlop<W>(top, sts + off, prevs + off, nexts + off);
+      break;
+    case TapeOp::latch:
+      updateLatch<W>(top, sts + off);
+      break;
+    case TapeOp::clear:
       top -= W;
       for (int w = 0; w < W; w++)
-        dst[w] = top[w];
+        sts[off + w] &= ~top[w];
       break;
-    }
-    case TapeOp::store_next: {
-      Word *dst = nexts + static_cast<size_t>(instr.arg) * W;
+    case TapeOp::preset:
       top -= W;
       for (int w = 0; w < W; w++)
-        dst[w] = top[w];
+        sts[off + w] |= top[w];
       break;
-    }
-    case TapeOp::flop: {
-      // Capture on a rising edge of the clock function.
-      size_t off = static_cast<size_t>(instr.arg) * W;
-      Word *st = sts + off;
-      Word *prev = prevs + off;
-      const Word *next = nexts + off;
-      top -= W;
-      for (int w = 0; w < W; w++) {
-        Word rise = top[w] & ~prev[w];
-        st[w] = (rise & next[w]) | (st[w] & ~rise);
-        prev[w] = top[w];
-      }
-      break;
-    }
-    case TapeOp::latch: {
-      // Stack: enable, data.
-      Word *st = sts + static_cast<size_t>(instr.arg) * W;
-      top -= 2 * W;
-      const Word *en = top;
-      const Word *data = top + W;
-      for (int w = 0; w < W; w++)
-        st[w] = (en[w] & data[w]) | (st[w] & ~en[w]);
-      break;
-    }
-    case TapeOp::clear: {
-      Word *st = sts + static_cast<size_t>(instr.arg) * W;
-      top -= W;
-      for (int w = 0; w < W; w++)
-        st[w] &= ~top[w];
-      break;
-    }
-    case TapeOp::preset: {
-      Word *st = sts + static_cast<size_t>(instr.arg) * W;
-      top -= W;
-      for (int w = 0; w < W; w++)
-        st[w] |= top[w];
-      break;
-    }
     }
   }
 }
@@ -1443,14 +1588,46 @@ Power::simulateActivities(const Scene *scene,
   clearActivitySimResults();
   activity_sim_valid_ = true;
   activity_sim_mode_ = scene->mode();
-
-  // Clocks with source pins. Generated clocks on cells with a function
-  // (dividers, clock gates) are derived from the design logic in full
-  // mode, so their period does not matter; those on macro outputs (PLLs),
-  // ports or undriven nets do. Combinational mode samples once per period,
-  // so a derived clock faster than the fastest clock counts there.
-  const Sdc *sdc = scene->mode()->sdc();
   std::vector<const Clock *> clocks;
+  float period = findSimulationClocks(scene, full, command, clocks);
+  if (period == 0.0 || !checkSimulationClocks(clocks, period, full, command))
+    return;
+  PwrActivity input_activity = input_activity_;
+  if (input_activity.origin() == PwrActivityOrigin::unknown) {
+    // As ensureActivities seeds it, so inputs match their propagated values.
+    float min_period = clockMinPeriod(scene->mode()->sdc());
+    if (min_period == 0.0)
+      min_period = units_->timeUnit()->scale();
+    input_activity.set(0.1 / min_period, 0.5, PwrActivityOrigin::input);
+  }
+  // Combinational mode sources take their activity from the formulas. The
+  // simulation is valid, so this does not simulate again.
+  if (!full)
+    ensureActivities(scene);
+  // 64, 128, 256, 512 or 1024 lanes.
+  int words = 1;
+  while (words * 64 < lanes && words < 16)
+    words *= 2;
+  ActivitySim sim(this, scene, full, words, seed, command, this);
+  sim.build(input_activity, period, clocks);
+  sim.run(full ? settle_cycles : 0, cycles);
+  sim.annotate(cycles, period);
+}
+
+// Clocks with source pins and the simulation period (the fastest), or 0
+// without a clock (warned). Generated clocks on cells with a function
+// (dividers, clock gates) are derived from the design logic in full mode,
+// so their period does not matter; those on macro outputs (PLLs), ports or
+// undriven nets do. Combinational mode samples once per period, so a
+// derived clock faster than the fastest clock counts there.
+float
+Power::findSimulationClocks(const Scene *scene,
+                            bool full,
+                            bool command,
+                            // Return value.
+                            std::vector<const Clock *> &clocks)
+{
+  const Sdc *sdc = scene->mode()->sdc();
   std::vector<const Clock *> derived_clocks;
   float period = 0.0;
   for (const Clock *clk : sdc->clocks()) {
@@ -1482,8 +1659,20 @@ Power::simulateActivities(const Scene *scene,
                     "source pin; activities are propagated with formulas.");
       activity_sim_fallback_warned_ = true;
     }
-    return;
   }
+  return period;
+}
+
+// False when the automatic run leaves the clocks to the formulas (warned
+// once): different periods, or in full mode a waveform rising elsewhere
+// than at the start or the middle of the period, or clocks on one source
+// pin with different waveforms. The command simulates them with a warning.
+bool
+Power::checkSimulationClocks(const std::vector<const Clock *> &clocks,
+                             float period,
+                             bool full,
+                             bool command)
+{
   for (const Clock *clk : clocks) {
     if (clk->period() != period) {
       // Clocks with different periods are not simulated yet. The default
@@ -1495,7 +1684,7 @@ Power::simulateActivities(const Scene *scene,
                         "propagated with formulas.");
           activity_sim_fallback_warned_ = true;
         }
-        return;
+        return false;
       }
       report_->warn(2412, "clock {} period differs from the fastest clock; "
                     "simulation runs all clocks at the fastest period.",
@@ -1512,7 +1701,7 @@ Power::simulateActivities(const Scene *scene,
                         "propagated with formulas.");
           activity_sim_fallback_warned_ = true;
         }
-        return;
+        return false;
       }
       report_->warn(2417, "clock {} rises elsewhere than at the start or "
                     "the middle of its period; simulation drives it from "
@@ -1530,33 +1719,14 @@ Power::simulateActivities(const Scene *scene,
                         "activities are propagated with formulas.");
           activity_sim_fallback_warned_ = true;
         }
-        return;
+        return false;
       }
       report_->warn(2420, "clock {} shares its source pin with a clock of "
                     "another waveform; simulation drives the pin with the "
                     "first clock's waveform.", clk->name());
     }
   }
-  PwrActivity input_activity = input_activity_;
-  if (input_activity.origin() == PwrActivityOrigin::unknown) {
-    // As ensureActivities seeds it, so inputs match their propagated values.
-    float min_period = clockMinPeriod(sdc);
-    if (min_period == 0.0)
-      min_period = units_->timeUnit()->scale();
-    input_activity.set(0.1 / min_period, 0.5, PwrActivityOrigin::input);
-  }
-  // Combinational mode sources take their activity from the formulas. The
-  // simulation is valid, so this does not simulate again.
-  if (!full)
-    ensureActivities(scene);
-  // 64, 128, 256, 512 or 1024 lanes.
-  int words = 1;
-  while (words * 64 < lanes && words < 16)
-    words *= 2;
-  ActivitySim sim(this, scene, full, words, seed, command, this);
-  sim.build(input_activity, period, clocks);
-  sim.run(full ? settle_cycles : 0, cycles);
-  sim.annotate(cycles, period);
+  return true;
 }
 
 bool

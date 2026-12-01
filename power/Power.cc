@@ -1040,43 +1040,10 @@ Power::evalBddChangeProbs(const std::vector<std::pair<DdNode *, DdNode *>> &pair
                           float &period)
 {
   // ---- OpenROAD fork: clock gated register sampling (end) ----
-  // Sample once per period of the fastest clock launching the inputs.
-  period = INF;
-  std::vector<std::pair<unsigned, PwrActivity>> var_activities;
-  for (const auto [port, var_node] : bdd_.portVarMap()) {
-    PwrActivity activity;
-    if (port->direction()->isInternal())
-      activity = findSeqActivity(inst, const_cast<LibertyPort *>(port));
-    else {
-      const Pin *pin = findLinkPin(inst, port);
-      if (pin == nullptr || scene_->mode()->clkNetwork()->isClock(pin))
-        return false;
-      activity = findActivity(pin);
-      float pin_period = launchClkPeriod(pin);
-      if (pin_period > 0.0)
-        period = std::min(period, pin_period);
-    }
-    var_activities.emplace_back(Cudd_NodeReadIndex(var_node), activity);
-  }
-  // OpenROAD fork: clock gated register sampling.
-  if (sample_period > 0.0)
-    period = sample_period;
-  if (period == INF)
-    period = clockMinPeriod(scene_->mode()->sdc());
-  if (period == 0.0)
-    period = units_->timeUnit()->scale();
-
   // var_probs[var index][previous value][current value].
-  std::map<unsigned, std::array<std::array<float, 2>, 2>> var_probs;
-  for (const auto &[var_index, activity] : var_activities) {
-    float duty = std::clamp(activity.duty(), 0.0F, 1.0F);
-    // Changes per period cannot exceed 2 * min(duty, 1 - duty).
-    float half_change = std::min(activity.density() * period,
-                                 2.0F * std::min(duty, 1.0F - duty)) / 2.0F;
-    var_probs[var_index] = {{{1.0F - duty - half_change, half_change},
-                             {half_change, duty - half_change}}};
-  }
-
+  PwrVarChangeProbs var_probs;
+  if (!evalVarChangeProbs(inst, sample_period, var_probs, period))
+    return false;
   DdManager *cudd_mgr = bdd_.cuddMgr();
   auto level = [cudd_mgr](DdNode *node) {
     return Cudd_IsConstant(node)
@@ -1120,6 +1087,53 @@ Power::evalBddChangeProbs(const std::vector<std::pair<DdNode *, DdNode *>> &pair
   return true;
 }
 
+// The previous/current value probabilities of each BDD variable of the
+// function of inst over one sampling period (sample_period if not zero,
+// else the period of the fastest clock launching the inputs). Returns
+// false for clock inputs, which switch twice per period.
+bool
+Power::evalVarChangeProbs(const Instance *inst,
+                          float sample_period,
+                          // Return values.
+                          PwrVarChangeProbs &var_probs,
+                          float &period)
+{
+  // Sample once per period of the fastest clock launching the inputs.
+  period = INF;
+  std::vector<std::pair<unsigned, PwrActivity>> var_activities;
+  for (const auto [port, var_node] : bdd_.portVarMap()) {
+    PwrActivity activity;
+    if (port->direction()->isInternal())
+      activity = findSeqActivity(inst, const_cast<LibertyPort *>(port));
+    else {
+      const Pin *pin = findLinkPin(inst, port);
+      if (pin == nullptr || scene_->mode()->clkNetwork()->isClock(pin))
+        return false;
+      activity = findActivity(pin);
+      float pin_period = launchClkPeriod(pin);
+      if (pin_period > 0.0)
+        period = std::min(period, pin_period);
+    }
+    var_activities.emplace_back(Cudd_NodeReadIndex(var_node), activity);
+  }
+  // OpenROAD fork: clock gated register sampling.
+  if (sample_period > 0.0)
+    period = sample_period;
+  if (period == INF)
+    period = clockMinPeriod(scene_->mode()->sdc());
+  if (period == 0.0)
+    period = units_->timeUnit()->scale();
+  for (const auto &[var_index, activity] : var_activities) {
+    float duty = std::clamp(activity.duty(), 0.0F, 1.0F);
+    // Changes per period cannot exceed 2 * min(duty, 1 - duty).
+    float half_change = std::min(activity.density() * period,
+                                 2.0F * std::min(duty, 1.0F - duty)) / 2.0F;
+    var_probs[var_index] = {{{1.0F - duty - half_change, half_change},
+                             {half_change, duty - half_change}}};
+  }
+  return true;
+}
+
 ////////////////////////////////////////////////////////////////
 
 void
@@ -1137,25 +1151,8 @@ Power::ensureActivities(const Scene *scene)
   if (!activities_valid_) {
     // No need to propagate activites if global activity is set.
     if (!global_activity_.isSet()) {
-      // ---- OpenROAD fork: power activity simulation (begin) ----
-      // In a simulation mode, vectorless activities come from a simulation
-      // run when inputs, SDC or the mode changed. Netlist edits keep its
-      // annotations; new pins are propagated from them below. In vectorless
-      // mode the annotations of a simulate_power_activity run are removed
-      // when inputs or SDC change, so they do not go stale.
-      if (activity_mode_ != PwrActivityMode::vectorless) {
-        if (!activity_sim_valid_ || activity_sim_mode_ != scene->mode())
-          simulateActivities(scene, activity_mode_ == PwrActivityMode::full,
-                             activity_sim_settle_cycles_, activity_sim_cycles_,
-                             activity_sim_lanes_, activity_sim_seed_, false);
-      }
-      else if (!activity_sim_valid_
-               || (activity_sim_mode_ && activity_sim_mode_ != scene->mode())) {
-        clearActivitySimResults();
-        activity_sim_valid_ = false;
-        activity_sim_mode_ = nullptr;
-      }
-      // ---- OpenROAD fork: power activity simulation (end) ----
+      // OpenROAD fork: power activity simulation
+      ensureSimulation(scene);
       // Clear existing activities.
       activity_map_.clear();
       seq_activity_map_.clear();
@@ -1183,29 +1180,7 @@ Power::ensureActivities(const Scene *scene)
       PropActivityVisitor visitor(this, scene_->mode(), &bfs);
       // Propagate activities through combinational logic.
       bfs.visit(levelize_->maxLevel(), &visitor);
-      // Propagate activiities through registers.
-      InstanceSet regs = std::move(visitor.visitedRegs());
-      int pass = 1;
-      while (!regs.empty() && pass <= max_activity_passes_) {
-        visitor.init();
-        for (const Instance *reg : regs)
-          // Propagate activiities across register D->Q.
-          seedRegOutputActivities(reg, bfs);
-        // Propagate register output activities through
-        // combinational logic.
-        bfs.visit(levelize_->maxLevel(), &visitor);
-        regs = std::move(visitor.visitedRegs());
-        debugPrint(debug_, "power_activity", 1, "Pass {} change {:.2f} {}",
-                   pass,
-                   visitor.maxChange(),
-                   network_->pathName(visitor.maxChangePin()));
-        pass++;
-      }
-      if (!regs.empty() && !convergence_warned_) {
-        report_->warn(2402, "power activity propagation through registers did "
-                      "not converge after {} passes.", max_activity_passes_);
-        convergence_warned_ = true;
-      }
+      propagateRegActivities(bfs, visitor);
       const Pin *slew_limited_pin = visitor.slewLimitedPin();
       if (slew_limited_pin && !slew_limit_warned_) {
         report_->warn(2403, "propagated activity limited to 1/slew on some "
@@ -1216,6 +1191,59 @@ Power::ensureActivities(const Scene *scene)
     activities_valid_ = true;
   }
   stats.report("Power activities");
+}
+
+// ---- OpenROAD fork: power activity simulation (begin) ----
+// In a simulation mode, vectorless activities come from a simulation run
+// when inputs, SDC or the mode changed. Netlist edits keep its
+// annotations; new pins are propagated from them. In vectorless mode the
+// annotations of a simulate_power_activity run are removed when inputs or
+// SDC change, so they do not go stale.
+void
+Power::ensureSimulation(const Scene *scene)
+{
+  if (activity_mode_ != PwrActivityMode::vectorless) {
+    if (!activity_sim_valid_ || activity_sim_mode_ != scene->mode())
+      simulateActivities(scene, activity_mode_ == PwrActivityMode::full,
+                         activity_sim_settle_cycles_, activity_sim_cycles_,
+                         activity_sim_lanes_, activity_sim_seed_, false);
+  }
+  else if (!activity_sim_valid_
+           || (activity_sim_mode_ && activity_sim_mode_ != scene->mode())) {
+    clearActivitySimResults();
+    activity_sim_valid_ = false;
+    activity_sim_mode_ = nullptr;
+  }
+}
+// ---- OpenROAD fork: power activity simulation (end) ----
+
+// Propagate activiities through registers.
+void
+Power::propagateRegActivities(BfsFwdIterator &bfs,
+                              PropActivityVisitor &visitor)
+{
+  InstanceSet regs = std::move(visitor.visitedRegs());
+  int pass = 1;
+  while (!regs.empty() && pass <= max_activity_passes_) {
+    visitor.init();
+    for (const Instance *reg : regs)
+      // Propagate activiities across register D->Q.
+      seedRegOutputActivities(reg, bfs);
+    // Propagate register output activities through
+    // combinational logic.
+    bfs.visit(levelize_->maxLevel(), &visitor);
+    regs = std::move(visitor.visitedRegs());
+    debugPrint(debug_, "power_activity", 1, "Pass {} change {:.2f} {}",
+               pass,
+               visitor.maxChange(),
+               network_->pathName(visitor.maxChangePin()));
+    pass++;
+  }
+  if (!regs.empty() && !convergence_warned_) {
+    report_->warn(2402, "power activity propagation through registers did "
+                  "not converge after {} passes.", max_activity_passes_);
+    convergence_warned_ = true;
+  }
 }
 
 void
@@ -1299,28 +1327,9 @@ Power::seedRegOutputActivities(const Instance *reg,
                                bool invert)
 {
   const Pin *out_pin = network_->findPin(reg, output);
-  // ---- OpenROAD fork: power activity simulation (begin) ----
-  // An annotated (vcd, saif, simulation) output pin whose function is the
-  // state gives the state activity.
-  bool pin_invert = false;
-  const Pin *state_pin = annotatedStatePin(reg, output, pin_invert);
-  if (state_pin == nullptr) {
-    // The other state port, inverted.
-    LibertyPort *other = invert ? seq.output() : seq.outputInv();
-    if (other) {
-      state_pin = annotatedStatePin(reg, other, pin_invert);
-      if (state_pin)
-        pin_invert = !pin_invert;
-    }
-  }
-  if (state_pin) {
-    PwrActivity state_activity = userActivity(state_pin);
-    if (pin_invert)
-      state_activity.setDuty(1.0 - state_activity.duty());
-    setSeqActivity(reg, output, state_activity);
-  }
-  else if (!hasUserActivity(out_pin)) {
-  // ---- OpenROAD fork: power activity simulation (end) ----
+  // OpenROAD fork: power activity simulation
+  if (!seedAnnotatedRegOutput(reg, seq, output, invert)
+                              && !hasUserActivity(out_pin)) {
     PwrActivity in_activity = evalActivity(seq.data(), reg);
     float in_density = in_activity.density();
     float in_duty = in_activity.duty();
@@ -1329,37 +1338,10 @@ Power::seedRegOutputActivities(const Instance *reg,
     float out_duty = in_duty;
     PwrActivity clk_activity = evalActivity(seq.clock(), reg);
     float clk_density = clk_activity.density();
-    // ---- OpenROAD fork: clock gated register sampling (begin) ----
-    // The data is a two state Markov chain sampled at the active clock
-    // edges (clk_density / 2). With every clock edge active (p_en = 1) the
-    // output changes at most once per edge, with probability at most
-    // 2 * min(duty, 1 - duty): min(in_density, min(duty, 1 - duty) *
-    // clk_density). Behind a clock gate (p_en < 1) pairs of data changes
-    // between active edges are not seen, and a random input changes the
-    // output 2 * duty * (1 - duty) times per active edge, as the hold loop
-    // of an enable register.
-    // Data launched by registers on the same clock gate and enables
-    // changes only at the enabled edges, so all of its changes are seen.
     if (seq.isRegister()) {
-      float duty = std::clamp(in_duty, 0.0F, 1.0F);
-      float active_edges = clk_density / 2.0F;
-      float period = regClkPeriod(reg, seq);
-      if (period <= 0.0 || active_edges * period > 1.0)
-        period = active_edges > 0.0 ? 1.0F / active_edges : 0.0F;
-      // The data is a two state process at its own (faster) clock period.
-      float data_period = dataPeriod(reg, seq.data(), period);
-      bool same_domain = dataInSampleDomain(reg, seq);
-      // Data changes per data period, at most one.
-      float change = std::min(in_density * data_period,
-                              2.0F * std::min(duty, 1.0F - duty));
-      float p = active_edges * data_period;
-      out_density = active_edges * sampledChange(change, duty, p,
-                                                 same_domain);
-      // ---- OpenROAD fork: clock gated register sampling (end) ----
-      // The state has no activity yet when next_state refers to it (e.g.
-      // "(D&DE) | (IQ&!DE)"), so solve the hold loop instead.
-      evalRegHoldActivity(reg, seq, clk_density, period, data_period,
-                          same_domain, out_density, out_duty);
+      // OpenROAD fork: clock gated register sampling.
+      evalRegOutputActivity(reg, seq, in_density, in_duty, clk_density,
+                            out_density, out_duty);
     }
     else if (in_density > clk_density / 2 && seq.isLatch()) {
       PwrActivity clk_activity = evalActivity(seq.clock(), reg);
@@ -1378,6 +1360,77 @@ Power::seedRegOutputActivities(const Instance *reg,
     setSeqActivity(reg, output, out_activity);
   }
 }
+
+// ---- OpenROAD fork: power activity simulation (begin) ----
+// An annotated (vcd, saif, simulation) output pin whose function is the
+// state gives the state activity. Returns false without one.
+bool
+Power::seedAnnotatedRegOutput(const Instance *reg,
+                              const Sequential &seq,
+                              LibertyPort *output,
+                              bool invert)
+{
+  bool pin_invert = false;
+  const Pin *state_pin = annotatedStatePin(reg, output, pin_invert);
+  if (state_pin == nullptr) {
+    // The other state port, inverted.
+    LibertyPort *other = invert ? seq.output() : seq.outputInv();
+    if (other) {
+      state_pin = annotatedStatePin(reg, other, pin_invert);
+      if (state_pin)
+        pin_invert = !pin_invert;
+    }
+  }
+  if (state_pin == nullptr)
+    return false;
+  PwrActivity state_activity = userActivity(state_pin);
+  if (pin_invert)
+    state_activity.setDuty(1.0 - state_activity.duty());
+  setSeqActivity(reg, output, state_activity);
+  return true;
+}
+// ---- OpenROAD fork: power activity simulation (end) ----
+
+// ---- OpenROAD fork: clock gated register sampling (begin) ----
+// The data is a two state Markov chain sampled at the active clock
+// edges (clk_density / 2). With every clock edge active (p_en = 1) the
+// output changes at most once per edge, with probability at most
+// 2 * min(duty, 1 - duty): min(in_density, min(duty, 1 - duty) *
+// clk_density). Behind a clock gate (p_en < 1) pairs of data changes
+// between active edges are not seen, and a random input changes the
+// output 2 * duty * (1 - duty) times per active edge, as the hold loop
+// of an enable register.
+// Data launched by registers on the same clock gate and enables
+// changes only at the enabled edges, so all of its changes are seen.
+void
+Power::evalRegOutputActivity(const Instance *reg,
+                             const Sequential &seq,
+                             float in_density,
+                             float in_duty,
+                             float clk_density,
+                             // Return values.
+                             float &out_density,
+                             float &out_duty)
+{
+  float duty = std::clamp(in_duty, 0.0F, 1.0F);
+  float active_edges = clk_density / 2.0F;
+  float period = regClkPeriod(reg, seq);
+  if (period <= 0.0 || active_edges * period > 1.0)
+    period = active_edges > 0.0 ? 1.0F / active_edges : 0.0F;
+  // The data is a two state process at its own (faster) clock period.
+  float data_period = dataPeriod(reg, seq.data(), period);
+  bool same_domain = dataInSampleDomain(reg, seq);
+  // Data changes per data period, at most one.
+  float change = std::min(in_density * data_period,
+                          2.0F * std::min(duty, 1.0F - duty));
+  float p = active_edges * data_period;
+  out_density = active_edges * sampledChange(change, duty, p, same_domain);
+  // The state has no activity yet when next_state refers to it (e.g.
+  // "(D&DE) | (IQ&!DE)"), so solve the hold loop instead.
+  evalRegHoldActivity(reg, seq, clk_density, period, data_period,
+                      same_domain, out_density, out_duty);
+}
+// ---- OpenROAD fork: clock gated register sampling (end) ----
 
 // ---- OpenROAD fork: power activity simulation (begin) ----
 // Output pin of reg with a user activity whose function is the state port
@@ -1454,12 +1507,46 @@ Power::evalRegHoldActivity(const Instance *reg,
     state_duty[value] = evalBddDuty(state_next[value], reg);
   float set = state_duty[0];
   float clear = 1.0 - state_duty[1];
-  // ---- OpenROAD fork: clock gated register sampling (begin) ----
-  // The inputs toggle the state (next_state = !IQ), load data (next_state
-  // does not depend on IQ) or hold it. Every toggle changes the state. The
-  // loads sample the data as a clock gate does, so the data is a two state
-  // Markov input sampled at the load edges; its duty and changes between
-  // consecutive periods are conditional on loading in both.
+  // OpenROAD fork: clock gated register sampling.
+  float sampled_density = evalRegLoadDensity(reg, state_next, clk_density,
+                                             period, data_period, same_domain);
+  Cudd_RecursiveDeref(mgr, state_next[0]);
+  Cudd_RecursiveDeref(mgr, state_next[1]);
+  Cudd_RecursiveDeref(mgr, bdd);
+  bdd_.clearVarMap();
+  if (set + clear > 0.0) {
+    duty = set / (set + clear);
+    // There are clk_density / 2 active edges.
+    // OpenROAD fork: clock gated register sampling.
+    if (sampled_density >= 0.0)
+      density = sampled_density;
+    else
+      density = std::min(density, set * clear / (set + clear) * clk_density);
+  }
+  else {
+    // The state never changes; its value is unknown.
+    duty = 0.5;
+    density = 0.0;
+  }
+  return true;
+}
+
+// ---- OpenROAD fork: clock gated register sampling (begin) ----
+// The inputs toggle the state (next_state = !IQ), load data (next_state
+// does not depend on IQ) or hold it. Every toggle changes the state. The
+// loads sample the data as a clock gate does, so the data is a two state
+// Markov input sampled at the load edges; its duty and changes between
+// consecutive periods are conditional on loading in both. Returns the
+// state density, or -1 when the data changes cannot be evaluated.
+float
+Power::evalRegLoadDensity(const Instance *reg,
+                          DdNode *state_next[2],
+                          float clk_density,
+                          float period,
+                          float data_period,
+                          bool same_domain)
+{
+  DdManager *mgr = bdd_.cuddMgr();
   DdNode *toggle = Cudd_bddAnd(mgr, state_next[0], Cudd_Not(state_next[1]));
   Cudd_Ref(toggle);
   DdNode *load = Cudd_bddXnor(mgr, state_next[0], state_next[1]);
@@ -1505,27 +1592,9 @@ Power::evalRegHoldActivity(const Instance *reg,
   Cudd_RecursiveDeref(mgr, toggle);
   Cudd_RecursiveDeref(mgr, load);
   Cudd_RecursiveDeref(mgr, load_data);
-  // ---- OpenROAD fork: clock gated register sampling (end) ----
-  Cudd_RecursiveDeref(mgr, state_next[0]);
-  Cudd_RecursiveDeref(mgr, state_next[1]);
-  Cudd_RecursiveDeref(mgr, bdd);
-  bdd_.clearVarMap();
-  if (set + clear > 0.0) {
-    duty = set / (set + clear);
-    // There are clk_density / 2 active edges.
-    // OpenROAD fork: clock gated register sampling.
-    if (sampled_density >= 0.0)
-      density = sampled_density;
-    else
-      density = std::min(density, set * clear / (set + clear) * clk_density);
-  }
-  else {
-    // The state never changes; its value is unknown.
-    duty = 0.5;
-    density = 0.0;
-  }
-  return true;
+  return sampled_density;
 }
+// ---- OpenROAD fork: clock gated register sampling (end) ----
 
 void
 Power::seedClkGateOutputActivities(const Instance *inst,

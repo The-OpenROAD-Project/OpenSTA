@@ -24,7 +24,9 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -57,6 +59,10 @@ using SeqPin = std::pair<const Instance*, LibertyPort*>;
 // the first clock cell that is not a buffer or a gate (divider, mux,
 // macro). Registers with the same clock and a shared enable, or no
 // enables, sample at related edges.
+// OpenROAD fork: clock gated register sampling.
+// BDD variable index -> probability of (previous value, current value).
+typedef std::map<unsigned, std::array<std::array<float, 2>, 2>> PwrVarChangeProbs;
+
 struct PwrSampleDomain
 {
   const Pin *clock = nullptr;
@@ -182,6 +188,10 @@ protected:
                    const Scene *scene,
                    PowerResult &result);
   void ensureActivities(const Scene *scene);
+  // OpenROAD fork: power activity simulation
+  void ensureSimulation(const Scene *scene);
+  void propagateRegActivities(BfsFwdIterator &bfs,
+                              PropActivityVisitor &visitor);
   void setSeqActivity(const Instance *reg,
 		      LibertyPort *output,
 		      PwrActivity &activity);
@@ -290,6 +300,11 @@ protected:
                           // Return values.
                           std::vector<float> &probs,
                           float &period);
+  bool evalVarChangeProbs(const Instance *inst,
+                          float sample_period,
+                          // Return values.
+                          PwrVarChangeProbs &var_probs,
+                          float &period);
   bool evalBddChangeDensity(DdNode *bdd,
                             const Instance *inst,
                             // Return value.
@@ -306,6 +321,10 @@ protected:
                                const LibertyPort *state,
                                // Return value.
                                bool &invert);
+  bool seedAnnotatedRegOutput(const Instance *reg,
+                              const Sequential &seq,
+                              LibertyPort *output,
+                              bool invert);
   // OpenROAD fork: clock gated register sampling.
   static float sampledChange(float change,
                              float duty,
@@ -335,6 +354,20 @@ protected:
                                                           int depth);
   bool dataInSampleDomain(const Instance *reg,
                           const Sequential &seq);
+  void evalRegOutputActivity(const Instance *reg,
+                             const Sequential &seq,
+                             float in_density,
+                             float in_duty,
+                             float clk_density,
+                             // Return values.
+                             float &out_density,
+                             float &out_duty);
+  float evalRegLoadDensity(const Instance *reg,
+                           DdNode *state_next[2],
+                           float clk_density,
+                           float period,
+                           float data_period,
+                           bool same_domain);
   bool evalRegHoldActivity(const Instance *reg,
                            const Sequential &seq,
                            float clk_density,
@@ -400,6 +433,15 @@ private:
   // A generated clock whose source pin is driven by a cell with a function
   // or a clock gate, so it comes from the design logic.
   bool simulatedClockSource(const Clock *clk);
+  float findSimulationClocks(const Scene *scene,
+                             bool full,
+                             bool command,
+                             // Return value.
+                             std::vector<const Clock *> &clocks);
+  bool checkSimulationClocks(const std::vector<const Clock *> &clocks,
+                             float period,
+                             bool full,
+                             bool command);
   // Activities must be propagated again; the simulation is still valid.
   void propagationInvalid();
   // ---- OpenROAD fork: power activity simulation (end) ----
