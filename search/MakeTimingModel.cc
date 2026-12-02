@@ -733,8 +733,11 @@ FlatTimingModel::findUnion()
   }
 }
 
-// Each vertex's candidates in the order ArrivalVisitor offers them:
-// the fanin edges, the fanin's paths by transition, the arcs from it.
+// Each vertex's candidates: the fanin edges in ArrivalVisitor's
+// order, the fanin's paths by transition, the arcs from each. The
+// search visits a fanin's paths in tag group insertion order instead,
+// so of two arrivals within the fuzzy tolerance (1e-6 relative) it may
+// keep the other one.
 bool
 FlatTimingModel::findCands()
 {
