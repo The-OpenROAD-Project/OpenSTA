@@ -524,6 +524,10 @@ STA_TESTS = [
         "test/timing_model_clktree_macro",
         False,
     ),
+    (
+        "test/timing_model_mixed_output",
+        False,
+    ),
 ] + [
     (
         ok.removesuffix(".ok"),

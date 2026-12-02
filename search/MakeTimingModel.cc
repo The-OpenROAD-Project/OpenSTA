@@ -130,6 +130,8 @@ MakeTimingModel::makeTimingModel()
 
   setConstantOutputs();
   findTimingFromInputs();
+  // A filtered search from an input deletes the arrivals in its cone.
+  search_->findAllArrivals();
   findClkedOutputPaths();
   findClkTreeDelays();
 
