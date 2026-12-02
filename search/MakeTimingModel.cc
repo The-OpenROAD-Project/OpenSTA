@@ -542,6 +542,8 @@ private:
   std::unique_ptr<std::atomic<uint32_t>[]> extremes_;
   std::vector<Worker> workers_;
   size_t batch_bytes_{size_t(256) << 20};
+  // More workers than this were slower, not faster, on 2048 inputs.
+  size_t workers_max_{8};
 };
 
 static constexpr uint32_t flat_none = std::numeric_limits<uint32_t>::max();
@@ -1241,9 +1243,14 @@ FlatTimingModel::findTiming(const PinSeq &input_pins,
     size_t end = std::min(begin + group_size, flat_inputs.size());
     groups.emplace_back(flat_inputs.begin() + begin, flat_inputs.begin() + end);
   }
-  workers_.resize(threads_);
-  forEach(groups.size(),
-          [&](size_t g, size_t thread) { findGroup(groups[g], workers_[thread]); });
+  // Each worker keeps an arrival buffer of up to batch_bytes_, so the
+  // workers are capped whatever the thread count.
+  workers_.resize(std::min(threads_, workers_max_));
+  std::atomic<size_t> next_group{0};
+  forEach(workers_.size(), [&](size_t w, size_t) {
+    for (size_t g = next_group++; g < groups.size(); g = next_group++)
+      findGroup(groups[g], workers_[w]);
+  });
   for (Worker &worker : workers_) {
     std::vector<uint32_t>().swap(worker.mark);
     std::vector<uint32_t>().swap(worker.local);
