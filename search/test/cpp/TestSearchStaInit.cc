@@ -3580,7 +3580,7 @@ TEST_F(StaInitTest, StaEnsureLibLinked) {
   EXPECT_THROW(sta_->ensureLibLinked(), std::exception);
 }
 
-// --- Sta.cc: isGroupPathName, pathGroupNames ---
+// --- Sta.cc: isPathGroupName, pathGroupNames ---
 TEST_F(StaInitTest, StaIsPathGroupNameEmpty) {
   bool val = sta_->isPathGroupName("nonexistent", sta_->cmdSdc());
   EXPECT_FALSE(val);
@@ -3870,14 +3870,6 @@ TEST_F(StaInitTest, SearchInitVarsViaSta) {
   EXPECT_NE(search, nullptr);
 }
 
-// --- Sta.cc: isGroupPathName ---
-TEST_F(StaInitTest, StaIsGroupPathNameNonexistent) {
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-  bool val = sta_->isGroupPathName("nonexistent_group", sta_->cmdSdc());
-#pragma GCC diagnostic pop
-  EXPECT_FALSE(val);
-}
 
 // --- Sta.cc: Sta::sta() global singleton ---
 TEST_F(StaInitTest, StaGlobalSingleton) {

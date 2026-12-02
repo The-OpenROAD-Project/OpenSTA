@@ -78,7 +78,7 @@ proc_redirect read_liberty {
     flags {-infer_latches}
   check_argc_eq1 "read_liberty" $args
 
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   set infer_latches [info exists flags(-infer_latches)]
   read_liberty_cmd $filename $infer_latches
 }
@@ -88,7 +88,7 @@ proc write_liberty { args } {
   check_argc_eq2 "write_liberty" $args
 
   set library [get_liberty_error "library" [lindex $args 0]]
-  set filename [file nativename [lindex $args 1]]
+  set filename [file_tilde_expand [lindex $args 1]]
   write_liberty_cmd $library $filename
 }
 

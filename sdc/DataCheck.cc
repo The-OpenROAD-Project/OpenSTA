@@ -56,7 +56,7 @@ DataCheck::setMargin(const RiseFallBoth *from_rf,
                      const SetupHoldAll *setup_hold,
                      float margin)
 {
-  for (auto from_rf_index : from_rf->rangeIndex())
+  for (size_t from_rf_index : from_rf->rangeIndex())
     margins_[from_rf_index].setValue(to_rf, setup_hold, margin);
 }
 
@@ -65,15 +65,15 @@ DataCheck::removeMargin(const RiseFallBoth *from_rf,
                         const RiseFallBoth *to_rf,
                         const SetupHoldAll *setup_hold)
 {
-  for (int from_rf_index : from_rf->rangeIndex())
+  for (size_t from_rf_index : from_rf->rangeIndex())
     margins_[from_rf_index].removeValue(to_rf, setup_hold);
 }
 
 bool
 DataCheck::empty() const
 {
-  for (int tr_index : RiseFall::rangeIndex()) {
-    if (!margins_[tr_index].empty())
+  for (size_t rf_index : RiseFall::rangeIndex()) {
+    if (!margins_[rf_index].empty())
       return false;
   }
   return true;

@@ -183,9 +183,9 @@ ClkLatency::findClkDelays(ConstClockSeq &clks,
 
 ClkDelays::ClkDelays()
 {
-  for (auto src_rf_index : RiseFall::rangeIndex()) {
-    for (auto end_rf_index : RiseFall::rangeIndex()) {
-      for (auto mm_index : MinMax::rangeIndex()) {
+  for (size_t src_rf_index : RiseFall::rangeIndex()) {
+    for (size_t end_rf_index : RiseFall::rangeIndex()) {
+      for (size_t mm_index : MinMax::rangeIndex()) {
         insertion_[src_rf_index][end_rf_index][mm_index] = 0.0;
         delay_[src_rf_index][end_rf_index][mm_index] = 0.0;
         internal_latency_[src_rf_index][end_rf_index][mm_index] = 0.0;
