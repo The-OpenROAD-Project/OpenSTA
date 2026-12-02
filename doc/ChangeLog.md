@@ -3,6 +3,11 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/11/21
+
+The cmake build no longer enables tclreadline by default because
+version 2.3.8 is not compatible with tcl9.
+
 ## 2026/11/16
 
 The read_liberty command no longer supports -min/-max flags. Use define_scene instead.
@@ -23,6 +28,8 @@ define_scene default \
 The read_spef -corner keyword has been renamed -scene.
 
 The cmd_corner command has been removed. Use cmd_scene instead.
+
+set_assigned_transition, set_assigned_delay, and set_assigned_check no longer support a -scene keyword. They apply to the current mode like SDC commands.
 
 ## 2026/11/12
 

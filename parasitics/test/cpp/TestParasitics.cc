@@ -1825,18 +1825,15 @@ TEST_F(ReduceParasiticsTest, DeleteParasiticsPin) {
   }() ));
 }
 
-// Test Parasitics::findNode(Parasitic, Pin) base class implementation
+// Test Parasitics::findParasiticNode(Parasitic, Pin) base class implementation
 TEST_F(ReduceParasiticsTest, FindNodePinBase) {
   Parasitics *parasitics = sta_->findParasitics("default");
   const Network *network = sta_->network();
   ConcreteParasiticNetwork pnet(network);
-  // findNode with nullptr pin on empty network (suppress deprecation warning)
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-  ParasiticNode *node = parasitics->findNode(
+  // findParasiticNode with nullptr pin on empty network
+  ParasiticNode *node = parasitics->findParasiticNode(
     static_cast<const Parasitic*>(&pnet),
     static_cast<const Pin*>(nullptr));
-#pragma GCC diagnostic pop
   EXPECT_EQ(node, nullptr);
 }
 

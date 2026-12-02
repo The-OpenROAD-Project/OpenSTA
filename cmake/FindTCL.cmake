@@ -23,7 +23,7 @@
 # searching OSX system directories before unix directories.
 
 set(TCL_POSSIBLE_NAMES
-  #tcl90 tcl9.0
+  #tcl91 tcl9.1
   tcl87 tcl8.7
   tcl86 tcl8.6
   tcl85 tcl8.5
