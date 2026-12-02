@@ -1,0 +1,20 @@
+--- out1 follows buf_8 pin limit, out2 follows buf_1 pin limit ---
+max slew
+
+Pin                                    Limit    Slew   Slack
+------------------------------------------------------------
+out2                                    1.51  114.05 -112.54 (VIOLATED)
+buf1/X                                  1.51  114.05 -112.54 (VIOLATED)
+out1                                    7.65   15.28   -7.63 (VIOLATED)
+buf8/X                                  7.65   15.28   -7.63 (VIOLATED)
+
+--- set_max_transition on port replaces the driver limit ---
+max slew
+
+Pin                                    Limit    Slew   Slack
+------------------------------------------------------------
+out2                                    1.51  114.05 -112.54 (VIOLATED)
+buf1/X                                  1.51  114.05 -112.54 (VIOLATED)
+out1                                    2.00   15.28  -13.28 (VIOLATED)
+buf8/X                                  7.65   15.28   -7.63 (VIOLATED)
+
