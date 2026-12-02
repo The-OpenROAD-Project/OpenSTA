@@ -631,11 +631,10 @@ FlatTimingModel::exceptionsUniform(const PinSeq &input_pins) const
       continue;
     if (exception->isLoop() || (exception->thrus() && !exception->thrus()->empty()))
       return false;
+    // Instances in -from are never top ports, so only its pins can
+    // start at some inputs.
     ExceptionFrom *from = exception->from();
     if (from) {
-      InstanceSet *insts = from->instances();
-      if (insts && !insts->empty())
-        return false;
       PinSet *pins = from->pins();
       if (pins && !pins->empty()) {
         if (from->transition() != RiseFallBoth::riseFall())

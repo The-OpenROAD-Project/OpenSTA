@@ -9,7 +9,7 @@
 #
 # The flat graph times in_a and in_b; the bidirect port io, which the
 # design seeds and the model does not, must not make it fall back to
-# the search.
+# the search, nor may the multicycle path from ff1.
 #
 # Passes by exit status.
 source helpers.tcl
@@ -48,6 +48,8 @@ link_design timing_model_mixed_output
 create_clock -name clk -period 2 [get_ports clk]
 create_clock -name clk2 -period 3 [get_ports clk2]
 set_input_transition 0.05 [all_inputs]
+# An exception from an instance starts at no input.
+set_multicycle_path -setup 2 -from [get_cells ff1]
 
 set model [make_result_file timing_model_mixed_output.lib]
 set log [make_result_file timing_model_mixed_output.log]
