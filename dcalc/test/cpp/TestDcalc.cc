@@ -852,21 +852,6 @@ TEST_F(StaDcalcTest, UnitDelayCalcInputPortDelayWithLoads) {
   delete calc;
 }
 
-// Test deprecated gateDelay interface on UnitDelayCalc
-TEST_F(StaDcalcTest, UnitDelayCalcDeprecatedGateDelay) {
-  ArcDelayCalc *calc = makeDelayCalc("unit", sta_);
-  ASSERT_NE(calc, nullptr);
-  ArcDelay gate_delay;
-  Slew drvr_slew;
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-  calc->gateDelay(nullptr, 0.0, 0.0, nullptr, 0.0, nullptr, nullptr, nullptr,
-                  gate_delay, drvr_slew);
-#pragma GCC diagnostic pop
-  EXPECT_GE(delayAsFloat(gate_delay), 0.0f);
-  delete calc;
-}
-
 // Test lumped_cap finishDrvrPin
 TEST_F(StaDcalcTest, LumpedCapFinishDrvrPin) {
   ArcDelayCalc *calc = makeDelayCalc("lumped_cap", sta_);

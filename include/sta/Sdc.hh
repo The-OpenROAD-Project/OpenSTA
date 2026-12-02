@@ -29,7 +29,6 @@
 #include <mutex>
 #include <string_view>
 #include <unordered_map>
-#include <vector>
 
 #include "Clock.hh"
 #include "CycleAccting.hh"
@@ -40,6 +39,7 @@
 #include "MinMax.hh"
 #include "NetworkClass.hh"
 #include "PinPair.hh"
+#include "RiseFallMinMax.hh"
 #include "RiseFallValues.hh"
 #include "SdcClass.hh"
 #include "StaState.hh"
@@ -188,6 +188,36 @@ using GroupPathSet = std::set<GroupPath*, ExceptionPathLess>;
 using GroupPathMap = std::map<std::string, GroupPathSet*, std::less<>>;
 using ClockPairSet = std::set<ClockPair, ClockPairLess>;
 using NetVoltageMap = std::map<const Net*, MinMaxFloatValues>;
+// set_assigned_delay / set_assigned_check key.
+// Rise/fall in the value is the timing arc to-transition.
+struct ArcAnnotationKey {
+  const Pin *from;
+  const Pin *to;
+  const TimingArc *arc;
+};
+
+class ArcAnnotationHash
+{
+public:
+  ArcAnnotationHash(const Network *network);
+  size_t operator()(const ArcAnnotationKey &key) const;
+
+private:
+  const Network *network_;
+};
+
+class ArcAnnotationEqual
+{
+public:
+  bool operator()(const ArcAnnotationKey &key1,
+                  const ArcAnnotationKey &key2) const;
+};
+
+using PinSlewAnnotationMap =
+  std::unordered_map<const Pin*, RiseFallMinMax, PinIdHash>;
+using ArcDelayAnnotationMap =
+  std::unordered_map<ArcAnnotationKey, RiseFallMinMax,
+                     ArcAnnotationHash, ArcAnnotationEqual>;
 
 void
 findLeafLoadPins(const Pin *pin,
@@ -1076,6 +1106,43 @@ public:
   void recordException(ExceptionPath *exception);
   void unrecordException(ExceptionPath *exception);
 
+  // set_assigned_transition slew annotations.
+  void setAnnotatedSlew(const Pin *pin,
+                        const RiseFallBoth *rf,
+                        const MinMaxAll *min_max,
+                        float slew);
+  void removeAnnotatedSlew(const Pin *pin,
+                           const RiseFallBoth *rf,
+                           const MinMaxAll *min_max);
+  void annotatedSlew(const Pin *pin,
+                     const RiseFall *rf,
+                     const MinMax *min_max,
+                     float &slew,
+                     bool &exists) const;
+  bool hasAnnotatedSlew(const Pin *pin) const;
+  // set_assigned_delay and set_assigned_check arc delay annotations.
+  void setAnnotatedDelay(const Pin *from_pin,
+                         const Pin *to_pin,
+                         const TimingArc *arc,
+                         const MinMaxAll *min_max,
+                         float delay);
+  // Return true if an annotated value was removed.
+  bool removeAnnotatedDelay(const Pin *from_pin,
+                            const Pin *to_pin,
+                            const TimingArc *arc,
+                            const MinMaxAll *min_max);
+  void annotatedDelay(const Pin *from_pin,
+                      const Pin *to_pin,
+                      const TimingArc *arc,
+                      const MinMax *min_max,
+                      float &delay,
+                      bool &exists) const;
+  bool hasAnnotatedDelay(const Pin *from_pin,
+                         const Pin *to_pin,
+                         const TimingArcSet *arc_set) const;
+  bool hasAnnotatedDelay(const Pin *pin) const;
+  void removeDelaySlewAnnotations();
+
   // Network edit before/after methods.
   // Return true if exceptions or clocks were deleted.
   bool deletePinBefore(const Pin *pin);
@@ -1512,6 +1579,8 @@ protected:
   float max_area_;
   float max_dynamic_power_;
   float max_leakage_power_;
+  PinSlewAnnotationMap annotated_slews_;
+  ArcDelayAnnotationMap annotated_delays_;
   Wireload *wireload_[MinMax::index_count];
   WireloadMode wireload_mode_;
   const WireloadSelection *wireload_selection_[MinMax::index_count];

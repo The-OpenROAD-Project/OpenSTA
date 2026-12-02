@@ -301,7 +301,7 @@ report_check_types -max_slew -max_capacitance -max_fanout -verbose
 report_check_types -max_slew -max_capacitance -max_fanout -violators
 
 ############################################################
-# report_checks with -group_path_count and -endpoint_count
+# report_checks with -group_path_count and -endpoint_path_count
 ############################################################
 puts "--- find_timing_paths with slack_max filtering ---"
 set paths_neg [find_timing_paths -path_delay max -slack_max 0.0]

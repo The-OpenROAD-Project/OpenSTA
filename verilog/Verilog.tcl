@@ -41,12 +41,12 @@ Files compressed with gzip are automatically uncompressed.} \
   }
 
 proc_redirect read_verilog {
-  read_verilog_cmd [file nativename [lindex $args 0]]
+  read_verilog_cmd [file_tilde_expand [lindex $args 0]]
 }
 
 define_cmd_args "write_verilog" {[-include_pwr_gnd]\
                                    [-remove_cells cells] filename} \
-  -help {The `write_verilog` command writes a Verilog netlist to filename. Use `-sort` to sort the instances so the results are reproducible across operating systems. Use `-remove_cells` to remove instances of lib_cells from the netlist.} \
+  -help {The `write_verilog` command writes a Verilog netlist to filename. Use `-remove_cells` to remove instances of lib_cells from the netlist.} \
   -arg_help {
     -include_pwr_gnd {Include power and ground pins on instances.}
     -remove_cells {`lib_cells`: Liberty cells to remove from the Verilog netlist. Use `get_lib_cells`, a list of cells names, or a cell name with wildcards.}
@@ -54,20 +54,16 @@ define_cmd_args "write_verilog" {[-include_pwr_gnd]\
   }
 
 proc write_verilog { args } {
-  # -sort deprecated 12/12/2025
   parse_key_args "write_verilog" args keys {-remove_cells} \
-    flags {-sort -include_pwr_gnd}
+    flags {-include_pwr_gnd}
 
-  if { [info exists flags(-sort)] } {
-    sta_warn 1338 "The -sort flag is ignored."
-  }
   set remove_cells {}
   if { [info exists keys(-remove_cells)] } {
     set remove_cells [parse_cell_arg $keys(-remove_cells)]
   }
   set include_pwr_gnd [info exists flags(-include_pwr_gnd)]
   check_argc_eq1 "write_verilog" $args
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   write_verilog_cmd $filename $include_pwr_gnd $remove_cells
 }
 

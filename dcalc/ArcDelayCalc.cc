@@ -43,26 +43,6 @@ ArcDelayCalc::ArcDelayCalc(StaState *sta):
 {
 }
 
-void
-ArcDelayCalc::gateDelay(const TimingArc *arc,
-                        const Slew &in_slew,
-                        float load_cap,
-                        const Parasitic *parasitic,
-                        float,
-                        const Pvt *,
-                        const Scene *scene,
-                        const MinMax *min_max,
-                        // Return values.
-                        ArcDelay &gate_delay,
-                        Slew &drvr_slew)
-{
-  const LoadPinIndexMap load_pin_index_map(network_);
-  ArcDcalcResult dcalc_result = gateDelay(nullptr, arc, in_slew, load_cap, parasitic,
-                                          load_pin_index_map, scene, min_max);
-  gate_delay = dcalc_result.gateDelay();
-  drvr_slew = dcalc_result.drvrSlew();
-}
-
 ////////////////////////////////////////////////////////////////
 
 // For TCL %typemap(in) ArcDcalcArg.

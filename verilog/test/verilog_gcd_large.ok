@@ -12,7 +12,6 @@ No differences found.
 --- Test 3: re-read ---
 re-read cells: 1292
 --- Test 4: timing ---
-Warning 502: verilog_gcd_large.tcl line 1, report_checks -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Startpoint: _414_ (rising edge-triggered flip-flop clocked by clk)
 Endpoint: resp_msg[15] (output port clocked by clk)
 Path Group: clk
@@ -129,7 +128,6 @@ Path Type: max
            0.76   slack (MET)
 
 
-Warning 502: verilog_gcd_large.tcl line 1, report_checks -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Startpoint: _412_ (rising edge-triggered flip-flop clocked by clk)
 Endpoint: _412_ (rising edge-triggered flip-flop clocked by clk)
 Path Group: clk

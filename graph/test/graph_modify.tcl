@@ -243,6 +243,6 @@ report_checks -scenes fast -unconstrained
 
 report_checks -scenes slow -unconstrained
 
-report_checks -scenes fast -group_count 3
+report_checks -scenes fast -group_path_count 3
 
-report_checks -scenes slow -endpoint_count 5
+report_checks -scenes slow -endpoint_path_count 5
