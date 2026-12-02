@@ -466,9 +466,14 @@ public:
   FlatTimingModel(const Scene *scene,
                   size_t thread_count,
                   const StaState *sta);
+  // False when the flat graph cannot stand for the search of these
+  // inputs, from the delays, variables and exceptions alone. Needs no
+  // arrivals.
+  bool usable(const PinSeq &input_pins) const;
   // False when the flat graph does not stand for the search of these
   // inputs. Inputs whose cone reaches a latch are left to the search,
   // in fallback_pins. Inputs arrive on the default arrival clock.
+  // Call only when usable().
   bool findTiming(const PinSeq &input_pins,
                   InputMargins &margins,
                   InputOutputDelays &output_delays,
@@ -661,8 +666,6 @@ FlatTimingModel::findSeeds(const PinSeq &input_pins)
   const Clock *default_clk = sdc_->defaultArrivalClock();
   for (size_t i = 0; i < count; i++) {
     const Pin *pin = inputs_[i];
-    if (network_->direction(pin)->isBidirect())
-      return false;
     Vertex *vertex = graph_->pinDrvrVertex(pin);
     if (vertex == nullptr)
       continue;
@@ -1221,14 +1224,19 @@ FlatTimingModel::checkDesignArrivals(const PinSeq &fallback_pins)
 }
 
 bool
+FlatTimingModel::usable(const PinSeq &input_pins) const
+{
+  return dynamic_cast<const DelayOpsScalar *>(delayOps()) != nullptr
+      && !variables_->dynamicLoopBreaking() && exceptionsUniform(input_pins);
+}
+
+bool
 FlatTimingModel::findTiming(const PinSeq &input_pins,
                             InputMargins &margins,
                             InputOutputDelays &output_delays,
                             PinSeq &fallback_pins)
 {
-  if (dynamic_cast<const DelayOpsScalar *>(delayOps()) == nullptr
-      || variables_->dynamicLoopBreaking() || !exceptionsUniform(input_pins)
-      || !findSeeds(input_pins))
+  if (!findSeeds(input_pins))
     return false;
   findUnion();
   if (!findCands() || !findEndTerms())
@@ -1305,14 +1313,14 @@ MakeTimingModel::findTimingFromInputs()
   InputOutputDelays output_delays;
   PinSeq fallback_pins;
   bool flat_ok = false;
-  if (scenes_.size() == 1) {
+  FlatTimingModel flat(scene_, thread_count_, this);
+  if (flat.usable(input_pins)) {
     // Every input arrives at 0 on the default arrival clock, as the
     // input delay findTimingFromInput sets does, for the whole search.
     bool use_default_arrival_clock = variables_->useDefaultArrivalClock();
     variables_->setUseDefaultArrivalClock(true);
     search_->arrivalsInvalid();
     search_->findAllArrivals();
-    FlatTimingModel flat(*scenes_.begin(), thread_count_, this);
     flat_ok = flat.findTiming(input_pins, margins, output_delays, fallback_pins);
     variables_->setUseDefaultArrivalClock(use_default_arrival_clock);
     search_->arrivalsInvalid();
