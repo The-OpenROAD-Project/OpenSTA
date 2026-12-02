@@ -7,6 +7,10 @@
 # must still be in the model. in_a's checks are on both edges of clk
 # (ff1, and ff2 on the inverted clock), in_b's on clk2.
 #
+# The flat graph times in_a and in_b; the bidirect port io, which the
+# design seeds and the model does not, must not make it fall back to
+# the search.
+#
 # Passes by exit status.
 source helpers.tcl
 
@@ -46,13 +50,26 @@ create_clock -name clk2 -period 3 [get_ports clk2]
 set_input_transition 0.05 [all_inputs]
 
 set model [make_result_file timing_model_mixed_output.lib]
+set log [make_result_file timing_model_mixed_output.log]
+sta::set_debug make_timing_model 1
+log_begin $log
 write_timing_model -library_name mixed_output -cell_name mixed_output $model
+log_end
+sta::set_debug make_timing_model 0
+set in [open $log r]
+set log_text [read $in]
+close $in
+if { ![regexp {2 inputs flat, 1 searched, design arrivals match} $log_text] } {
+  puts "FAIL: the flat graph did not time in_a and in_b"
+  set failed 1
+}
 set arcs [model_arcs $model]
 
 check_arc $arcs out "clk rising_edge"
 check_arc $arcs out "in_last combinational"
 check_arc $arcs out2 "clk falling_edge"
 check_arc $arcs out2 "clk2 rising_edge"
+check_arc $arcs out_io "in_a combinational"
 check_arc $arcs out_lat "clk rising_edge"
 foreach type { setup_rising hold_rising setup_falling hold_falling } {
   check_arc $arcs in_a "clk $type"

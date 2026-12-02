@@ -1116,6 +1116,8 @@ FlatTimingModel::findInputs(std::vector<size_t> &flat_inputs,
 
 // The extremes over the inputs are the design's own arrivals on the
 // default arrival clock, but for the order the search merged them in.
+// The cones of the searched inputs are not compared, nor those of the
+// bidirect ports, which the design seeds and the model does not.
 bool
 FlatTimingModel::checkDesignArrivals(const PinSeq &fallback_pins)
 {
@@ -1138,6 +1140,36 @@ FlatTimingModel::checkDesignArrivals(const PinSeq &fallback_pins)
       }
     }
   }
+  // A bidirect's cone can reach vertices outside the flat graph, so it
+  // is walked on the timing graph.
+  std::vector<bool> bidirect_cone(ui_of_.size(), false);
+  std::vector<Vertex *> bidirect_queue;
+  Instance *top_inst = network_->topInstance();
+  InstancePinIterator *pin_iter = network_->pinIterator(top_inst);
+  while (pin_iter->hasNext()) {
+    const Pin *pin = pin_iter->next();
+    Vertex *vertex = network_->direction(pin)->isBidirect()
+        ? graph_->pinDrvrVertex(pin)
+        : nullptr;
+    if (vertex && !bidirect_cone[graph_->id(vertex)]) {
+      bidirect_cone[graph_->id(vertex)] = true;
+      bidirect_queue.push_back(vertex);
+    }
+  }
+  delete pin_iter;
+  for (size_t q = 0; q < bidirect_queue.size(); q++) {
+    Vertex *from_vertex = bidirect_queue[q];
+    VertexOutEdgeIterator edge_iter(from_vertex, graph_);
+    while (edge_iter.hasNext()) {
+      Edge *edge = edge_iter.next();
+      Vertex *to_vertex = edge->to(graph_);
+      VertexId id = graph_->id(to_vertex);
+      if (!bidirect_cone[id] && staticEdge(edge, from_vertex, to_vertex)) {
+        bidirect_cone[id] = true;
+        bidirect_queue.push_back(to_vertex);
+      }
+    }
+  }
   std::vector<Vertex *> vertices;
   VertexIterator vertex_iter(graph_);
   while (vertex_iter.hasNext())
@@ -1149,8 +1181,9 @@ FlatTimingModel::checkDesignArrivals(const PinSeq &fallback_pins)
     size_t end = std::min(vertices.size(), (c + 1) * chunk);
     for (size_t v = c * chunk; v < end && ok; v++) {
       Vertex *vertex = vertices[v];
-      uint32_t ui = ui_of_[graph_->id(vertex)];
-      if (ui != flat_none && skip[ui])
+      VertexId id = graph_->id(vertex);
+      uint32_t ui = ui_of_[id];
+      if ((ui != flat_none && skip[ui]) || bidirect_cone[id])
         continue;
       float design[4];
       std::fill(design, design + 4, std::numeric_limits<float>::quiet_NaN());
