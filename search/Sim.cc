@@ -144,12 +144,10 @@ Sim::funcBddSim(const FuncExpr *expr,
 {
   DdNode *bdd = bdd_.funcBdd(expr);
   DdManager *cudd_mgr = bdd_.cuddMgr();
-  InstancePinIterator *pin_iter = network_->pinIterator(inst);
-  while (pin_iter->hasNext()) {
-    const Pin *pin = pin_iter->next();
-    const LibertyPort *port = network_->libertyPort(pin);
+  for (const LibertyPort *port : expr->ports()) {
     DdNode *port_node = bdd_.findNode(port);
-    if (port_node) {
+    const Pin *pin = port_node ? network_->findPin(inst, port) : nullptr;
+    if (pin) {
       LogicValue value = simValue(pin);
       int var_index = Cudd_NodeReadIndex(port_node);
       switch (value) {
@@ -167,7 +165,6 @@ Sim::funcBddSim(const FuncExpr *expr,
       }
     }
   }
-  delete pin_iter;
   return bdd;
 }
 
@@ -358,9 +355,9 @@ void
 Sim::propagateFromInvalidDrvrsToLoads()
 {
   for (const Pin *drvr_pin : invalid_drvr_pins_) {
-    LogicValue value = const_func_pins_.contains(drvr_pin)
-        ? pinConstFuncValue(drvr_pin)
-        : simValue(drvr_pin);
+    if (const_func_pins_.contains(drvr_pin))
+      setPinValue(drvr_pin, pinConstFuncValue(drvr_pin));
+    LogicValue value = simValue(drvr_pin);
     PinConnectedPinIterator *load_iter = network_->connectedPinIterator(drvr_pin);
     while (load_iter->hasNext()) {
       const Pin *load_pin = load_iter->next();

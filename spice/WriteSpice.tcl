@@ -65,7 +65,7 @@ proc write_path_spice { args } {
     flags {}
 
   if { [info exists keys(-spice_file)] } {
-    set spice_file [file nativename $keys(-spice_file)]
+    set spice_file [file_tilde_expand $keys(-spice_file)]
     set spice_dir [file dirname $spice_file]
     if { ![file exists $spice_dir] } {
       sta_error 1920 "Directory $spice_dir not found."
@@ -91,7 +91,7 @@ proc write_path_spice { args } {
   }
   set lib_subckt_files {}
   foreach f $lib_subckt_arg {
-    set f [file nativename $f]
+    set f [file_tilde_expand $f]
     if { ![file readable $f] } {
       sta_error 1924 "-lib_subckt_files $f is not readable."
     }
@@ -102,7 +102,7 @@ proc write_path_spice { args } {
   }
 
   if { [info exists keys(-model_file)] } {
-    set model_file [file nativename $keys(-model_file)]
+    set model_file [file_tilde_expand $keys(-model_file)]
     if { ![file readable $model_file] } {
       sta_error 1926 "-model_file $model_file is not readable."
     }
@@ -154,7 +154,7 @@ proc parse_ckt_sim_key { keys_var } {
 
   set ckt_sim "ngspice"
   if { [info exists keys(-simulator)] } {
-    set ckt_sim [file nativename $keys(-simulator)]
+    set ckt_sim [file_tilde_expand $keys(-simulator)]
     if { [lsearch $ckt_sims $ckt_sim] == -1 } {
       sta_error 1910 "Unknown circuit simulator"
     }
@@ -190,7 +190,7 @@ proc write_gate_spice { args } {
     sta_error 1932 "Missing -gates argument."
   }
   if { [info exists keys(-spice_file)] } {
-    set spice_file [file nativename $keys(-spice_file)]
+    set spice_file [file_tilde_expand $keys(-spice_file)]
     set spice_dir [file dirname $spice_file]
     if { ![file writable $spice_dir] } {
       sta_error 1903 "Cannot write $spice_dir."
@@ -202,7 +202,7 @@ proc write_gate_spice { args } {
   if { [info exists keys(-lib_subckt_files)] } {
     set lib_subckt_files {}
     foreach f $keys(-lib_subckt_files) {
-    set f [file nativename $f]
+    set f [file_tilde_expand $f]
     if { ![file readable $f] } {
       sta_error 1905 "-lib_subckt_files $f is not readable."
     }
@@ -213,7 +213,7 @@ proc write_gate_spice { args } {
   }
 
   if { [info exists keys(-model_file)] } {
-    set model_file [file nativename $keys(-model_file)]
+    set model_file [file_tilde_expand $keys(-model_file)]
     if { ![file readable $model_file] } {
       sta_error 1907 "-model_file $model_file is not readable."
     }
@@ -296,7 +296,7 @@ proc write_gate_gnuplot { args } {
   }
 
   if { [info exists keys(-gnuplot_file)] } {
-    set gnuplot_file [file nativename $keys(-gnuplot_file)]
+    set gnuplot_file [file_tilde_expand $keys(-gnuplot_file)]
     set gnuplot_dir [file dirname $gnuplot_file]
     if { ![file writable $gnuplot_dir] } {
       sta_error 1913 "Cannot write $gnuplot_dir."
