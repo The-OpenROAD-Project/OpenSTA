@@ -16,6 +16,7 @@ foreach pin {r0/Q u0/ZN} {
   puts "$pin [get_property [get_pins $pin] activity]"
 }
 
+# The zero-delay trace starts at 00 and covers two complete counts.
 read_vcd -scope tb/dut power_vcd_free_run.vcd
 report_activity_annotation
 foreach pin {r0/Q r1/Q u0/ZN u1/Z r0/D r1/D r0/CK} {
