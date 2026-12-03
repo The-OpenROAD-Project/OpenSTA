@@ -3163,8 +3163,11 @@ Search::findTag(Scene *scene,
             states, false);
   if (tag_cache) {
     Tag *tag = findKey(*tag_cache, &probe);
-    if (tag)
+    if (tag) {
+      if (own_states)
+        delete states;
       return tag;
+    }
   }
 
   LockGuard lock(tag_lock_);
