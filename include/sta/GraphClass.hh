@@ -75,6 +75,6 @@ static constexpr int tag_group_index_bits = 24;
 static constexpr TagGroupIndex tag_group_index_max = (1<<tag_group_index_bits)-1;
 
 // Bit shifts used to mark vertices in a Bfs queue.
-enum class BfsIndex { dcalc, arrival, required, other, bits };
+enum class BfsIndex { dcalc, arrival, required, other, arrival_invalid, required_invalid, bits };
 
 } // namespace sta
