@@ -1411,9 +1411,7 @@ PathEndOutputDelay::targetClkArrivalNoCrpr(const StaState *sta) const
                             outputDelayTgtClkDelay(output_delay_, path_,
                                                    tgt_clk_edge, check_role, sta),
                             sta);
-    return delaySum(delaySum(base,
-                             targetClkUncertainty(sta),
-                             sta),
+    return delaySum(delaySum(base, targetClkUncertainty(sta), sta),
                     checkMcpAdjustment(path_, tgt_clk_edge, sta),
                     sta);
   }
