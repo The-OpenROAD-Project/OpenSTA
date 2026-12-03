@@ -74,6 +74,11 @@ protected:
   void writeInstTrailer();
   void writeIopaths(const Instance *inst,
                     bool &inst_header);
+  void writeIopath(const Instance *inst,
+                   Pin *from_pin,
+                   Edge *edge,
+                   bool &inst_header,
+                   bool &iopath_header);
   void writeIopathHeader();
   void writeIopathTrailer();
   void writeTimingChecks(const Instance *inst,
@@ -340,11 +345,15 @@ SdfWriter::writeIopaths(const Instance *inst,
                         bool &inst_header)
 {
   bool iopath_header = false;
+  EdgeSeq cond_edges;
   InstancePinIterator *pin_iter = network_->pinIterator(inst);
   while (pin_iter->hasNext()) {
     Pin *from_pin = pin_iter->next();
     if (network_->isLoad(from_pin)) {
       Vertex *from_vertex = graph_->pinLoadVertex(from_pin);      
+      // Emit unconditional IOPATHs before conditional ones so an
+      // unconditional entry does not overwrite conditional delays.
+      cond_edges.clear();
       VertexOutEdgeIterator edge_iter(from_vertex, graph_);
       while (edge_iter.hasNext()) {
         Edge *edge = edge_iter.next();
@@ -355,38 +364,53 @@ SdfWriter::writeIopaths(const Instance *inst,
             || role == TimingRole::regSetClr()
             || role == TimingRole::latchEnToQ()
             || role == TimingRole::latchDtoQ()) {
-          Vertex *to_vertex = edge->to(graph_);
-          Pin *to_pin = to_vertex->pin();
-          if (!inst_header) {
-            writeInstHeader(inst);
-            inst_header = true;
-          }
-          if (!iopath_header) {
-            writeIopathHeader();
-            iopath_header = true;
-          }
-          const std::string &sdf_cond = edge->timingArcSet()->sdfCond();
-          if (!sdf_cond.empty()) {
-            sta::print(stream_, "    (COND {}\n", sdf_cond);
-            sta::print(stream_, " ");
-          }
-          std::string from_pin_name = sdfPortName(from_pin);
-          std::string to_pin_name = sdfPortName(to_pin);
-          sta::print(stream_, "    (IOPATH {} {} ",
-                     from_pin_name,
-                     to_pin_name);
-          writeArcDelays(edge);
-          if (!sdf_cond.empty())
-            sta::print(stream_, ")");
-          sta::print(stream_, ")\n");
+          if (edge->timingArcSet()->sdfCond().empty())
+            writeIopath(inst, from_pin, edge, inst_header, iopath_header);
+          else
+            cond_edges.push_back(edge);
         }
       }
+      for (Edge *edge : cond_edges)
+        writeIopath(inst, from_pin, edge, inst_header, iopath_header);
     }
   }
   delete pin_iter;
 
   if (iopath_header)
     writeIopathTrailer();
+}
+
+void
+SdfWriter::writeIopath(const Instance *inst,
+                       Pin *from_pin,
+                       Edge *edge,
+                       bool &inst_header,
+                       bool &iopath_header)
+{
+  Vertex *to_vertex = edge->to(graph_);
+  Pin *to_pin = to_vertex->pin();
+  if (!inst_header) {
+    writeInstHeader(inst);
+    inst_header = true;
+  }
+  if (!iopath_header) {
+    writeIopathHeader();
+    iopath_header = true;
+  }
+  const std::string &sdf_cond = edge->timingArcSet()->sdfCond();
+  if (!sdf_cond.empty()) {
+    sta::print(stream_, "    (COND {}\n", sdf_cond);
+    sta::print(stream_, " ");
+  }
+  std::string from_pin_name = sdfPortName(from_pin);
+  std::string to_pin_name = sdfPortName(to_pin);
+  sta::print(stream_, "    (IOPATH {} {} ",
+             from_pin_name,
+             to_pin_name);
+  writeArcDelays(edge);
+  if (!sdf_cond.empty())
+    sta::print(stream_, ")");
+  sta::print(stream_, ")\n");
 }
 
 void
