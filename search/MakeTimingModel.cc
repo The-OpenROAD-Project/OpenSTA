@@ -1489,16 +1489,20 @@ MakeTimingModel::makeSetupHoldTimingArcs(const Pin *input_pin,
 
 void
 MakeTimingModel::makeInputOutputTimingArcs(const Pin *input_pin,
-                                           OutputPinDelays &output_pin_delays)
+                                           const OutputPinDelays &output_pin_delays)
 {
   // Table templates are named in the order they are first used, so the
   // outputs are visited by name rather than in pin pointer order.
-  PinSeq output_pins;
+  std::vector<std::pair<const Pin *, const OutputDelays *>> outputs;
   for (const auto &[output_pin, output_delays] : output_pin_delays)
-    output_pins.push_back(output_pin);
-  std::sort(output_pins.begin(), output_pins.end(), PinPathNameLess(network_));
-  for (const Pin *output_pin : output_pins) {
-    const OutputDelays &output_delays = output_pin_delays[output_pin];
+    outputs.emplace_back(output_pin, &output_delays);
+  PinPathNameLess pin_less(network_);
+  std::sort(outputs.begin(), outputs.end(),
+            [&pin_less](const auto &a, const auto &b) {
+              return pin_less(a.first, b.first);
+            });
+  for (const auto &[output_pin, output_delays_ptr] : outputs) {
+    const OutputDelays &output_delays = *output_delays_ptr;
     TimingArcAttrsPtr attrs = nullptr;
     for (const RiseFall *output_rf : RiseFall::range()) {
       const MinMax *min_max = MinMax::max();
