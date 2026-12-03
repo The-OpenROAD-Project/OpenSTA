@@ -7,6 +7,7 @@ sta_module_tests("power"
     saif
     saif_vcd
     vcd_detailed
+    vcd_free_run
     activity_cases
     mult16_correlation
     when_scenes

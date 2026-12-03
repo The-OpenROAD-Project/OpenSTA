@@ -1,0 +1,8 @@
+(SAIFILE
+  (SAIFVERSION "2.0")
+  (TIMESCALE 1 ns)
+  (DURATION 200)
+  (INSTANCE tb
+    (INSTANCE dut
+      (INSTANCE r0
+        (NET (Q (T0 140) (T1 60) (TC 8)))))))

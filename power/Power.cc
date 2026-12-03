@@ -1149,6 +1149,14 @@ Power::seedActivities(BfsFwdIterator &bfs)
       bfs.enqueueAdjacentVertices(vertex, scene_->mode());
     }
   }
+
+  // An annotated data pin can be the only source of activity, e.g. in a
+  // free-running counter. Leave clock-network activity to the clock model.
+  const ClkNetwork *clk_network = scene_->mode()->clkNetwork();
+  for (const auto &[pin, activity] : user_activity_map_) {
+    if (!clk_network->isClock(pin))
+      graph_->verticesApply(pin, [&bfs](Vertex *vertex) { bfs.enqueue(vertex); });
+  }
 }
 
 void

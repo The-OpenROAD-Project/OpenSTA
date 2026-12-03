@@ -1,0 +1,27 @@
+r0/Q 5.00000e+07 0.250 user
+u0/A 5.00000e+07 0.250 propagated
+u0/ZN 5.00000e+07 0.750 propagated
+Annotated 1 pin activities.
+r0/Q 4.00000e+07 0.300 saif
+u0/ZN 4.00000e+07 0.700 propagated
+Annotated 16 pin activities.
+vcd            16
+unannotated     0
+r0/Q 1.00000e+08 0.500 vcd
+r1/Q 5.00000e+07 0.500 vcd
+u0/ZN 1.00000e+08 0.500 vcd
+u1/Z 5.00000e+07 0.500 vcd
+r0/D 1.00000e+08 0.500 vcd
+r1/D 5.00000e+07 0.500 vcd
+r0/CK 2.00000e+08 0.500 clock
+Group                  Internal  Switching    Leakage      Total
+                          Power      Power      Power      Power (Watts)
+----------------------------------------------------------------
+Sequential             2.12e-06   3.11e-07   1.58e-07   2.59e-06  86.9%
+Combinational          2.38e-07   1.03e-07   5.05e-08   3.92e-07  13.1%
+Clock                  0.00e+00   0.00e+00   0.00e+00   0.00e+00   0.0%
+Macro                  0.00e+00   0.00e+00   0.00e+00   0.00e+00   0.0%
+Pad                    0.00e+00   0.00e+00   0.00e+00   0.00e+00   0.0%
+----------------------------------------------------------------
+Total                  2.36e-06   4.14e-07   2.09e-07   2.98e-06 100.0%
+                          79.1%      13.9%       7.0%
