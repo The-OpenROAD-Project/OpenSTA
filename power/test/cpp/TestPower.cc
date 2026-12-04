@@ -1,3 +1,7 @@
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <gtest/gtest.h>
 #include "MinMax.hh"
 #include "Transition.hh"
@@ -654,7 +658,6 @@ TEST_F(PwrActivityTest, CheckViaSetDensity) {
 } // namespace sta
 
 // Power design-level tests to exercise Power internal methods
-#include <array>
 #include <tcl.h>
 #include "Sta.hh"
 #include "Network.hh"
@@ -1505,44 +1508,113 @@ protected:
     if (interp_)
       Tcl_DeleteInterp(interp_);
   }
+  std::array<PowerResult, 6> measurePower(int threads, bool invalidate_act) {
+    sta_->setThreadCount(threads);
+    if (invalidate_act)
+      sta_->power()->activitiesInvalid();
+    else
+      sta_->power()->powerInvalid();
+    std::array<PowerResult, 6> p;
+    sta_->power(sta_->cmdScene(), p[0], p[1], p[2], p[3], p[4], p[5]);
+    return p;
+  }
+  Pin *makePrimaryClock(const char *port_name, float period) {
+    Network *net = sta_->network();
+    Pin *pin = net->findPin(net->topInstance(), port_name);
+    if (!pin)
+      return nullptr;
+    PinSet pins(net);
+    pins.insert(pin);
+    FloatSeq wave{0.0f, period * 0.5f};
+    sta_->makeClock("clk", pins, false, period, wave, "", sta_->cmdMode());
+    return pin;
+  }
+  void expectPowerEqual(const std::array<PowerResult, 6> &ref,
+                        const std::array<PowerResult, 6> &cur,
+                        int threads,
+                        int iter = 0) {
+    for (int i = 0; i < 6; ++i) {
+      EXPECT_EQ(cur[i].internal(), ref[i].internal())
+          << "threads=" << threads << " iter=" << iter << " grp=" << i;
+      EXPECT_EQ(cur[i].switching(), ref[i].switching())
+          << "threads=" << threads << " iter=" << iter << " grp=" << i;
+      EXPECT_EQ(cur[i].leakage(), ref[i].leakage())
+          << "threads=" << threads << " iter=" << iter << " grp=" << i;
+      EXPECT_EQ(cur[i].total(), ref[i].total())
+          << "threads=" << threads << " iter=" << iter << " grp=" << i;
+    }
+  }
   Sta *sta_ = nullptr;
   Tcl_Interp *interp_ = nullptr;
 };
 
 // Verify parallel findInstPowers matches 1-thread results for 1..4 threads.
 TEST_F(PowerParallelTest, Threads1To4Identical) {
-  ASSERT_NE(sta_->readLiberty("test/nangate45/Nangate45_typ.lib", false), nullptr);
+  ASSERT_NE(sta_->readLiberty("test/nangate45/Nangate45_typ.lib", false),
+            nullptr);
   ASSERT_TRUE(sta_->readVerilog("power/test/power_mult16.v"));
   ASSERT_TRUE(sta_->linkDesign("mult", true));
   sta_->ensureGraph();
-  Network *network = sta_->network();
-  Pin *clk_pin = network->findPin(network->topInstance(), "clk");
-  ASSERT_NE(clk_pin, nullptr);
-  PinSet clk_pins(network);
-  clk_pins.insert(clk_pin);
-  FloatSeq waveform{0.0f, 1.5e-9f};
-  sta_->makeClock("clk", clk_pins, false, 3.0e-9f, waveform, "", sta_->cmdMode());
+  ASSERT_NE(makePrimaryClock("clk", 3.0e-9f), nullptr);
   sta_->power()->setInputActivity(0.1f, 0.5f);
-  Scene *scene = sta_->cmdScene();
-  std::array<PowerResult, 6> ref;
-  sta_->setThreadCount(1);
-  sta_->power(scene, ref[0], ref[1], ref[2], ref[3], ref[4], ref[5]);
+  const auto ref = measurePower(1, true);
   ASSERT_GT(ref[0].total(), 0.0f);
   ASSERT_GT(ref[0].internal(), 0.0f);
   ASSERT_GT(ref[0].switching(), 0.0f);
   ASSERT_GT(ref[0].leakage(), 0.0f);
-  for (int threads : {2, 3, 4}) {
-    sta_->setThreadCount(threads);
-    sta_->power()->activitiesInvalid();
-    std::array<PowerResult, 6> cur;
-    sta_->power(scene, cur[0], cur[1], cur[2], cur[3], cur[4], cur[5]);
-    for (int i = 0; i < 6; ++i) {
-      EXPECT_EQ(cur[i].internal(), ref[i].internal()) << "threads=" << threads << " grp=" << i;
-      EXPECT_EQ(cur[i].switching(), ref[i].switching()) << "threads=" << threads << " grp=" << i;
-      EXPECT_EQ(cur[i].leakage(), ref[i].leakage()) << "threads=" << threads << " grp=" << i;
-      EXPECT_EQ(cur[i].total(), ref[i].total()) << "threads=" << threads << " grp=" << i;
+  for (int threads : {2, 3, 4})
+    expectPowerEqual(ref, measurePower(threads, true), threads);
+}
+
+// Verify 1 vs 8 threads over repeated runs on a design with registers (IQ/IQN),
+// when-dependent leakage, case analysis, tristates, clock gating, and a
+// generated clock (>2048 instances so all 8 workers run concurrently).
+TEST_F(PowerParallelTest, RegistersWhenLeakage8ThreadsRepeated) {
+  ASSERT_NE(sta_->readLiberty("test/nangate45/Nangate45_typ.lib", false),
+            nullptr);
+  const auto path = std::filesystem::path(::testing::TempDir())
+      / "sta_power_parallel_8t.v";
+  {
+    std::ofstream out(path);
+    out << "module top (clk, d, en, se, q);\n"
+        << "  input clk, d, en, se; output q; wire gclk, cclk;\n"
+        << "  CLKBUF_X1 cbuf (.A(clk), .Z(cclk));\n"
+        << "  CLKGATETST_X1 icg (.CK(clk), .E(en), .SE(se), .GCK(gclk));\n";
+    for (int i = 0; i < 525; ++i) {
+      const std::string s = std::to_string(i);
+      out << "  wire qc" << s << ", qnc" << s << ", qg" << s
+          << ", wa" << s << ", wt" << s << ";\n"
+          << "  DFF_X1 rc" << s << " (.CK(cclk), .D(d), .Q(qc" << s
+          << "), .QN(qnc" << s << "));\n"
+          << "  DFF_X1 rg" << s << " (.CK(gclk), .D(qc" << s << "), .Q(qg"
+          << s << "));\n"
+          << "  AND2_X1 a" << s << " (.A1(qg" << s << "), .A2(se), .ZN(wa"
+          << s << "));\n"
+          << "  TBUF_X1 t" << s << " (.A(wa" << s << "), .EN(en), .Z(wt"
+          << s << "));\n";
     }
+    out << "  AND2_X1 out_g (.A1(wt524), .A2(qnc524), .ZN(q));\nendmodule\n";
   }
+  ASSERT_TRUE(sta_->readVerilog(path.c_str()));
+  std::filesystem::remove(path);
+  ASSERT_TRUE(sta_->linkDesign("top", true));
+  sta_->ensureGraph();
+  Network *net = sta_->network();
+  Pin *clk_pin = makePrimaryClock("clk", 3.0e-9f);
+  Pin *se_pin = net->findPin(net->topInstance(), "se");
+  Pin *gen_pin = net->findPin("cbuf/Z");
+  ASSERT_TRUE(clk_pin && se_pin && gen_pin);
+  PinSet gen_pins(net);
+  gen_pins.insert(gen_pin);
+  sta_->makeGeneratedClock("gen_clk", gen_pins, false, clk_pin, nullptr, 1, 0,
+                           0.0f, false, true, {}, {}, "", sta_->cmdMode());
+  sta_->setCaseAnalysis(se_pin, LogicValue::zero, sta_->cmdMode());
+  sta_->power()->setInputActivity(0.1f, 0.5f);
+  const auto ref = measurePower(1, true);
+  ASSERT_GT(ref[1].total(), 0.0f);
+  ASSERT_GT(ref[0].leakage(), 0.0f);
+  for (int iter = 0; iter < 8; ++iter)
+    expectPowerEqual(ref, measurePower(8, false), 8, iter);
 }
 
 } // namespace sta

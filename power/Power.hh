@@ -214,15 +214,19 @@ protected:
   void ensureInstPowers();
   void findInstPowers();
   // Optional out_caps holds precomputed output load caps in pinIterator order;
-  // optional bdd supplies a worker-owned BDD manager instead of bdd_.
+  // optional bdd_mgr supplies a worker-owned BDD manager instead of bdd_.
   PowerResult power(const Instance *inst,
                     LibertyCell *cell,
-                    const Scene *scene, const float *out_caps = nullptr, Bdd *bdd = nullptr);
+                    const Scene *scene,
+                    const float *out_caps = nullptr,
+                    Bdd *bdd_mgr = nullptr);
   void findInternalPower(const Instance *inst,
                          LibertyCell *cell,
                          const Scene *scene,
                          // Return values.
-                         PowerResult &result, const float *out_caps = nullptr, Bdd *bdd = nullptr);
+                         PowerResult &result,
+                         const float *out_caps = nullptr,
+                         Bdd *bdd_mgr = nullptr);
   void findInputInternalPower(const Pin *to_pin,
 			      LibertyPort *to_port,
 			      const Instance *inst,
@@ -231,7 +235,8 @@ protected:
 			      float load_cap,
                               const Scene *scene,
 			      // Return values.
-			      PowerResult &result, Bdd *bdd = nullptr);
+			      PowerResult &result,
+			      Bdd *bdd_mgr = nullptr);
   void findOutputInternalPower(const LibertyPort *to_port,
 			       const Instance *inst,
 			       LibertyCell *cell,
@@ -239,17 +244,20 @@ protected:
 			       float load_cap,
                                const Scene *scene,
 			       // Return values.
-			       PowerResult &result, Bdd *bdd = nullptr);
+			       PowerResult &result,
+			       Bdd *bdd_mgr = nullptr);
   void findLeakagePower(const Instance *inst,
 			LibertyCell *cell,
                         const Scene *scene,
 			// Return values.
-			PowerResult &result, Bdd *bdd = nullptr);
+			PowerResult &result,
+			Bdd *bdd_mgr = nullptr);
   void findSwitchingPower(const Instance *inst,
                           LibertyCell *cell,
                           const Scene *scene,
                           // Return values.
-                          PowerResult &result, const float *out_caps = nullptr);
+                          PowerResult &result,
+                          const float *out_caps = nullptr);
   float getSlew(Vertex *vertex,
                 const RiseFall *rf,
                 const Scene *scene);
@@ -290,11 +298,13 @@ protected:
 			   bool cofactor_positive);
   float findInputDuty(const Instance *inst,
 		      FuncExpr *func,
-		      const InternalPower *pwr, Bdd *bdd = nullptr);
+		      const InternalPower *pwr,
+		      Bdd *bdd_mgr = nullptr);
   float evalDiffDuty(FuncExpr *expr,
                      LibertyPort *from_port,
                      FuncExpr *when,
-                     const Instance *inst, Bdd *bdd = nullptr);
+                     const Instance *inst,
+                     Bdd *bdd_mgr = nullptr);
   // OpenROAD fork: clock gated register sampling.
   bool evalBddChangeProbs(const std::vector<std::pair<DdNode *, DdNode *>> &pairs,
                           const Instance *inst,
@@ -393,16 +403,19 @@ protected:
   float evalBddActivity(DdNode *bdd,
                         const Instance *inst);
   float evalBddDuty(DdNode *bdd,
-                    const Instance *inst, Bdd *bdd_mgr = nullptr);
+                    const Instance *inst,
+                    Bdd *bdd_mgr = nullptr);
   // Probability that a when condition is true. Output pins are replaced by
   // their functions so conditions such as "!A & Y" on an inverter are not
   // evaluated as if A and Y were independent.
   float whenDuty(FuncExpr *when,
-                 const Instance *inst, Bdd *bdd = nullptr);
+                 const Instance *inst,
+                 Bdd *bdd_mgr = nullptr);
   // Referenced BDD of a when condition with output pins replaced by their
   // functions. The caller dereferences it and clears the BDD variable map.
   DdNode *whenBdd(FuncExpr *when,
-                  const Instance *inst, Bdd *bdd = nullptr);
+                  const Instance *inst,
+                  Bdd *bdd_mgr = nullptr);
   size_t pinCount();
 
 private:

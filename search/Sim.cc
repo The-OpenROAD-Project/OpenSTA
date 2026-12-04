@@ -122,16 +122,16 @@ Sim::functionSense(const FuncExpr *expr,
 LogicValue
 Sim::evalExpr(const FuncExpr *expr,
               const Instance *inst,
-              Bdd *bdd_arg)
+              Bdd *bdd_mgr)
 {
   std::unique_lock<std::mutex> lock(bdd_lock_, std::defer_lock);
-  if (!bdd_arg) {
+  if (!bdd_mgr) {
     lock.lock();
   }
-  Bdd &bdd_mgr = bdd_arg ? *bdd_arg : bdd_;
-  DdNode *bdd = funcBddSim(expr, inst, bdd_mgr);
+  Bdd &mgr = bdd_mgr ? *bdd_mgr : bdd_;
+  DdNode *bdd = funcBddSim(expr, inst, mgr);
   LogicValue value = LogicValue::unknown;
-  DdManager *cudd_mgr = bdd_mgr.cuddMgr();
+  DdManager *cudd_mgr = mgr.cuddMgr();
   if (bdd == Cudd_ReadLogicZero(cudd_mgr))
     value = LogicValue::zero;
   else if (bdd == Cudd_ReadOne(cudd_mgr))
@@ -139,7 +139,7 @@ Sim::evalExpr(const FuncExpr *expr,
 
   if (bdd) {
     Cudd_RecursiveDeref(cudd_mgr, bdd);
-    bdd_mgr.clearVarMap();
+    mgr.clearVarMap();
   }
   return value;
 }

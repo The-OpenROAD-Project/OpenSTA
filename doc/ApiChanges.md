@@ -2,6 +2,11 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/04
+
+`Sim::evalExpr` accepts an optional `Bdd *bdd_mgr = nullptr` parameter for
+caller-owned BDD evaluation without locking `Sim::bdd_lock_`.
+
 ## 2026/06/22
 
 `Liberty::hasSequentials` has been renamed `isSequential`.
