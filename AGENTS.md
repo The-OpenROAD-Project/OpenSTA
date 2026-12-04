@@ -138,9 +138,9 @@ There are two test trees. Pick the one matching the work.
 
 ```bash
 # Standalone sta (from this directory)
-cmake -B build && cmake --build build -j$(nproc)    # binary: build/sta
+cmake -B build && cmake --build build --parallel   # binary: build/sta
 
-ctest --test-dir build -j$(nproc)          # everything
+cd test && ./regression                    # everything (ctest wrapper)
 ctest --test-dir build -R 'tcl\.<test>$'   # one top-level test
 cd search/test && ./regression             # one module (ctest wrapper)
 
