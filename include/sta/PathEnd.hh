@@ -565,6 +565,7 @@ public:
   Delay targetClkDelay(const StaState *sta) const override;
   TimingArc *checkArc() const override { return check_arc_; }
   Required requiredTime(const StaState *sta) const override;
+  Required requiredTimeNoCrpr(const StaState *sta) const override;
   int exceptPathCmp(const PathEnd *path_end,
                     const StaState *sta) const override;
   [[nodiscard]] bool hasOutputDelay() const { return output_delay_ != nullptr; }
