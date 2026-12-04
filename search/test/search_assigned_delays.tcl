@@ -128,23 +128,23 @@ report_checks -path_delay max -fields {slew}
 puts "--- report_annotated_delay ---"
 report_annotated_delay
 
-puts "--- report_annotated_delay -list_annotated ---"
-report_annotated_delay -list_annotated
+puts "--- report_annotated_delay -report_annotated ---"
+report_annotated_delay -report_annotated
 
-puts "--- report_annotated_delay -list_not_annotated ---"
-report_annotated_delay -list_not_annotated
+puts "--- report_annotated_delay -report_unannotated ---"
+report_annotated_delay -report_unannotated
 
 puts "--- report_annotated_delay -max_lines 5 ---"
-report_annotated_delay -list_not_annotated -max_lines 5
+report_annotated_delay -report_unannotated -max_lines 5
 
 puts "--- report_annotated_check ---"
 report_annotated_check
 
-puts "--- report_annotated_check -list_annotated ---"
-report_annotated_check -list_annotated
+puts "--- report_annotated_check -report_annotated ---"
+report_annotated_check -report_annotated
 
-puts "--- report_annotated_check -list_not_annotated ---"
-report_annotated_check -list_not_annotated
+puts "--- report_annotated_check -report_unannotated ---"
+report_annotated_check -report_unannotated
 
 puts "--- report_annotated_check -setup ---"
 report_annotated_check -setup

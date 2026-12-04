@@ -143,6 +143,10 @@ record_example_tests {
 record_public_tests {
   bidirect_pad_fanout
   clock_delete_inst
+  dcalc_cond_disabled_slew
+  dcalc_incr_annotated_load_slew
+  dcalc_incr_out_to_out_arc
+  define_scene_conflicting_args
   disable_clock_gating_check_cell
   disable_clock_gating_check_deprecated
   disable_clock_gating_check_inst
@@ -153,16 +157,21 @@ record_public_tests {
   disconnect_mcp_pin
   dmp_two_pole_reduce
   equiv_cells_ff_latch
+  genclk
+  genclk_edges_redefine
+  genclk_timing
   get_filter
   get_is_buffer
   get_is_memory
   get_lib_pins_of_objects
   get_noargs
   get_property_arrival_first
+  get_property_is_clock
   get_scenes
   get_objrefs
   include_error_line
   input_delay_ref_pin_rebuild
+  levelize_loop_cut_move
   liberty_arcs_one2one_1
   liberty_arcs_one2one_2
   liberty_backslash_eol
@@ -177,30 +186,46 @@ record_public_tests {
   liberty_ccsn
   liberty_float_as_str
   liberty_latch3
+  liberty_write_escaped_names
   liberty_malformed_ports
   liberty_retain
   make_concrete_parasitics_leak
   max_power_area
+  multicycle_path_through_list
   noise_case
   non_seq_timing
   package_require
   parasitic_network_new_net
+  path_delay_to_sets
   path_group_names
   port_delay_delete_inst
+  port_delay_hier_pin
   power_network_changed
   power_json
   power_activity_cases
   power_enable_flop
   power_pin_delete
+  power_clock_gate_test_enable
+  power_delay_change
+  power_leakage_when_output
+  power_slew_limit
   prima3
-  prima4
+  prima10
   prima_singular
   read_saif_escaped_divider
   read_saif_null_instance
+  read_spef_twice
   report_checks_sorted
   report_checks_src_attr
+  report_checks_summary_fields
   report_json1
   report_json2
+  sdc_hpin_delete
+  sdc_move_constraints
+  sdc_move_hpin
+  sdc_net_delete
+  sdc_pin_delete
+  sdc_write_rise_fall_min_max
   set_max_time_borrow_pg_pin
   set_path_margin1
   set_path_margin2
@@ -208,12 +233,14 @@ record_public_tests {
   set_path_margin4
   set_path_margin5
   set_path_margin6
+  sim_incr_const_func_drvr
   slash_port_test
   spef_hier_reduce
-  timing_model1
+  sta_cmd_unknown
   suppress_msg
   swig_seq_double_free
   swig_seq_leak
+  unset_path_exceptions
   user_properties
   vcd_begin_end_time
   verilog_assign_alias_loop
@@ -238,7 +265,9 @@ record_public_tests {
   wireload_before_link
   write_path_spice_arc_sense
   write_path_spice_async_set_reset
-  write_timing_model_scenes
+  write_timing_model7
+  write_timing_model8
+  write_timing_model9
 }
 
 define_test_group fast [group_tests all]

@@ -72,11 +72,14 @@ Network::findPortsMatching(const Cell *cell,
   int from, to;
   parseBusName(pattern->pattern(), '[', ']', '\\',
                is_bus, is_range, bus_name, from, to, subscript_wild);
+  // A pattern without wildcards names at most one port (or bus), so
+  // look it up by name instead of matching the name of every port.
+  // The scan still runs if the lookup misses.
+  const bool literal =
+      !pattern->isRegexp() && !pattern->nocase() && !pattern->hasWildcards();
   if (is_bus) {
     PatternMatch bus_pattern(bus_name, pattern);
-    CellPortIterator *port_iter = portIterator(cell);
-    while (port_iter->hasNext()) {
-      Port *port = port_iter->next();
+    auto match_bus = [&](const Port *port) {
       if (isBus(port)
           && bus_pattern.match(name(port))) {
         if (is_range) {
@@ -105,10 +108,25 @@ Network::findPortsMatching(const Cell *cell,
           }
         }
       }
+    };
+    const Port *bus = literal ? findPort(cell, bus_name) : nullptr;
+    if (bus && isBus(bus) && name(bus) == bus_name)
+      match_bus(bus);
+    else {
+      CellPortIterator *port_iter = portIterator(cell);
+      while (port_iter->hasNext())
+        match_bus(port_iter->next());
+      delete port_iter;
     }
-    delete port_iter;
   }
   else {
+    if (literal) {
+      Port *port = findPort(cell, pattern->pattern());
+      if (port && name(port) == pattern->pattern()) {
+        matches.push_back(port);
+        return matches;
+      }
+    }
     CellPortIterator *port_iter = portIterator(cell);
     while (port_iter->hasNext()) {
       Port *port = port_iter->next();
@@ -593,7 +611,7 @@ Network::hierarchyLevel(const Net *net) const
 bool
 Network::isDriver(const Pin *pin) const
 {
-  PortDirection *dir = direction(pin);
+  const PortDirection *dir = direction(pin);
   const Instance *inst = instance(pin);
   return (isLeaf(inst) && dir->isAnyOutput())
     // isTopLevelPort(pin)
@@ -603,7 +621,7 @@ Network::isDriver(const Pin *pin) const
 bool
 Network::isLoad(const Pin *pin) const
 {
-  PortDirection *dir = direction(pin);
+  const PortDirection *dir = direction(pin);
   const Instance *inst = instance(pin);
   return (isLeaf(inst) && dir->isAnyInput())
     // isTopLevelPort(pin)
@@ -1260,6 +1278,81 @@ LeafInstanceIterator *
 Network::leafInstanceIterator(const Instance *hier_inst) const
 {
   return new LeafInstanceIterator1(hier_inst, this);
+}
+
+////////////////////////////////////////////////////////////////
+
+class PinIterator1 : public PinIterator
+{
+public:
+  PinIterator1(const Network *network);
+  ~PinIterator1() override;
+  bool hasNext() override { return pin_iter_ != nullptr; }
+  Pin *next() override;
+
+private:
+  void findNext();
+
+  const Network *network_;
+  LeafInstanceIterator *leaf_iter_;
+  InstancePinIterator *pin_iter_{nullptr};
+  bool visited_top_{false};
+};
+
+PinIterator1::PinIterator1(const Network *network) :
+  network_(network),
+  leaf_iter_(network->leafInstanceIterator())
+{
+  findNext();
+}
+
+PinIterator1::~PinIterator1()
+{
+  delete leaf_iter_;
+  delete pin_iter_;
+}
+
+Pin *
+PinIterator1::next()
+{
+  Pin *pin = pin_iter_->next();
+  if (!pin_iter_->hasNext()) {
+    delete pin_iter_;
+    pin_iter_ = nullptr;
+    findNext();
+  }
+  return pin;
+}
+
+void
+PinIterator1::findNext()
+{
+  if (!visited_top_) {
+    visited_top_ = true;
+    pin_iter_ = network_->pinIterator(network_->topInstance());
+    if (pin_iter_->hasNext())
+      return;
+    delete pin_iter_;
+    pin_iter_ = nullptr;
+  }
+  if (leaf_iter_) {
+    while (leaf_iter_->hasNext()) {
+      Instance *leaf = leaf_iter_->next();
+      pin_iter_ = network_->pinIterator(leaf);
+      if (pin_iter_->hasNext())
+        return;
+      delete pin_iter_;
+      pin_iter_ = nullptr;
+    }
+    delete leaf_iter_;
+    leaf_iter_ = nullptr;
+  }
+}
+
+PinIterator *
+Network::pinIterator() const
+{
+  return new PinIterator1(this);
 }
 
 ////////////////////////////////////////////////////////////////

@@ -117,12 +117,10 @@ private:
 
 bool
 read_liberty_cmd(char *filename,
-                 Scene *scene,
-                 const MinMaxAll *min_max,
                  bool infer_latches)
 {
   Sta *sta = Sta::sta();
-  LibertyLibrary *lib = sta->readLiberty(filename, scene, min_max, infer_latches);
+  LibertyLibrary *lib = sta->readLiberty(filename, infer_latches);
   return (lib != nullptr);
 }
 
@@ -422,6 +420,7 @@ const char *from_edge_name() { return self->fromEdge()->asRiseFall()->name().c_s
 const Transition *to_edge() { return self->toEdge(); }
 const char *to_edge_name() { return self->toEdge()->asRiseFall()->name().c_str(); }
 const TimingRole *role() { return self->role(); }
+const char *sdf_cond() { return self->set()->sdfCond().c_str(); }
 
 float
 time_voltage(float in_slew,

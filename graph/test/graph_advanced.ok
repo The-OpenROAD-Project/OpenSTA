@@ -343,8 +343,7 @@ Path Type: max
            8.92   slack (MET)
 
 
---- report_checks -group_count 2 ---
-Warning 503: graph_advanced.tcl line 1, report_checks -group_count is deprecated. Use -group_path_count instead.
+--- report_checks -group_path_count 2 ---
 Startpoint: reg2 (rising edge-triggered flip-flop clocked by clk)
 Endpoint: q (output port clocked by clk)
 Path Group: clk
@@ -398,8 +397,7 @@ Path Type: max
            8.93   slack (MET)
 
 
---- report_checks -endpoint_count 2 ---
-Warning 502: graph_advanced.tcl line 1, report_checks -endpoint_count is deprecated. Use -endpoint_path_count instead.
+--- report_checks -endpoint_path_count 2 ---
 Startpoint: reg2 (rising edge-triggered flip-flop clocked by clk)
 Endpoint: q (output port clocked by clk)
 Path Group: clk

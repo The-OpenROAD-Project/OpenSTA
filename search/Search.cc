@@ -40,6 +40,7 @@
 #include "DataCheck.hh"
 #include "Debug.hh"
 #include "Delay.hh"
+#include "DispatchQueue.hh"
 #include "ExceptionPath.hh"
 #include "Fuzzy.hh"
 #include "GatedClk.hh"
@@ -225,16 +226,14 @@ Search::Search(StaState *sta) :
   search_adj_(new SearchAdj(this)),
   eval_pred_(new EvalPred(this)),
 
-  invalid_arrivals_(makeVertexSet(this)),
   arrival_iter_(new BfsFwdIterator(BfsIndex::arrival,
                                    nullptr,
                                    this)),
   arrival_visitor_(new ArrivalVisitor(this)),
 
-  invalid_requireds_(makeVertexSet(this)),
   required_iter_(new BfsBkwdIterator(BfsIndex::required, search_adj_, this)),
 
-  invalid_tns_(makeVertexSet(this)),
+  invalid_tns_(graph_),
   clk_info_set_(new ClkInfoSet(ClkInfoLess(this))),
 
   tags_(new Tag *[tag_capacity_]),
@@ -243,17 +242,18 @@ Search::Search(StaState *sta) :
                       TagEqual(this))),
   tag_group_capacity_(tag_capacity_),
   tag_groups_(new TagGroup *[tag_group_capacity_]),
-  tag_group_set_(new TagGroupSet(tag_group_capacity_)),
-  pending_arrivals_(makeVertexSet(this)),
-  endpoints_(makeVertexSet(this)),
-  invalid_endpoints_(makeVertexSet(this)),
+  pending_arrivals_(graph_),
+  endpoints_(graph_),
+  invalid_endpoints_(graph_),
 
-  filtered_arrivals_(makeVertexSet(this)),
+  filtered_arrivals_(graph_),
 
   visit_path_ends_(new VisitPathEnds(this)),
   gated_clk_(new GatedClk(this)),
   check_crpr_(new CheckCrpr(this))
 {
+  for (TagGroupShard &shard : tag_group_shards_)
+    shard.tag_groups = new TagGroupSet(tag_group_capacity_ / tag_group_shard_count_);
   initVars();
 }
 
@@ -275,7 +275,8 @@ Search::~Search()
   delete clk_info_set_;
   delete[] tags_;
   delete[] tag_groups_;
-  delete tag_group_set_;
+  for (TagGroupShard &shard : tag_group_shards_)
+    delete shard.tag_groups;
   delete search_adj_;
   delete eval_pred_;
   delete arrival_visitor_;
@@ -298,9 +299,9 @@ Search::clear()
   requireds_seeded_ = false;
   tns_exists_ = false;
   clearWorstSlack();
-  invalid_arrivals_.clear();
+  clearInvalidVertices(invalid_arrivals_, BfsIndex::arrival_invalid);
   arrival_iter_->clear();
-  invalid_requireds_.clear();
+  clearInvalidVertices(invalid_requireds_, BfsIndex::required_invalid);
   invalid_tns_.clear();
   required_iter_->clear();
   endpointsInvalid();
@@ -351,8 +352,12 @@ Search::deleteTags()
     delete group;
   }
   tag_group_next_ = 0;
-  tag_group_set_->clear();
+  for (TagGroupShard &shard : tag_group_shards_)
+    shard.tag_groups->clear();
   tag_group_free_indices_.clear();
+  filter_tag_groups_.clear();
+  filter_tags_.clear();
+  made_filter_clk_info_ = false;
 
   tag_next_ = 0;
   deleteContents(tag_set_);
@@ -570,17 +575,22 @@ Search::deleteFilteredArrivals()
 void
 Search::deleteFilterTagGroups()
 {
-  for (TagGroupIndex i = 0; i < tag_group_next_; i++) {
-    TagGroup *group = tag_groups_[i];
+  // In index order, as a scan of tag_groups_ would, so that the free
+  // indices are reused in the same order. An index can be listed twice,
+  // or hold a group made since, so the group is checked again.
+  std::ranges::sort(filter_tag_groups_);
+  for (TagGroupIndex i : filter_tag_groups_) {
+    TagGroup *group = i < tag_group_next_ ? tag_groups_[i] : nullptr;
     if (group && group->hasFilterTag())
       deleteTagGroup(group);
   }
+  filter_tag_groups_.clear();
 }
 
 void
 Search::deleteTagGroup(TagGroup *group)
 {
-  tag_group_set_->erase(group);
+  tagGroupShard(group->hash()).tag_groups->erase(group);
   tag_groups_[group->index()] = nullptr;
   tag_group_free_indices_.push_back(group->index());
   delete group;
@@ -589,7 +599,9 @@ Search::deleteTagGroup(TagGroup *group)
 void
 Search::deleteFilterTags()
 {
-  for (TagIndex i = 0; i < tag_next_; i++) {
+  // Tag slots are not reused, so each filter tag is listed once, and the
+  // order they are deleted in changes nothing.
+  for (TagIndex i : filter_tags_) {
     Tag *tag = tags_[i];
     if (tag && (tag->isFilter() || tag->clkInfo()->crprPathRefsFilter())) {
       tags_[i] = nullptr;
@@ -597,11 +609,16 @@ Search::deleteFilterTags()
       delete tag;
     }
   }
+  filter_tags_.clear();
 }
 
 void
 Search::deleteFilterClkInfos()
 {
+  // Erased by iterator: a filter clock info's crpr path has a filter tag,
+  // deleted by now, that comparing it would read.
+  if (!made_filter_clk_info_)
+    return;
   for (auto itr = clk_info_set_->cbegin(); itr != clk_info_set_->cend();) {
     const ClkInfo *clk_info = *itr;
     if (clk_info->crprPathRefsFilter()) {
@@ -611,6 +628,7 @@ Search::deleteFilterClkInfos()
     else
       itr++;
   }
+  made_filter_clk_info_ = false;
 }
 
 void
@@ -675,9 +693,30 @@ VertexSeq
 Search::filteredEndpoints()
 {
   VertexSeq ends;
-  for (Vertex *vertex : filtered_arrivals_) {
-    if (isEndpoint(vertex))
-      ends.push_back(vertex);
+  if (thread_count_ == 1) {
+    for (Vertex *vertex : filtered_arrivals_) {
+      if (isEndpoint(vertex))
+        ends.push_back(vertex);
+    }
+  }
+  else {
+    // isEndpoint on every thread, the endpoints gathered in
+    // filtered_arrivals_'s order.
+    VertexSeq vertices(filtered_arrivals_.begin(), filtered_arrivals_.end());
+    std::vector<char> is_end(vertices.size());
+    constexpr size_t chunk_size = 256;
+    for (size_t from = 0; from < vertices.size(); from += chunk_size) {
+      size_t to = std::min(from + chunk_size, vertices.size());
+      dispatch_queue_->dispatch([this, &vertices, &is_end, from, to](size_t) {
+        for (size_t i = from; i < to; i++)
+          is_end[i] = isEndpoint(vertices[i]);
+      });
+    }
+    dispatch_queue_->finishTasks();
+    for (size_t i = 0; i < vertices.size(); i++) {
+      if (is_end[i])
+        ends.push_back(vertices[i]);
+    }
   }
   return ends;
 }
@@ -706,11 +745,9 @@ void
 SeedFaninsThruHierPin::visit(const Pin *drvr,
                              const Pin *)
 {
-  Vertex *vertex, *bidirect_drvr_vertex;
-  graph_->pinVertices(drvr, vertex, bidirect_drvr_vertex);
-  search_->arrivalIterator()->enqueue(vertex);
-  if (bidirect_drvr_vertex)
-    search_->arrivalIterator()->enqueue(bidirect_drvr_vertex);
+  graph_->verticesApply(drvr, [this] (Vertex *vertex) {
+    search_->arrivalIterator()->enqueue(vertex);
+  });
 }
 
 void
@@ -729,12 +766,9 @@ Search::seedFilterStarts()
         visitDrvrLoadsThruHierPin(pin, network_, &visitor);
       }
       else {
-        Vertex *vertex, *bidirect_drvr_vertex;
-        graph_->pinVertices(pin, vertex, bidirect_drvr_vertex);
-        if (vertex)
+        graph_->verticesApply(pin, [this] (Vertex *vertex) {
           arrival_iter_->enqueue(vertex);
-        if (bidirect_drvr_vertex)
-          arrival_iter_->enqueue(bidirect_drvr_vertex);
+        });
       }
     }
   }
@@ -743,17 +777,34 @@ Search::seedFilterStarts()
 ////////////////////////////////////////////////////////////////
 
 void
+Search::clearInvalidVertices(VertexSeq &vertices, BfsIndex flag)
+{
+  if (graph_) {
+    for (Vertex *vertex : vertices) {
+      vertex->setBfsInQueue(flag, false);
+    }
+  }
+  vertices.clear();
+}
+
+void
 Search::deleteVertexBefore(Vertex *vertex)
 {
   if (arrivals_exist_) {
     deletePathsIncr(vertex);
     arrival_iter_->deleteVertexBefore(vertex);
-    invalid_arrivals_.erase(vertex);
+    if (vertex->bfsInQueue(BfsIndex::arrival_invalid)) {
+      vertex->setBfsInQueue(BfsIndex::arrival_invalid, false);
+      std::erase(invalid_arrivals_, vertex);
+    }
     filtered_arrivals_.erase(vertex);
   }
   if (requireds_exist_) {
     required_iter_->deleteVertexBefore(vertex);
-    invalid_requireds_.erase(vertex);
+    if (vertex->bfsInQueue(BfsIndex::required_invalid)) {
+      vertex->setBfsInQueue(BfsIndex::required_invalid, false);
+      std::erase(invalid_requireds_, vertex);
+    }
     invalid_tns_.erase(vertex);
   }
   if (endpoints_initialized_)
@@ -801,8 +852,8 @@ Search::arrivalsInvalid()
     arrival_iter_->clear();
     required_iter_->clear();
     // No need to keep track of incremental updates any more.
-    invalid_arrivals_.clear();
-    invalid_requireds_.clear();
+    clearInvalidVertices(invalid_arrivals_, BfsIndex::arrival_invalid);
+    clearInvalidVertices(invalid_requireds_, BfsIndex::required_invalid);
     tns_exists_ = false;
     clearWorstSlack();
     invalid_tns_.clear();
@@ -815,7 +866,7 @@ Search::requiredsInvalid()
   debugPrint(debug_, "search", 1, "requireds invalid");
   requireds_exist_ = false;
   requireds_seeded_ = false;
-  invalid_requireds_.clear();
+  clearInvalidVertices(invalid_requireds_, BfsIndex::required_invalid);
   tns_exists_ = false;
   clearWorstSlack();
   invalid_tns_.clear();
@@ -827,10 +878,11 @@ Search::arrivalInvalid(Vertex *vertex)
   if (arrivals_exist_) {
     debugPrint(debug_, "search", 2, "arrival invalid {}",
                vertex->to_string(this));
-    if (!arrival_iter_->inQueue(vertex)) {
-      // Lock for StaDelayCalcObserver called by delay calc threads.
+    if (!arrival_iter_->inQueue(vertex)
+        && !vertex->bfsInQueue(BfsIndex::arrival_invalid)
+        && vertex->trySetBfsInQueue(BfsIndex::arrival_invalid)) {
       LockGuard lock(invalid_arrivals_lock_);
-      invalid_arrivals_.insert(vertex);
+      invalid_arrivals_.push_back(vertex);
     }
     tnsInvalid(vertex);
   }
@@ -866,12 +918,9 @@ void
 Search::arrivalInvalid(const Pin *pin)
 {
   if (graph_) {
-    Vertex *vertex, *bidirect_drvr_vertex;
-    graph_->pinVertices(pin, vertex, bidirect_drvr_vertex);
-    if (vertex)
+    graph_->verticesApply(pin, [this] (Vertex *vertex) {
       arrivalInvalid(vertex);
-    if (bidirect_drvr_vertex)
-      arrivalInvalid(bidirect_drvr_vertex);
+    });
   }
 }
 
@@ -905,12 +954,9 @@ void
 Search::requiredInvalid(const Pin *pin)
 {
   if (graph_) {
-    Vertex *vertex, *bidirect_drvr_vertex;
-    graph_->pinVertices(pin, vertex, bidirect_drvr_vertex);
-    if (vertex)
+    graph_->verticesApply(pin, [this] (Vertex *vertex) {
       requiredInvalid(vertex);
-    if (bidirect_drvr_vertex)
-      requiredInvalid(bidirect_drvr_vertex);
+    });
   }
 }
 
@@ -920,10 +966,11 @@ Search::requiredInvalid(Vertex *vertex)
   if (requireds_exist_) {
     debugPrint(debug_, "search", 2, "required invalid {}",
                vertex->to_string(this));
-    if (!required_iter_->inQueue(vertex)) {
-      // Lock for StaDelayCalcObserver called by delay calc threads.
-      LockGuard lock(invalid_arrivals_lock_);
-      invalid_requireds_.insert(vertex);
+    if (!required_iter_->inQueue(vertex)
+        && !vertex->bfsInQueue(BfsIndex::required_invalid)
+        && vertex->trySetBfsInQueue(BfsIndex::required_invalid)) {
+      LockGuard lock(invalid_requireds_lock_);
+      invalid_requireds_.push_back(vertex);
     }
     tnsInvalid(vertex);
   }
@@ -948,11 +995,9 @@ Search::enqueueClkRoots()
   PinSet clk_pins(network_);
   findClkVertexPins(clk_pins);
   for (const Pin *pin : clk_pins) {
-    Vertex *vertex, *bidirect_drvr_vertex;
-    graph_->pinVertices(pin, vertex, bidirect_drvr_vertex);
-    arrival_iter_->enqueue(vertex);
-    if (bidirect_drvr_vertex)
-      arrival_iter_->enqueue(bidirect_drvr_vertex);
+    graph_->verticesApply(pin, [this] (Vertex *vertex) {
+      arrival_iter_->enqueue(vertex);
+    });
   }
   arrivals_exist_ = true;
 }
@@ -963,22 +1008,16 @@ Search::enqueueInvalidClks()
   if (!invalid_arrivals_.empty()) {
     for (Mode *mode : modes_)
       mode->clkNetwork()->ensureClkNetwork();
-    for (auto itr = invalid_arrivals_.begin(); itr != invalid_arrivals_.end();) {
-      Vertex *vertex = *itr;
-      bool is_clk = false;
+    std::erase_if(invalid_arrivals_, [this](Vertex *vertex) {
       for (Mode *mode : modes_) {
         if (mode->clkNetwork()->isClock(vertex)) {
-          is_clk = true;
-          break;
+          vertex->setBfsInQueue(BfsIndex::arrival_invalid, false);
+          arrival_iter_->enqueue(vertex);
+          return true;
         }
       }
-      if (is_clk) {
-        arrival_iter_->enqueue(vertex);
-        itr = invalid_arrivals_.erase(itr);
-      }
-      else
-        itr++;
-    }
+      return false;
+    });
   }
 }
 
@@ -1092,17 +1131,23 @@ Search::findArrivalsSeed()
 ////////////////////////////////////////////////////////////////
 
 ArrivalVisitor::ArrivalVisitor(const StaState *sta) :
-  PathVisitor(nullptr, false, sta)
+  PathVisitor(nullptr, false, sta),
+  tag_group_cache_(nullptr),
+  filtered_arrivals_(nullptr)
 {
   init0();
   init(true, false, nullptr);
 }
 
 ArrivalVisitor::ArrivalVisitor(const ArrivalVisitor &arrival_visitor) :
-  PathVisitor(arrival_visitor.pred_, true, &arrival_visitor)
+  PathVisitor(arrival_visitor.pred_, true, &arrival_visitor),
+  tag_group_cache_(new TagGroupSet(128)),
+  filtered_arrivals_(new VertexSeq)
 {
   init0();
-  init(arrival_visitor.always_to_endpoints_, false, arrival_visitor.pred_);
+  init(arrival_visitor.always_to_endpoints_,
+       arrival_visitor.clks_only_,
+       arrival_visitor.pred_);
 }
 
 void
@@ -1141,6 +1186,11 @@ ArrivalVisitor::~ArrivalVisitor()
 {
   delete tag_bldr_;
   delete tag_bldr_no_crpr_;
+  delete tag_group_cache_;
+  if (filtered_arrivals_) {
+    search_->insertFilteredArrivals(*filtered_arrivals_);
+    delete filtered_arrivals_;
+  }
   delete search_adj_;
 }
 
@@ -1206,7 +1256,8 @@ ArrivalVisitor::visit(Vertex *vertex,
   }
   if (arrivals_changed) {
     debugPrint(debug_, "search", 4, "arrivals changed");
-    search_->setVertexArrivals(vertex, tag_bldr_);
+    search_->setVertexArrivals(vertex, tag_bldr_, tag_group_cache_,
+                               filtered_arrivals_);
     search_->tnsInvalid(vertex);
     constrainedRequiredsInvalid(vertex, is_clk);
   }
@@ -1458,7 +1509,7 @@ Search::postponeArrivals(Vertex *vertex)
 void
 Search::seedArrivals()
 {
-  VertexSet vertices = makeVertexSet(this);
+  VertexSet vertices(graph_);
   findClockVertices(vertices);
   findRootVertices(vertices);
   findInputDrvrVertices(vertices);
@@ -1475,11 +1526,9 @@ Search::findClockVertices(VertexSet &vertices)
     const Sdc *sdc = mode->sdc();
     for (const Clock *clk : sdc->clocks()) {
       for (const Pin *pin : clk->leafPins()) {
-        Vertex *vertex, *bidirect_drvr_vertex;
-        graph_->pinVertices(pin, vertex, bidirect_drvr_vertex);
-        vertices.insert(vertex);
-        if (bidirect_drvr_vertex)
-          vertices.insert(bidirect_drvr_vertex);
+        graph_->verticesApply(pin, [&vertices] (Vertex *vertex) {
+          vertices.insert(vertex);
+        });
       }
     }
   }
@@ -1488,8 +1537,10 @@ Search::findClockVertices(VertexSet &vertices)
 void
 Search::seedInvalidArrivals()
 {
-  for (Vertex *vertex : invalid_arrivals_)
+  for (Vertex *vertex : invalid_arrivals_) {
+    vertex->setBfsInQueue(BfsIndex::arrival_invalid, false);
     arrival_iter_->enqueue(vertex);
+  }
   invalid_arrivals_.clear();
 }
 
@@ -1752,7 +1803,7 @@ bool
 Search::isInputArrivalSrchStart(Vertex *vertex)
 {
   const Pin *pin = vertex->pin();
-  PortDirection *dir = network_->direction(pin);
+  const PortDirection *dir = network_->direction(pin);
   bool is_top_level_port = network_->isTopLevelPort(pin);
   return (is_top_level_port
           && (dir->isInput() || (dir->isBidirect() && vertex->isBidirectDriver())));
@@ -2350,6 +2401,21 @@ Search::clkPathArrival(const Path *clk_path) const
   return clkPathArrival(clk_path, clk_info, clk_edge, min_max);
 }
 
+// ---- OpenROAD fork: ideal clock network requireds (begin) ----
+// Clock path at a register clock pin on an ideal clock. Arrivals use the
+// ideal insertion and latency there, and requireds are not propagated
+// from there back into the clock network.
+static bool
+isIdealRegClk(const Vertex *vertex,
+              bool is_clk,
+              const ClockEdge *clk_edge,
+              const ClkInfo *clk_info)
+{
+  return vertex->isRegClk() && is_clk && clk_edge
+    && !clk_info->isPropagated();
+}
+// ---- OpenROAD fork: ideal clock network requireds (end) ----
+
 Arrival
 Search::clkPathArrival(const Path *clk_path,
                        const ClkInfo *clk_info,
@@ -2357,8 +2423,9 @@ Search::clkPathArrival(const Path *clk_path,
                        const MinMax *min_max) const
 {
   const Scene *scene = clk_path->scene(this);
-  if (clk_path->vertex(this)->isRegClk() && clk_path->isClock(this) && clk_edge
-      && !clk_info->isPropagated()) {
+  // OpenROAD fork: shared with ideal clock network requireds.
+  if (isIdealRegClk(clk_path->vertex(this), clk_path->isClock(this), clk_edge,
+                    clk_info)) {
     // Ideal clock, apply ideal insertion delay and latency.
     const EarlyLate *early_late = min_max;
     Arrival insertion = clockInsertion(clk_edge->clock(), clk_info->clkSrc(),
@@ -2781,50 +2848,107 @@ Search::mutateTag(Tag *from_tag,
 }
 
 TagGroup *
-Search::findTagGroup(TagGroupBldr *tag_bldr)
+Search::findTagGroup(TagGroupBldr *tag_bldr,
+                     TagGroupSet *tag_group_cache)
 {
   TagGroup probe(tag_bldr, this);
-  LockGuard lock(tag_group_lock_);
-  TagGroup *tag_group = findKey(*tag_group_set_, &probe);
-  if (tag_group == nullptr) {
-    TagGroupIndex tag_group_index;
-    if (tag_group_free_indices_.empty())
-      tag_group_index = tag_group_next_++;
-    else {
-      tag_group_index = tag_group_free_indices_.back();
-      tag_group_free_indices_.pop_back();
-    }
-    tag_group = tag_bldr->makeTagGroup(tag_group_index, this);
-    tag_groups_[tag_group_index] = tag_group;
-    tag_group_set_->insert(tag_group);
-    // If tag_groups_ needs to grow make the new array and copy the
-    // contents into it before updating tags_groups_ so that other threads
-    // can use Search::tagGroup(TagGroupIndex) without returning gubbish.
-    if (tag_group_next_ == tag_group_capacity_) {
-      TagGroupIndex tag_capacity = tag_group_capacity_ * 2;
-      TagGroup **tag_groups = new TagGroup *[tag_capacity];
-      std::copy_n(tag_groups_.load(), tag_group_capacity_, tag_groups);
-      tag_groups_prev_.push_back(tag_groups_);
-      tag_groups_ = tag_groups;
-      tag_group_capacity_ = tag_capacity;
-      tag_group_set_->reserve(tag_capacity);
-    }
-    if (tag_group_next_ > tag_group_index_max)
-      report_->critical(1510, "max tag group index exceeded");
+  if (tag_group_cache) {
+    TagGroup *tag_group = findKey(*tag_group_cache, &probe);
+    if (tag_group)
+      return tag_group;
   }
+
+  TagGroupShard &shard = tagGroupShard(probe.hash());
+  TagGroup *tag_group;
+  {
+    LockGuard shard_lock(shard.lock);
+    tag_group = findKey(*shard.tag_groups, &probe);
+  }
+  if (tag_group == nullptr) {
+    // Made without a lock; another thread may have made the same group
+    // meanwhile, and the one in the shard first is kept.
+    TagGroup *new_group = tag_bldr->makeTagGroup(0, this);
+    {
+      LockGuard shard_lock(shard.lock);
+      tag_group = findKey(*shard.tag_groups, &probe);
+      if (tag_group == nullptr) {
+        // tag_group_lock_ is taken only to give it an index.
+        addTagGroup(new_group);
+        shard.tag_groups->insert(new_group);
+        tag_group = new_group;
+        new_group = nullptr;
+      }
+    }
+    delete new_group;
+  }
+  if (tag_group_cache)
+    tag_group_cache->insert(tag_group);
   return tag_group;
+}
+
+// The high bits of a multiplicative mix, so that the shard does not
+// depend on the hash's low bits alone.
+static size_t
+tagGroupShardIndex(size_t hash)
+{
+  return (hash * 0x9E3779B97F4A7C15ull) >> 58;
+}
+
+Search::TagGroupShard &
+Search::tagGroupShard(size_t hash)
+{
+  return tag_group_shards_[tagGroupShardIndex(hash)];
+}
+
+const Search::TagGroupShard &
+Search::tagGroupShard(size_t hash) const
+{
+  return tag_group_shards_[tagGroupShardIndex(hash)];
+}
+
+// Give tag_group an index and put it in tag_groups_.
+void
+Search::addTagGroup(TagGroup *tag_group)
+{
+  LockGuard lock(tag_group_lock_);
+  TagGroupIndex tag_group_index;
+  if (tag_group_free_indices_.empty())
+    tag_group_index = tag_group_next_++;
+  else {
+    tag_group_index = tag_group_free_indices_.back();
+    tag_group_free_indices_.pop_back();
+  }
+  tag_group->setIndex(tag_group_index);
+  tag_groups_[tag_group_index] = tag_group;
+  if (tag_group->hasFilterTag())
+    filter_tag_groups_.push_back(tag_group_index);
+  // If tag_groups_ needs to grow make the new array and copy the
+  // contents into it before updating tags_groups_ so that other threads
+  // can use Search::tagGroup(TagGroupIndex) without returning gubbish.
+  if (tag_group_next_ == tag_group_capacity_) {
+    TagGroupIndex tag_capacity = tag_group_capacity_ * 2;
+    TagGroup **tag_groups = new TagGroup *[tag_capacity];
+    std::copy_n(tag_groups_.load(), tag_group_capacity_, tag_groups);
+    tag_groups_prev_.push_back(tag_groups_);
+    tag_groups_ = tag_groups;
+    tag_group_capacity_ = tag_capacity;
+  }
+  if (tag_group_next_ > tag_group_index_max)
+    report_->critical(1510, "max tag group index exceeded");
 }
 
 void
 Search::setVertexArrivals(Vertex *vertex,
-                          TagGroupBldr *tag_bldr)
+                          TagGroupBldr *tag_bldr,
+                          TagGroupSet *tag_group_cache,
+                          VertexSeq *filtered_arrivals)
 {
   if (tag_bldr->empty())
     deletePathsIncr(vertex);
   else {
     TagGroup *prev_tag_group = tagGroup(vertex);
     Path *prev_paths = vertex->paths();
-    TagGroup *tag_group = findTagGroup(tag_bldr);
+    TagGroup *tag_group = findTagGroup(tag_bldr, tag_group_cache);
     if (tag_group == prev_tag_group) {
       tag_bldr->copyPaths(tag_group, prev_paths);
       requiredInvalid(vertex);
@@ -2842,10 +2966,21 @@ Search::setVertexArrivals(Vertex *vertex,
       tag_group->incrRefCount();
     }
     if (tag_group->hasFilterTag()) {
-      LockGuard lock(filtered_arrivals_lock_);
-      filtered_arrivals_.insert(vertex);
+      if (filtered_arrivals)
+        filtered_arrivals->push_back(vertex);
+      else {
+        LockGuard lock(filtered_arrivals_lock_);
+        filtered_arrivals_.insert(vertex);
+      }
     }
   }
+}
+
+void
+Search::insertFilteredArrivals(const VertexSeq &vertices)
+{
+  LockGuard lock(filtered_arrivals_lock_);
+  filtered_arrivals_.insert(vertices.begin(), vertices.end());
 }
 
 void
@@ -2953,7 +3088,10 @@ Search::tagGroup(const Vertex *vertex) const
 TagGroupIndex
 Search::tagGroupCount() const
 {
-  return tag_group_set_->size();
+  TagGroupIndex count = 0;
+  for (const TagGroupShard &shard : tag_group_shards_)
+    count += shard.tag_groups->size();
+  return count;
 }
 
 void
@@ -2962,18 +3100,27 @@ Search::reportTagGroups() const
   for (TagGroupIndex i = 0; i < tag_group_next_; i++) {
     TagGroup *tag_group = tag_groups_[i];
     if (tag_group) {
+      const TagGroupSet &tag_groups =
+        *tagGroupShard(tag_group->hash()).tag_groups;
       report_->report("Group {:4} hash = {:4} ({:4})", i, tag_group->hash(),
-                      tag_group->hash() % tag_group_set_->bucket_count());
+                      tag_group->hash() % tag_groups.bucket_count());
       tag_group->reportArrivalMap(this);
     }
   }
+  // The longest bucket of any shard.
+  size_t long_length = 0;
   size_t long_hash = 0;
-  for (size_t i = 0; i < tag_group_set_->bucket_count(); i++) {
-    if (tag_group_set_->bucket_size(i) > long_hash)
-      long_hash = i;
+  for (const TagGroupShard &shard : tag_group_shards_) {
+    const TagGroupSet &tag_groups = *shard.tag_groups;
+    for (size_t i = 0; i < tag_groups.bucket_count(); i++) {
+      if (tag_groups.bucket_size(i) > long_length) {
+        long_length = tag_groups.bucket_size(i);
+        long_hash = i;
+      }
+    }
   }
-  report_->report("Longest hash bucket length {} hash={}",
-                  tag_group_set_->bucket_size(long_hash), long_hash);
+  report_->report("Longest hash bucket length {} hash={}", long_length,
+                  long_hash);
 }
 
 void
@@ -3048,6 +3195,8 @@ Search::findTag(Scene *scene,
       // Make sure tag can be indexed in tags_ before it is visible to
       // other threads via tag_set_.
       tags_[tagsTableRfIndex(tag_index, rf1)] = tag1;
+      if (tag1->isFilter() || clk_info->crprPathRefsFilter())
+        filter_tags_.push_back(tagsTableRfIndex(tag_index, rf1));
       tag_set_->insert(tag1);
       if (tag_cache)
         tag_cache->insert(tag1);
@@ -3130,6 +3279,8 @@ Search::findClkInfo(Scene *scene,
                            gen_clk_src_path, pulse_clk_sense, insertion, latency,
                            uncertainties, min_max, crpr_clk_path, this);
     clk_info_set_->insert(clk_info);
+    if (clk_info->crprPathRefsFilter())
+      made_filter_clk_info_ = true;
   }
   return clk_info;
 }
@@ -3205,6 +3356,19 @@ Search::timingDerate(const Vertex *from_vertex,
   }
 }
 
+////////////////////////////////////////////////////////////////
+
+ClockSet
+Search::clockDomains(const Pin *pin,
+                     const Mode *mode) const
+{
+  ClockSet clks;
+  graph_->verticesApply(pin, [this, mode, &clks] (Vertex *vertex) {
+    clockDomains(vertex, mode, clks);
+  });
+  return clks;
+}
+
 ClockSet
 Search::clockDomains(const Vertex *vertex,
                      const Mode *mode) const
@@ -3231,32 +3395,13 @@ Search::clockDomains(const Vertex *vertex,
 }
 
 ClockSet
-Search::clockDomains(const Pin *pin,
-                     const Mode *mode) const
-{
-  ClockSet clks;
-  Vertex *vertex;
-  Vertex *bidirect_drvr_vertex;
-  graph_->pinVertices(pin, vertex, bidirect_drvr_vertex);
-  if (vertex)
-    clockDomains(vertex, mode, clks);
-  if (bidirect_drvr_vertex)
-    clockDomains(bidirect_drvr_vertex, mode, clks);
-  return clks;
-}
-
-ClockSet
 Search::clocks(const Pin *pin,
                const Mode *mode) const
 {
   ClockSet clks;
-  Vertex *vertex;
-  Vertex *bidirect_drvr_vertex;
-  graph_->pinVertices(pin, vertex, bidirect_drvr_vertex);
-  if (vertex)
+  graph_->verticesApply(pin, [this, mode, &clks] (Vertex *vertex) {
     clocks(vertex, mode, clks);
-  if (bidirect_drvr_vertex)
-    clocks(bidirect_drvr_vertex, mode, clks);
+  });
   return clks;
 }
 
@@ -3429,8 +3574,10 @@ Search::endpointsInvalid()
 void
 Search::seedInvalidRequireds()
 {
-  for (Vertex *vertex : invalid_requireds_)
+  for (Vertex *vertex : invalid_requireds_) {
+    vertex->setBfsInQueue(BfsIndex::required_invalid, false);
     required_iter_->enqueue(vertex);
+  }
   invalid_requireds_.clear();
 }
 
@@ -3505,6 +3652,27 @@ Search::seedRequiredEnqueueFanin(Vertex *vertex)
 
 ////////////////////////////////////////////////////////////////
 
+// ---- OpenROAD fork: ideal clock network requireds (begin) ----
+// Required times are not propagated from register clock pins back into
+// an ideal clock network. Before CTS a clock net driver fans out to every
+// register, so re-evaluating its required after a change at any one
+// register visits all of them. The trade-off: clock network pins above
+// the register clock pins have INF required/slack instead of the worst
+// slack of the paths through them. That includes user constraints that
+// end at a register clock pin (set_max_delay or set_data_check -to the
+// pin): the pin itself has the constrained required and slack, the clock
+// network above it does not. Register clock pins keep their required (and
+// slack) from the clk->q arc, and data and clock gating check requireds
+// are unchanged.
+static bool
+isIdealRegClkPath(const Vertex *vertex,
+                  const Tag *tag)
+{
+  const ClkInfo *clk_info = tag->clkInfo();
+  return isIdealRegClk(vertex, tag->isClock(), clk_info->clkEdge(), clk_info);
+}
+// ---- OpenROAD fork: ideal clock network requireds (end) ----
+
 void
 RequiredCmp::requiredsInit(Vertex *vertex,
                            const StaState *sta)
@@ -3542,6 +3710,8 @@ RequiredCmp::requiredsSave(Vertex *vertex,
 {
   bool requireds_changed = false;
   Debug *debug = sta->debug();
+  // OpenROAD fork: ideal clock network requireds.
+  const bool reg_clk = vertex->isRegClk();
   VertexPathIterator path_iter(vertex, sta);
   while (path_iter.hasNext()) {
     Path *path = path_iter.next();
@@ -3554,7 +3724,9 @@ RequiredCmp::requiredsSave(Vertex *vertex,
                delayAsString(prev_req, sta),
                delayAsString(req, sta),
                changed ? " changed" : "");
-    requireds_changed |= changed;
+    // OpenROAD fork: ideal clock network requireds.
+    if (!(reg_clk && isIdealRegClkPath(vertex, path->tag(sta))))
+      requireds_changed |= changed;
     path->setRequired(req);
   }
   return requireds_changed;
@@ -3627,6 +3799,10 @@ RequiredVisitor::visitFromToPath(const Pin *,
                                  Arrival &,
                                  const MinMax *min_max)
 {
+  // ---- OpenROAD fork: ideal clock network requireds (begin) ----
+  if (isIdealRegClkPath(to_vertex, to_tag))
+    return true;
+  // ---- OpenROAD fork: ideal clock network requireds (end) ----
   // Don't propagate required times through latch D->Q edges.
   if (!edge->role()->isLatchDtoQ()) {
     debugPrint(debug_, "search", 3, "  {} -> {} {}", from_rf->shortName(),
@@ -3967,21 +4143,21 @@ void
 Search::tnsDecr(Vertex *vertex,
                 PathAPIndex path_ap_index)
 {
-  Slack slack;
-  bool found;
-  findKeyValue(tns_slacks_[path_ap_index], vertex, slack, found);
-  if (found
-      && delayLess(slack, 0.0, this)) {
-    debugPrint(debug_, "tns", 3, "tns- {} {} {}",
-               delayAsString(slack, this),
-               vertex->to_string(this),
-               path_ap_index);
-    delayDecr(tns_[path_ap_index], slack, this);
-    tns_slacks_[path_ap_index].erase(vertex);
+  VertexSlackMap &slacks = tns_slacks_[path_ap_index];
+  auto itr = slacks.find(vertex);
+  if (itr != slacks.end()) {
+    Slack slack = itr->second;
+    if (delayLess(slack, 0.0, this)) {
+      debugPrint(debug_, "tns", 3, "tns- {} {} {}",
+                 delayAsString(slack, this),
+                 vertex->to_string(this),
+                 path_ap_index);
+      delayDecr(tns_[path_ap_index], slack, this);
+      slacks.erase(itr);
+    }
   }
 }
 
-// Notify tns before updating/deleting slack (arrival/required).
 void
 Search::tnsNotifyBefore(Vertex *vertex)
 {
@@ -4031,11 +4207,11 @@ Search::wnsTnsPreamble()
   findAllArrivals();
   // Required times are only needed at endpoints.
   if (requireds_seeded_) {
-    for (auto itr = invalid_requireds_.begin(); itr != invalid_requireds_.end();) {
-      Vertex *vertex = *itr;
+    std::erase_if(invalid_requireds_, [this](Vertex *vertex) {
       debugPrint(debug_, "search", 2, "tns update required {}",
                  vertex->to_string(this));
       if (isEndpoint(vertex)) {
+        vertex->setBfsInQueue(BfsIndex::required_invalid, false);
         seedRequired(vertex);
         // If the endpoint has fanout it's required time
         // depends on downstream checks, so enqueue it to
@@ -4043,11 +4219,10 @@ Search::wnsTnsPreamble()
         // the required time is requested later.
         if (vertex->hasFanout())
           required_iter_->enqueue(vertex);
-        itr = invalid_requireds_.erase(itr);
+        return true;
       }
-      else
-        itr++;
-    }
+      return false;
+    });
   }
   else
     seedRequireds();

@@ -32,7 +32,7 @@ protected:
     Scene *corner = sta_->cmdScene();
     const MinMaxAll *min_max = MinMaxAll::all();
     LibertyLibrary *lib = sta_->readLiberty(
-      "test/nangate45/Nangate45_typ.lib", corner, min_max, false);
+      "test/nangate45/Nangate45_typ.lib", false);
     ASSERT_NE(lib, nullptr);
 
     bool ok = sta_->readVerilog("search/test/search_test1.v");
@@ -886,7 +886,7 @@ TEST_F(IncrementalTimingTest, AnnotatedSlewAffectsDelay) {
   ASSERT_NE(and1_zn_vertex, nullptr);
 
   // Annotate a very large slew (2.0ns) on the and1 output
-  sta_->setAnnotatedSlew(and1_zn_vertex, sta_->cmdScene(),
+  sta_->setAnnotatedSlew(and1_zn, sta_->cmdMode(),
                          MinMaxAll::all(), RiseFallBoth::riseFall(),
                          2.0f);
 
@@ -937,8 +937,8 @@ TEST_F(IncrementalTimingTest, ArcDelayAnnotation) {
     TimingArcSet *arc_set = edge->timingArcSet();
     for (TimingArc *arc : arc_set->arcs()) {
       // Annotate a large delay (5ns) on this arc
-      sta_->setArcDelay(edge, arc, sta_->cmdScene(),
-                        MinMaxAll::all(), 5.0f);
+      sta_->setAnnotatedDelay(edge, arc, sta_->cmdMode(),
+                              MinMaxAll::all(), 5.0f);
       found_edge = true;
     }
   }

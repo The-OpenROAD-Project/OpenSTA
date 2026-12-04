@@ -852,21 +852,6 @@ TEST_F(StaDcalcTest, UnitDelayCalcInputPortDelayWithLoads) {
   delete calc;
 }
 
-// Test deprecated gateDelay interface on UnitDelayCalc
-TEST_F(StaDcalcTest, UnitDelayCalcDeprecatedGateDelay) {
-  ArcDelayCalc *calc = makeDelayCalc("unit", sta_);
-  ASSERT_NE(calc, nullptr);
-  ArcDelay gate_delay;
-  Slew drvr_slew;
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wdeprecated-declarations"
-  calc->gateDelay(nullptr, 0.0, 0.0, nullptr, 0.0, nullptr, nullptr, nullptr,
-                  gate_delay, drvr_slew);
-#pragma GCC diagnostic pop
-  EXPECT_GE(delayAsFloat(gate_delay), 0.0f);
-  delete calc;
-}
-
 // Test lumped_cap finishDrvrPin
 TEST_F(StaDcalcTest, LumpedCapFinishDrvrPin) {
   ArcDelayCalc *calc = makeDelayCalc("lumped_cap", sta_);
@@ -1633,28 +1618,23 @@ protected:
     const MinMaxAll *min_max = MinMaxAll::all();
 
     LibertyLibrary *lib = sta_->readLiberty(
-      "test/asap7/asap7sc7p5t_SEQ_RVT_FF_nldm_220123.lib",
-      corner, min_max, false);
+      "test/asap7/asap7sc7p5t_SEQ_RVT_FF_nldm_220123.lib", false);
     ASSERT_NE(lib, nullptr);
 
     lib = sta_->readLiberty(
-      "test/asap7/asap7sc7p5t_INVBUF_RVT_FF_nldm_220122.lib.gz",
-      corner, min_max, false);
+      "test/asap7/asap7sc7p5t_INVBUF_RVT_FF_nldm_220122.lib.gz", false);
     ASSERT_NE(lib, nullptr);
 
     lib = sta_->readLiberty(
-      "test/asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz",
-      corner, min_max, false);
+      "test/asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz", false);
     ASSERT_NE(lib, nullptr);
 
     lib = sta_->readLiberty(
-      "test/asap7/asap7sc7p5t_OA_RVT_FF_nldm_211120.lib.gz",
-      corner, min_max, false);
+      "test/asap7/asap7sc7p5t_OA_RVT_FF_nldm_211120.lib.gz", false);
     ASSERT_NE(lib, nullptr);
 
     lib = sta_->readLiberty(
-      "test/asap7/asap7sc7p5t_AO_RVT_FF_nldm_211120.lib.gz",
-      corner, min_max, false);
+      "test/asap7/asap7sc7p5t_AO_RVT_FF_nldm_211120.lib.gz", false);
     ASSERT_NE(lib, nullptr);
 
     bool ok = sta_->readVerilog("test/reg1_asap7.v");
@@ -1665,7 +1645,7 @@ protected:
     // Read SPEF with reduction (default)
     Instance *top = sta_->network()->topInstance();
     ok = sta_->readSpef("spef", "test/reg1_asap7.spef", top, corner,
-                         min_max, false, false, 1.0f, true);
+                         min_max, false, false, 1.0f, true, false);
     ASSERT_TRUE(ok);
 
     // Create clock
@@ -1735,7 +1715,7 @@ TEST_F(DesignDcalcTest, TimingArnoldi) {
   Scene *corner = sta_->cmdScene();
   Instance *top = sta_->network()->topInstance();
   sta_->readSpef("spef", "test/reg1_asap7.spef", top, corner,
-                  MinMaxAll::all(), false, false, 1.0f, false);
+                  MinMaxAll::all(), false, false, 1.0f, false, false);
   sta_->updateTiming(true);
   EXPECT_GT(sta_->graph()->vertexCount(), 0);
 }
@@ -1789,7 +1769,7 @@ TEST_F(DesignDcalcTest, TimingPrima) {
   Scene *corner = sta_->cmdScene();
   Instance *top = sta_->network()->topInstance();
   sta_->readSpef("spef", "test/reg1_asap7.spef", top, corner,
-                  MinMaxAll::all(), false, false, 1.0f, false);
+                  MinMaxAll::all(), false, false, 1.0f, false, false);
   sta_->updateTiming(true);
   EXPECT_GT(sta_->graph()->vertexCount(), 0);
 }
@@ -1812,7 +1792,7 @@ TEST_F(DesignDcalcTest, ArnoldiReduceParasiticWithDesign) {
   Scene *corner = sta_->cmdScene();
   Instance *top = sta_->network()->topInstance();
   sta_->readSpef("spef", "test/reg1_asap7.spef", top, corner,
-                  MinMaxAll::all(), false, false, 1.0f, false);
+                  MinMaxAll::all(), false, false, 1.0f, false, false);
 
   ArcDelayCalc *calc = makeDelayCalc("arnoldi", sta_);
   ASSERT_NE(calc, nullptr);
@@ -2864,6 +2844,8 @@ TEST_F(DesignDcalcTest, ReportDelayCalcDmpElmore) {
     VertexInEdgeIterator eiter(v, graph);
     while (eiter.hasNext()) {
       Edge *edge = eiter.next();
+      if (edge->isWire())
+        continue;
       for (auto arc : edge->timingArcSet()->arcs()) {
         Scene *corner = sta_->cmdScene();
         std::string report = sta_->reportDelayCalc(edge, arc, corner,
@@ -2893,6 +2875,8 @@ TEST_F(DesignDcalcTest, ReportDelayCalcDmpTwoPole) {
     VertexInEdgeIterator eiter(v, graph);
     while (eiter.hasNext()) {
       Edge *edge = eiter.next();
+      if (edge->isWire())
+        continue;
       for (auto arc : edge->timingArcSet()->arcs()) {
         Scene *corner = sta_->cmdScene();
         std::string report = sta_->reportDelayCalc(edge, arc, corner,
@@ -2933,6 +2917,8 @@ TEST_F(DesignDcalcTest, ReportDelayCalcCcsCeff) {
     VertexInEdgeIterator eiter(v, graph);
     while (eiter.hasNext()) {
       Edge *edge = eiter.next();
+      if (edge->isWire())
+        continue;
       for (auto arc : edge->timingArcSet()->arcs()) {
         Scene *corner = sta_->cmdScene();
         std::string report = sta_->reportDelayCalc(edge, arc, corner,
@@ -2962,6 +2948,8 @@ TEST_F(DesignDcalcTest, ReportDelayCalcLumpedCap) {
     VertexInEdgeIterator eiter(v, graph);
     while (eiter.hasNext()) {
       Edge *edge = eiter.next();
+      if (edge->isWire())
+        continue;
       for (auto arc : edge->timingArcSet()->arcs()) {
         Scene *corner = sta_->cmdScene();
         std::string report = sta_->reportDelayCalc(edge, arc, corner,
@@ -2991,6 +2979,8 @@ TEST_F(DesignDcalcTest, ReportDelayCalcArnoldi) {
     VertexInEdgeIterator eiter(v, graph);
     while (eiter.hasNext()) {
       Edge *edge = eiter.next();
+      if (edge->isWire())
+        continue;
       for (auto arc : edge->timingArcSet()->arcs()) {
         Scene *corner = sta_->cmdScene();
         std::string report = sta_->reportDelayCalc(edge, arc, corner,
@@ -3013,7 +3003,7 @@ TEST_F(DesignDcalcTest, ReportDelayCalcPrima) {
   Scene *corner = sta_->cmdScene();
   Instance *top = sta_->network()->topInstance();
   sta_->readSpef("spef", "test/reg1_asap7.spef", top, corner,
-                  MinMaxAll::all(), false, false, 1.0f, false);
+                  MinMaxAll::all(), false, false, 1.0f, false, false);
   sta_->updateTiming(true);
   Graph *graph = sta_->graph();
   ASSERT_NE(graph, nullptr);
@@ -3024,6 +3014,8 @@ TEST_F(DesignDcalcTest, ReportDelayCalcPrima) {
     VertexInEdgeIterator eiter(v, graph);
     while (eiter.hasNext()) {
       Edge *edge = eiter.next();
+      if (edge->isWire())
+        continue;
       for (auto arc : edge->timingArcSet()->arcs()) {
         std::string report = sta_->reportDelayCalc(edge, arc, corner,
                                                     MinMax::max(), 4);
@@ -3107,6 +3099,8 @@ TEST_F(DesignDcalcTest, VerifyEdgeDelays) {
     VertexInEdgeIterator eiter(v, graph);
     while (eiter.hasNext()) {
       Edge *edge = eiter.next();
+      if (edge->isWire())
+        continue;
       EXPECT_NE(edge, nullptr);
       edges_with_delays++;
       break;
@@ -3129,6 +3123,8 @@ TEST_F(DesignDcalcTest, MinAnalysisReport) {
     VertexInEdgeIterator eiter(v, graph);
     while (eiter.hasNext()) {
       Edge *edge = eiter.next();
+      if (edge->isWire())
+        continue;
       for (auto arc : edge->timingArcSet()->arcs()) {
         Scene *corner = sta_->cmdScene();
         std::string report = sta_->reportDelayCalc(edge, arc, corner,
@@ -3149,7 +3145,7 @@ TEST_F(DesignDcalcTest, ArnoldiReduceDesign) {
   Scene *corner = sta_->cmdScene();
   Instance *top = sta_->network()->topInstance();
   sta_->readSpef("spef", "test/reg1_asap7.spef", top, corner,
-                  MinMaxAll::all(), false, false, 1.0f, false);
+                  MinMaxAll::all(), false, false, 1.0f, false, false);
   ArcDelayCalc *calc = makeDelayCalc("arnoldi", sta_);
   ASSERT_NE(calc, nullptr);
   Network *network = sta_->network();
@@ -3562,7 +3558,7 @@ TEST_F(DesignDcalcTest, DmpCeffTwoPoleWithParasitics) {
   Scene *corner = sta_->cmdScene();
   Instance *top = sta_->network()->topInstance();
   sta_->readSpef("spef", "test/reg1_asap7.spef", top, corner,
-                  MinMaxAll::all(), false, false, 1.0f, false);
+                  MinMaxAll::all(), false, false, 1.0f, false, false);
   sta_->setArcDelayCalc("dmp_ceff_two_pole");
   sta_->updateTiming(true);
 
@@ -3821,7 +3817,7 @@ TEST_F(DesignDcalcTest, CcsCeffUnreducedParasitics) {
   Scene *corner = sta_->cmdScene();
   Instance *top = sta_->network()->topInstance();
   sta_->readSpef("spef", "test/reg1_asap7.spef", top, corner,
-                  MinMaxAll::all(), false, false, 1.0f, false);
+                  MinMaxAll::all(), false, false, 1.0f, false, false);
   sta_->setArcDelayCalc("ccs_ceff");
   sta_->updateTiming(true);
 
@@ -3837,7 +3833,7 @@ TEST_F(DesignDcalcTest, PrimaTimingWithReport) {
   Scene *corner = sta_->cmdScene();
   Instance *top = sta_->network()->topInstance();
   sta_->readSpef("spef", "test/reg1_asap7.spef", top, corner,
-                  MinMaxAll::all(), false, false, 1.0f, false);
+                  MinMaxAll::all(), false, false, 1.0f, false, false);
   sta_->setArcDelayCalc("prima");
   sta_->updateTiming(true);
 
@@ -3921,7 +3917,7 @@ TEST_F(DesignDcalcTest, ArnoldiLoadCapAndNetCaps) {
   Scene *corner = sta_->cmdScene();
   Instance *top = sta_->network()->topInstance();
   sta_->readSpef("spef", "test/reg1_asap7.spef", top, corner,
-                  MinMaxAll::all(), false, false, 1.0f, false);
+                  MinMaxAll::all(), false, false, 1.0f, false, false);
   sta_->setArcDelayCalc("arnoldi");
   sta_->updateTiming(true);
 
@@ -4055,7 +4051,7 @@ TEST_F(DesignDcalcTest, ArnoldiReduceAllNets) {
   Scene *corner = sta_->cmdScene();
   Instance *top = sta_->network()->topInstance();
   sta_->readSpef("spef", "test/reg1_asap7.spef", top, corner,
-                  MinMaxAll::all(), false, false, 1.0f, false);
+                  MinMaxAll::all(), false, false, 1.0f, false, false);
 
   ArcDelayCalc *calc = makeDelayCalc("arnoldi", sta_);
   ASSERT_NE(calc, nullptr);
@@ -4135,7 +4131,7 @@ protected:
     Scene *corner = sta_->cmdScene();
     const MinMaxAll *min_max = MinMaxAll::all();
     LibertyLibrary *lib = sta_->readLiberty(
-      "test/nangate45/Nangate45_typ.lib", corner, min_max, false);
+      "test/nangate45/Nangate45_typ.lib", false);
     ASSERT_NE(lib, nullptr);
 
     bool ok = sta_->readVerilog("dcalc/test/dcalc_test1.v");
@@ -4379,7 +4375,7 @@ protected:
     Scene *corner = sta_->cmdScene();
     const MinMaxAll *min_max = MinMaxAll::all();
     LibertyLibrary *lib = sta_->readLiberty(
-      "test/nangate45/Nangate45_typ.lib", corner, min_max, false);
+      "test/nangate45/Nangate45_typ.lib", false);
     ASSERT_NE(lib, nullptr);
 
     bool ok = sta_->readVerilog("dcalc/test/dcalc_multidriver_test.v");
@@ -4678,26 +4674,24 @@ protected:
       report->setTclInterp(interp_);
     registerDelayCalcs();
 
-    // Define corners
-    StringSeq scene_names;
-    scene_names.push_back("fast");
-    scene_names.push_back("slow");
-    sta_->makeScenes(scene_names);
+    // Read libraries, then define one scene per corner (define_scene).
+    LibertyLibrary *fast_lib = sta_->readLiberty(
+      "test/nangate45/Nangate45_fast.lib", false);
+    ASSERT_NE(fast_lib, nullptr);
+
+    LibertyLibrary *slow_lib = sta_->readLiberty(
+      "test/nangate45/Nangate45_slow.lib", false);
+    ASSERT_NE(slow_lib, nullptr);
+
+    const StringSeq fast_libs{"test/nangate45/Nangate45_fast.lib"};
+    const StringSeq slow_libs{"test/nangate45/Nangate45_slow.lib"};
+    sta_->makeScene("fast", "default", fast_libs, fast_libs, "", "");
+    sta_->makeScene("slow", "default", slow_libs, slow_libs, "", "");
 
     Scene *fast_corner = sta_->findScene("fast");
     Scene *slow_corner = sta_->findScene("slow");
     ASSERT_NE(fast_corner, nullptr);
     ASSERT_NE(slow_corner, nullptr);
-
-    const MinMaxAll *min_max = MinMaxAll::all();
-
-    LibertyLibrary *fast_lib = sta_->readLiberty(
-      "test/nangate45/Nangate45_fast.lib", fast_corner, min_max, false);
-    ASSERT_NE(fast_lib, nullptr);
-
-    LibertyLibrary *slow_lib = sta_->readLiberty(
-      "test/nangate45/Nangate45_slow.lib", slow_corner, min_max, false);
-    ASSERT_NE(slow_lib, nullptr);
 
     bool ok = sta_->readVerilog("dcalc/test/dcalc_test1.v");
     ASSERT_TRUE(ok);

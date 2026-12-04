@@ -19,7 +19,7 @@ namespace eval sta {
 variable min_coupling_sum_ratio_default .7
 variable min_coupling_ratio_default .1
 
-define_cmd_args "annotate_noise_delays" {[-scene scene]\
+define_cmd_args "annotate_noise_delays" {[-scenes scenes]\
                                            [-min] [-max]\
                                            [-min_coupling_sum_ratio coupling_sum_ratio]\
                                            [-min_coupling_ratio coupling_ratio]} \
@@ -29,7 +29,7 @@ Noise delays can be reported in timing reports with the -noise field.
 
 Use the read_spef -keep_capacitive_coupling option to retain coupling capacitors for noise analysis.} \
   -arg_help {
-    -scene {Annotate delay calculation for a scene. Required for multi-scene analysis.}
+    -scenes {List of scenes to annotate.}
     -min {Only annotate minimum delays.}
     -max {Only annotate maximum delays.}
     -min_coupling_sum_ratio default
@@ -41,7 +41,7 @@ proc annotate_noise_delays { args } {
   variable min_coupling_ratio_default
 
   parse_key_args "annotate_noise_delays" args \
-    keys {-min_coupling_sum_ratio -min_coupling_ratio -scene} \
+    keys {-min_coupling_sum_ratio -min_coupling_ratio -scenes} \
     flags {-min -max}
 
   set min_coupling_sum_ratio $min_coupling_sum_ratio_default
@@ -56,12 +56,12 @@ proc annotate_noise_delays { args } {
     check_positive_float "-min_coupling_ratio" $min_coupling_ratio
   }
 
-  set scene [parse_scene keys]
+  set scenes [parse_scenes_or_all keys]
   set min_max [parse_min_max_all_flags flags]
   check_argc_eq0 "annotate_noise_delays" $args
   
   annotate_noise_delays_cmd $min_coupling_sum_ratio \
-    $min_coupling_ratio $scene $min_max
+    $min_coupling_ratio $scenes $min_max
 }
 
 ################################################################
@@ -110,26 +110,30 @@ proc report_noise_delays { args } {
     check_positive_float "-min_coupling_ratio" $min_coupling_ratio
   }
   set scene [parse_scene keys]
-  set min_maxs [parse_min_max_all_flags flags]
+  set min_max [parse_min_max_all_flags flags]
   set digits $sta_report_default_digits
   if { [info exists keys(-digits)] } {
     set digits $keys(-digits)
     check_positive_integer "-digits" $digits
   }
 
+  set drvr_rf [parse_rise_fall_flags flags]
+
   if { [info exists keys(-net)] } {
     set net [get_net_arg "net" $keys(-net)]
-    set drvr_rfs [parse_rise_fall_flags flags]
-    report_net_noise_delays_cmd $net $drvr_rfs $min_coupling_ratio $scene \
-      $min_maxs $digits
+    if { $net != "NULL" } {
+      report_net_noise_delays_cmd $net $drvr_rf $min_coupling_ratio \
+        $scene $min_max $digits
+    }
   } else {
     set max_count 1
     if { [info exists keys(-max_count)] } {
       set max_count $keys(-max_count)
       check_positive_integer "-max_count" $max_count
     }
-    report_noise_delays_cmd $max_count $min_coupling_sum_ratio $min_coupling_ratio\
-      $scene $min_maxs $digits
+    report_noise_delays_cmd $max_count $drvr_rf \
+      $min_coupling_sum_ratio $min_coupling_ratio\
+      $scene $min_max $digits
   }
 }
 
@@ -190,7 +194,6 @@ proc report_aggressors { args } {
 
   check_argc_eq1 "report_aggressors" $args
   set net [get_net_arg "net" [lindex $args 0]]
-
   set min_coupling_ratio $min_coupling_ratio_default
   if { [info exists keys(-min_coupling_ratio)] } {
     set min_coupling_ratio $keys(-min_coupling_ratio)
@@ -199,7 +202,9 @@ proc report_aggressors { args } {
   set scene [parse_scene keys]
   set min_max [parse_min_max_flags flags]
 
-  report_aggressors_cmd $net $min_coupling_ratio $scene $min_max
+  if { $net != "NULL" } {
+    report_aggressors_cmd $net $min_coupling_ratio $scene $min_max
+  }
 }
 
 ################################################################
@@ -251,26 +256,36 @@ proc write_delay_noise_case { args } {
   set scene [parse_scene keys]
   set min_max [parse_min_max_flags flags]
   set no_timestamp [info exists flags(-no_timestamp)]
-  write_noise_delay_case_cmd $net $drvr_rf $file_basename \
-    $min_coupling_sum_ratio $min_coupling_ratio $no_timestamp $scene $min_max
+  if { $net != "NULL" } {
+    write_noise_delay_case_cmd $net $drvr_rf $file_basename \
+      $min_coupling_sum_ratio $min_coupling_ratio $no_timestamp $scene $min_max
+  }
 }
 
 ################################################################
 
 # debugging command
-define_hidden_cmd_args "report_gate_noise_delays" {gates [-scene scene] [-min] [-max]}
+define_hidden_cmd_args "report_gate_noise_delays" {gates\
+                                                     [-scene scene]\
+                                                     [-min] [-max]\
+                                                     [-digits digits]}
 
 proc report_gate_noise_delays { args } {
   global sta_report_default_digits
 
   parse_key_args "report_gate_noise_delays" args \
-    keys {-scene} \
+    keys {-scene -digits} \
     flags {-min -max}
   check_argc_eq1 "report_gate_noise_delays" $args
   set gates [lindex $args 0]
   set scene [parse_scene keys]
   set min_max [parse_min_max_flags flags]
-  report_gate_noise_delays_cmd $gates $scene $min_max $sta_report_default_digits
+  set digits $sta_report_default_digits
+  if { [info exists keys(-digits)] } {
+    set digits $keys(-digits)
+    check_positive_integer "-digits" $digits
+  }
+  report_gate_noise_delays_cmd $gates $scene $min_max $digits
 }
 
 # sta namespace end

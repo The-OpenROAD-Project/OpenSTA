@@ -65,7 +65,7 @@ proc_redirect report_power {
   global sta_report_default_digits
 
   parse_key_args "report_power" args \
-    keys {-instances -highest_power_instances -corner -scene -format -digits}\
+    keys {-instances -highest_power_instances -scene -format -digits}\
     flags {}
 
   check_argc_eq0 "report_power" $args
@@ -272,32 +272,6 @@ proc unset_power_activity { args } {
 
 ################################################################
 
-# Deprecated 9/2024
-define_cmd_args "read_power_activities" { [-scope scope] -vcd filename } \
-  -help {The `read_power_activities` command is deprecated. Use `read_vcd` instead.} \
-  -arg_help {
-    -scope {The VCD scope of the current design. Typically the test bench name and design under test instance name. Scope levels are separated with '/'.}
-    -vcd {VCD file to read. Use `read_vcd` instead.}
-    filename {The name of the VCD file to read.}
-  }
-
-proc read_power_activities { args } {
-  parse_key_args "read_power_activities" args \
-    keys {-scope} flags {-vcd}
-
-  check_argc_eq1 "set_power_activity" $args
-  set filename [file nativename [lindex $args 0]]
-  set scope ""
-  if { [info exists keys(-scope)] } {
-    set scope $keys(-scope)
-  }
-  sta_warn 305 "read_power_activities is deprecated. Use read_vcd."
-  read_vcd_file $filename $scope [cmd_mode_name] \
-    $::sta::vcd_null_time $::sta::vcd_null_time
-}
-
-################################################################
-
 define_cmd_args "read_vcd" \
   {[-scope scope] [-mode mode_name] [-begin_time begin_time] [-end_time end_time] filename} \
   -help {The `read_vcd` command reads a VCD (Value Change Dump) file from a Verilog simulation and extracts activities and duty cycles for use in power estimation. A VCD name that matches a net annotates the pins connected to the net. A pin named by its own VCD variable keeps that variable's activity. Files compressed with gzip are supported. Annotated activities are propagated to the fanout of the annotated pins.} \
@@ -310,21 +284,23 @@ define_cmd_args "read_vcd" \
   }
 
 proc read_vcd { args } {
+  variable vcd_null_time
+
   parse_key_args "read_vcd" args \
     keys {-scope -mode -begin_time -end_time} flags {}
 
   check_argc_eq1 "read_vcd" $args
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   set scope ""
   if { [info exists keys(-scope)] } {
     set scope $keys(-scope)
   }
   set mode [parse_mode keys]
-  set begin_time $::sta::vcd_null_time
+  set begin_time $vcd_null_time
   if { [info exists keys(-begin_time)] } {
     set begin_time $keys(-begin_time)
   }
-  set end_time $::sta::vcd_null_time
+  set end_time $vcd_null_time
   if { [info exists keys(-end_time)] } {
     set end_time $keys(-end_time)
   }
@@ -344,7 +320,7 @@ proc read_saif { args } {
   parse_key_args "read_saif" args keys {-scope} flags {}
 
   check_argc_eq1 "read_saif" $args
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   set scope ""
   if { [info exists keys(-scope)] } {
     set scope $keys(-scope)
@@ -354,9 +330,74 @@ proc read_saif { args } {
 
 ################################################################
 
+# ---- OpenROAD fork: power activity simulation (begin) ----
+define_cmd_args "simulate_power_activity" { [-full] [-cycles cycles] \
+                                              [-settle_cycles cycles] [-lanes lanes] \
+                                              [-seed seed] } \
+  -help {Annotate activities from a random zero-delay simulation. Activities are first propagated with the formulas. Primary inputs and the outputs of registers, latches, clock gates, macros and cells on the clock network then toggle once per clock cycle at most, at that activity, and the combinational cells between them are evaluated each cycle, so reconvergent fanout and correlated cell inputs are seen. With -full, registers, latches and clock gates are simulated too: clocks follow the SDC clocks with a 50% duty cycle (a clock rising at half its period is low then high in each cycle; one rising elsewhere is driven from the start of the period, with a warning), flops capture on their clock edge and the random initial state settles over the settle cycles. Each lane is an independent random copy of the design. The driver of each net is annotated (sources with the activity they were simulated with) and its loads get the driver activity by propagation. The annotations are removed when inputs, clocks or case analysis change, or when power is reported for a scene with other SDC constraints (another mode); set_power_activity_mode combinational or full runs the simulation again instead.} \
+  -arg_help {
+    -full {Simulate registers, latches and clock gates instead of taking their outputs as sources with the formula activity.}
+    -cycles {`cycles`: Number of measured clock cycles. Defaults to 2000.}
+    -settle_cycles {`cycles`: With -full, number of clock cycles simulated before counting starts, so the initial state has settled. Defaults to 500.}
+    -lanes {`lanes`: Number of independent random copies of the design simulated in parallel, rounded up to a power of two multiple of 64 (at most 1024). Defaults to 256.}
+    -seed {`seed`: Random number generator seed, 0 to 2^64-1. Defaults to 1.}
+  }
+
+proc simulate_power_activity { args } {
+  parse_key_args "simulate_power_activity" args \
+    keys {-cycles -settle_cycles -lanes -seed} flags {-full}
+  check_argc_eq0 "simulate_power_activity" $args
+  set full [info exists flags(-full)]
+  set cycles 2000
+  if { [info exists keys(-cycles)] } {
+    set cycles $keys(-cycles)
+    check_cardinal "-cycles" $cycles
+  }
+  set settle_cycles 500
+  if { [info exists keys(-settle_cycles)] } {
+    if { !$full } {
+      sta_error 313 "simulate_power_activity -settle_cycles requires -full."
+    }
+    set settle_cycles $keys(-settle_cycles)
+    check_positive_integer "-settle_cycles" $settle_cycles
+  }
+  set lanes 256
+  if { [info exists keys(-lanes)] } {
+    set lanes $keys(-lanes)
+    check_cardinal "-lanes" $lanes
+  }
+  set seed 1
+  if { [info exists keys(-seed)] } {
+    set seed $keys(-seed)
+    if { !([string is entier -strict $seed] && $seed >= 0 \
+           && $seed <= 18446744073709551615) } {
+      sta_error 314 "simulate_power_activity -seed '$seed' is not an integer\
+        from 0 to 2^64-1."
+    }
+  }
+  simulate_power_activity_cmd [cmd_scene] $full $settle_cycles $cycles $lanes $seed
+}
+
+define_cmd_args "set_power_activity_mode" { vectorless|combinational|full } \
+  -help {Choose how activities without VCD, SAIF or set_power_activity annotations are found. "vectorless" (the default) propagates activities through each cell with formulas. "combinational" runs a random zero-delay simulation of the combinational logic between registers before power is reported, and "full" simulates the registers, latches and clock gates too (see simulate_power_activity). The simulation runs again whenever clocks, case analysis or input activities change; netlist edits keep its results and new pins are propagated from them. The automatic run uses 1300 cycles and 64 lanes, after 300 settle cycles in full mode. Designs whose clocks have different periods, or no clock, use the formulas (with a warning), as does full mode when a clock rises elsewhere than at the start or the middle of its period. The simulation is run for the SDC constraints (mode) of the reported scene: reporting power for a scene with other constraints runs it again. The mode is reset to vectorless by link_design, like the other power settings.}
+
+proc set_power_activity_mode { args } {
+  check_argc_eq1 "set_power_activity_mode" $args
+  set mode [lindex $args 0]
+  if { $mode == "vectorless" || $mode == "combinational" || $mode == "full" } {
+    set_power_activity_mode_cmd $mode
+  } else {
+    sta_error 312 "set_power_activity_mode must be vectorless, combinational\
+      or full."
+  }
+}
+# ---- OpenROAD fork: power activity simulation (end) ----
+
+################################################################
+
 define_cmd_args "report_activity_annotation" { [-report_unannotated] \
                                                  [-report_annotated] } \
-  -help {Report a summary of pins that are annotated by `read_vcd`, `read_saif` or `set_power_activity`. Sequential internal pins and hierarchical pins are ignored.} \
+  -help {Report a summary of pins that are annotated by `read_vcd`, `read_saif`, `set_power_activity` or the activity simulation (`simulate_power_activity`, `set_power_activity_mode`). Sequential internal pins and hierarchical pins are ignored.} \
   -arg_help {
     -report_unannotated {Report unannotated pins.}
     -report_annotated {Report annotated pins.}

@@ -8,9 +8,11 @@ sta_module_tests("search"
     check_setup_max_delay
     check_timing
     check_types_deep
+    clk_arrivals_threads
     clk_skew_interclk
     clk_skew_multiclock
     corner_io_gates
+    corner_move_constraints
     corner_scope_audit
     corner_sdc_bundle
     corner_sdc_derate
@@ -26,6 +28,7 @@ sta_module_tests("search"
     genclk_latch_deep
     genclk_property_report
     icg_tied_enable
+    ideal_clk_requireds
     json_unconstrained
     latch
     latch_timing
@@ -82,6 +85,7 @@ sta_module_tests("search"
     timing_model_deep
     timing_model_io
     timing_model_readback
+    timing_model_wide
     worst_slack_sta
     write_sdf_model
 )

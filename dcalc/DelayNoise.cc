@@ -36,6 +36,7 @@
 #include "Scene.hh"
 #include "Sdc.hh"
 #include "Search.hh"
+#include "TimingArc.hh"
 #include "parasitics/SpefNamespace.hh"
 #include "Sta.hh"
 #include "StaConfig.hh"
@@ -45,7 +46,7 @@
 
 namespace sta {
 
-using AggressorCapMap = std::map<const Net*, float>;
+using AggressorCapMap = std::map<const Net*, float, NetIdLess>;
 
 
 DelayNoise::DelayNoise(StaState *sta) :
@@ -69,49 +70,82 @@ DelayNoise::copyState(const StaState *sta)
 }
 
 void
+DelayNoise::clear()
+{
+  removeNoiseAnnotations();
+  prima_dcalc_->clear();
+}
+
+void
+DelayNoise::noiseDelaysInvalid()
+{
+  clear();
+}
+
+void
 DelayNoise::annotateNoiseDelays(float min_coupling_sum_ratio,
                                 float min_coupling_ratio,
-                                const Scene *scene,
+                                const SceneSeq &scenes,
                                 const MinMaxAll *min_max1)
 {
   DcalcResults noise_delays = ensureNoiseDelays(min_coupling_sum_ratio,
                                                 min_coupling_ratio,
-                                                scene, min_max1);
+                                                scenes, min_max1);
 
   if (!noise_delays.empty()) {
     for (const auto& [load_vertex, load_slews] : noise_delays.vertexSlewMap()) {
-      for (const MinMax *min_max : min_max1->range()) {
-        for (const RiseFall *rf : RiseFall::range()) {
-          const RiseFallMinMax &slews = load_slews[scene->index()];
-          float slew_incr;
-          bool slew_exists;
-          slews.value(rf, min_max, slew_incr, slew_exists);
-          if (slew_exists
-              && !load_vertex->slewAnnotated(rf, min_max)) {
-            DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(min_max);
-            const Slew &slew = graph_->slew(load_vertex, rf, ap_index);
-            graph_->setSlew(load_vertex, rf, ap_index, delaySum(slew, slew_incr, this));
+      for (const Scene *scene : scenes) {
+        for (const MinMax *min_max : min_max1->range()) {
+          for (const RiseFall *rf : RiseFall::range()) {
+            const RiseFallMinMax &slews = load_slews[scene->index()];
+            float slew_incr;
+            bool slew_exists;
+            slews.value(rf, min_max, slew_incr, slew_exists);
+            [[maybe_unused]] float assigned_slew;
+            bool assigned = false;
+            if (load_vertex->slewAnnotated())
+              scene->sdc()->annotatedSlew(load_vertex->pin(), rf, min_max,
+                                         assigned_slew, assigned);
+            if (slew_exists && !assigned) {
+              DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(min_max);
+              const Slew &slew = graph_->slew(load_vertex, rf, ap_index);
+              graph_->setSlew(load_vertex, rf, ap_index, delaySum(slew, slew_incr, this));
+            }
           }
         }
       }
       load_vertex->setHasNoiseSlewAnnotation(true);
+      // Slew changes invalidate downstream delays.
       graph_delay_calc_->delayInvalid(load_vertex);
     }
 
     for (const auto& [wire_edge,  wire_delays] : noise_delays.wireDelayMap()) {
-      for (const MinMax *min_max : min_max1->range()) {
-        DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(min_max);
-        for (const RiseFall *rf : RiseFall::range()) {
-          float delay_incr = wire_delays[scene->index()].value(rf, min_max);
-          if (!graph_->wireDelayAnnotated(wire_edge, rf, ap_index)) {
-            const ArcDelay &delay = graph_->wireArcDelay(wire_edge, rf, ap_index);
-            graph_->setWireArcDelay(wire_edge, rf, ap_index,
-                                    delaySum(delay, delay_incr, this));
+      for (const Scene *scene : scenes) {
+        for (const MinMax *min_max : min_max1->range()) {
+          DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(min_max);
+          for (const RiseFall *rf : RiseFall::range()) {
+            float delay_incr = wire_delays[scene->index()].value(rf, min_max);
+            bool assigned = false;
+            if (wire_edge->delayAnnotated()) {
+              TimingArc *arc =
+                TimingArcSet::wireTimingArcSet()->findTimingArc(rf->index());
+              [[maybe_unused]] float delay1;
+              const Pin *from_pin = wire_edge->from(graph_)->pin();
+              const Pin *to_pin = wire_edge->to(graph_)->pin();
+              scene->sdc()->annotatedDelay(from_pin, to_pin, arc, min_max,
+                                           delay1, assigned);
+            }
+            if (!assigned
+                && !graph_->wireDelayAnnotated(wire_edge, rf, ap_index)) {
+              const ArcDelay &delay = graph_->wireArcDelay(wire_edge, rf, ap_index);
+              graph_->setWireArcDelay(wire_edge, rf, ap_index,
+                                      delaySum(delay, delay_incr, this));
+            }
           }
         }
       }
-
       wire_edge->setHasNoiseDelayAnnotation(true);
+      // Slew changes invalidate downstream delays.
       graph_delay_calc_->delayInvalid(wire_edge->to(graph_));
     }
 
@@ -122,7 +156,34 @@ DelayNoise::annotateNoiseDelays(float min_coupling_sum_ratio,
   }
 }
 
-// For path reporting.
+void
+DelayNoise::removeNoiseAnnotations()
+{
+  if (graph_
+      && !noise_delays_.empty()) {
+    VertexIterator vertex_iter(graph_);
+    while (vertex_iter.hasNext()) {
+      Vertex *vertex = vertex_iter.next();
+      if (vertex->hasNoiseSlewAnnotation()) {
+        vertex->setHasNoiseSlewAnnotation(false);
+        graph_delay_calc_->delayInvalid(vertex);
+      }
+      VertexOutEdgeIterator edge_iter(vertex, graph_);
+      while (edge_iter.hasNext()) {
+        Edge *edge = edge_iter.next();
+        if (edge->hasNoiseDelayAnnotation()) {
+          edge->setHasNoiseDelayAnnotation(false);
+          graph_delay_calc_->delayInvalid(edge->to(graph_));
+          if (edge->isWire())
+            graph_delay_calc_->delayInvalid(edge->from(graph_));
+        }
+      }
+    }
+    noise_delays_.clear();
+  }
+}
+
+// For report path noise field.
 void
 DelayNoise::wireDelayIncr(Edge *wire_edge,
                           const Scene *scene,
@@ -141,14 +202,14 @@ DelayNoise::wireDelayIncr(Edge *wire_edge,
 DcalcResults
 DelayNoise::ensureNoiseDelays(float min_coupling_sum_ratio,
                               float min_coupling_ratio,
-                              const Scene *scene,
+                              const SceneSeq &scenes,
                               const MinMaxAll *min_max)
 {
   if (noise_delays_.empty()) {
     found_coupling_caps_ = false;
     // Save results in noise_delays_ for reference by path reporting.
-    noise_delays_ = findNoiseDelays(min_coupling_sum_ratio, min_coupling_ratio,
-                                    scene, min_max);
+    noise_delays_ = findAllNoiseDelays(min_coupling_sum_ratio, min_coupling_ratio,
+                                       scenes, min_max);
 
     if (!found_coupling_caps_)
       report_->warn(2182, "No coupling capacitors found. Use read_spef -keep_capacitive_coupling.");
@@ -157,17 +218,17 @@ DelayNoise::ensureNoiseDelays(float min_coupling_sum_ratio,
 }
 
 DcalcResults
-DelayNoise::findNoiseDelays(float min_coupling_sum_ratio,
-                            float min_coupling_ratio,
-                            const Scene *scene,
-                            const MinMaxAll *min_max)
+DelayNoise::findAllNoiseDelays(float min_coupling_sum_ratio,
+                               float min_coupling_ratio,
+                               const SceneSeq &scenes,
+                               const MinMaxAll *min_max)
 {
   DcalcResults noise_delays(network_, graph_);
   NetIterator *net_iter = network_->netIterator(network_->topInstance());
   while (net_iter->hasNext()) {
     const Net *net = net_iter->next();
     findNoiseDelays(net, min_coupling_sum_ratio, min_coupling_ratio,
-                    scene, min_max, noise_delays);
+                    scenes, min_max, noise_delays);
   }
   delete net_iter;
   return noise_delays;
@@ -177,34 +238,35 @@ void
 DelayNoise::findNoiseDelays(const Net *net,
                             float min_coupling_sum_ratio,
                             float min_coupling_ratio,
-                            const Scene *scene,
+                            const SceneSeq &scenes,
                             const MinMaxAll *min_max1,
                             DcalcResults &noise_delays)
 {
   const Pin *drvr_pin = netDrvrPin(net);
-  if (drvr_pin) {
+  if (drvr_pin && checkDriver(drvr_pin)) {
     Vertex *drvr_vertex = graph_->pinDrvrVertex(drvr_pin);
     if (drvr_vertex) {
-      LoadPinIndexMap load_pin_index_map =
+      const LoadPinIndexMap load_pin_index_map =
         graph_delay_calc_->makeLoadPinIndexMap(drvr_vertex);
-      const DelaysWrtClks drvr_clk_arrivals =
-        search_->arrivalsWrtClks(drvr_vertex, scene);
-      for (const MinMax *min_max : min_max1->range()) {
-        Parasitics *parasitics = scene->parasitics(min_max);
-        const Parasitic *parasitic = parasitics->findParasiticNetwork(net);
-        if (parasitic
-            && couplingCapRatio(parasitic, scene, min_max) > min_coupling_sum_ratio) {
-          for (const RiseFall *drvr_rf : RiseFall::range()) {
-            ArcDcalcArgSeq gates = makeArcDcalcArgs(net, drvr_vertex, drvr_rf,
-                                                    parasitic,
-                                                    min_coupling_ratio,
-                                                    scene, min_max,
-                                                    drvr_clk_arrivals);
-            if (!gates.empty()
-                && !prima_dcalc_->checkArgs(gates, scene, min_max)) {
-              alignAggressors(gates, load_pin_index_map, scene, min_max);
-              findNoiseDelays(gates, load_pin_index_map, scene, min_max,
-                              noise_delays);
+      for (const Scene *scene : scenes) {
+        const DelaysWrtClks drvr_clk_arrivals =
+          search_->arrivalsWrtClks(drvr_vertex, scene);
+        for (const MinMax *min_max : min_max1->range()) {
+          Parasitics *parasitics = scene->parasitics(min_max);
+          const Parasitic *parasitic = parasitics->findParasiticNetwork(net);
+          if (parasitic
+              && couplingCapRatio(parasitic, scene, min_max) > min_coupling_sum_ratio) {
+            for (const RiseFall *drvr_rf : RiseFall::range()) {
+              ArcDcalcArgSeq gates = makeDcalcArgs(net, drvr_rf, drvr_clk_arrivals,
+                                                   parasitic, min_coupling_ratio,
+                                                   scene, min_max);
+              if (!gates.empty()
+                  && checkGates(gates, scene, min_max)) {
+                alignAggressors(gates, load_pin_index_map, scene, min_max);
+                findNoiseDelays(gates, load_pin_index_map, scene, min_max,
+                                noise_delays);
+
+              }
             }
           }
         }
@@ -213,46 +275,60 @@ DelayNoise::findNoiseDelays(const Net *net,
   }
 }
 
-ArcDcalcArgSeq
-DelayNoise::makeArcDcalcArgs(const Net *net,
-                             Vertex *drvr_vertex,
-                             const RiseFall *drvr_rf,
-                             const Parasitic *parasitic,
-                             float min_coupling_ratio,
-                             const Scene *scene,
-                             const MinMax *min_max,
-                             const DelaysWrtClks &drvr_clk_arrivals)
+const Pin *
+DelayNoise::findDriverCheck(const Net *net) const
 {
-  Edge *edge;
-  const TimingArc *arc;
-  findDrvrEdgeArc(drvr_vertex, drvr_rf, drvr_clk_arrivals,
-                  scene, min_max, edge, arc);
-  if (arc) {
-    const Pin *in_pin = edge->from(graph_)->pin();
-    ArcDcalcArg drvr(in_pin, drvr_vertex->pin(), edge, arc, 0.0);
-    prima_dcalc_->setDcalcArgParasiticSlew(drvr, scene, min_max);
-    float cap_gnd = capGnd(parasitic, scene, min_max);
-    float min_coupling_cap = cap_gnd * min_coupling_ratio;
-    ConstNetSeq aggressors = aggressorNets(net, parasitic, min_coupling_cap,
-                                           scene, min_max);
-    if (!aggressors.empty()) {
-      ArcDcalcArgSeq gates = makeArcDcalcArgs(drvr, aggressors, scene, min_max);
-      prima_dcalc_->setDcalcArgParasiticSlew(gates, scene, min_max);
-      return gates;
+  const Pin *drvr_pin = netDrvrPin(net);
+  if (drvr_pin && checkDriver(drvr_pin))
+    return drvr_pin;
+  report_->warn(2189, "No driver found for net {}.",
+                sdc_network_->pathName(net));
+  return nullptr;
+}
+
+bool
+DelayNoise::checkDriver(const Pin *drvr_pin) const
+{
+  const Instance *inst = network_->instance(drvr_pin);
+  const LibertyCell *lib_cell = network_->libertyCell(inst);
+  if (lib_cell == nullptr
+      || !lib_cell->hasCcsModels()) {
+    report_->warn(2187, "Driver {} does not have a CCS timing model.",
+                  sdc_network_->pathName(drvr_pin));
+    return false;
+  }
+  return true;
+}
+
+bool
+DelayNoise::checkGates(ArcDcalcArgSeq &gates,
+                       const Scene *scene,
+                       const MinMax *min_max) const
+
+{
+  for (ArcDcalcArg &gate : gates) {
+    const LibertyCell *lib_cell = gate.drvrCell();
+    if (lib_cell == nullptr
+        || !lib_cell->hasCcsModels()) {
+      report_->warn(2186, "Driver {} does not have a CCS timing model.",
+                    sdc_network_->pathName(gate.drvrPin()));
+      return false;
     }
   }
-  return ArcDcalcArgSeq();
+  if (prima_dcalc_->checkArgs(gates, scene, min_max)) {
+    report_->warn(2190, "{}", prima_dcalc_->failureReason());
+    return false;
+  }
+  return true;
 }
 
 void
 DelayNoise::findNoiseDelays(ArcDcalcArgSeq &gates,
-                            LoadPinIndexMap &load_pin_index_map,
+                            const LoadPinIndexMap &load_pin_index_map,
                             const Scene *scene,
                             const MinMax *min_max,
                             DcalcResults &noise_delays)
 {
-  // The default order is too small once aggressors are included.
-  prima_dcalc_->setPrimaReduceOrder(gates.size() * prima_order_per_gate_);
   if (debug_->check("delay_noise", 1))
     debugPrint(debug_, "delay_noise", 1, "{} {}",
                ArcDcalcArg::to_string(gates, this),
@@ -272,7 +348,7 @@ void
 DelayNoise::findLoadDelays(Vertex *drvr_vertex,
                            const RiseFall *drvr_rf,
                            ArcDcalcResult &dcalc_result,
-                           LoadPinIndexMap &load_pin_index_map,
+                           const LoadPinIndexMap &load_pin_index_map,
                            const Scene *scene,
                            const MinMax *min_max,
                            DcalcResults &noise_delays)
@@ -284,7 +360,7 @@ DelayNoise::findLoadDelays(Vertex *drvr_vertex,
     if (wire_edge->isWire()) {
       Vertex *load_vertex = wire_edge->to(graph_);
       Pin *load_pin = load_vertex->pin();
-      size_t load_idx = load_pin_index_map[load_pin];
+      size_t load_idx = load_pin_index_map.at(load_pin);
       const ArcDelay &delay_dcalc = graph_->wireArcDelay(wire_edge, drvr_rf, ap_index);
       const Slew &slew_dcalc = graph_->slew(load_vertex, drvr_rf, ap_index);
       ArcDelay delay_noise = dcalc_result.wireDelay(load_idx);
@@ -319,32 +395,102 @@ DelayNoise::findLoadDelays(Vertex *drvr_vertex,
 
 ////////////////////////////////////////////////////////////////
 
+class NetNoiseGreater
+{
+public:
+  NetNoiseGreater(const DcalcResults &noise_delays,
+                  const RiseFallBoth *drvr_rf,
+                  const Scene *scene,
+                  const MinMaxAll *min_max,
+                  const DelayNoise *delay_noise);
+  bool operator()(const Net *net1,
+                  const Net *net2) const;
+
+private:
+  float worstNoiseDelay(const Net *net) const;
+
+  const DcalcResults &noise_delays_;
+  const RiseFallBoth *drvr_rf_;
+  const Scene *scene_;
+  const MinMax *min_max_;
+  const DelayNoise *delay_noise_;
+};
+
+NetNoiseGreater::NetNoiseGreater(const DcalcResults &noise_delays,
+                                 const RiseFallBoth *drvr_rf,
+                                 const Scene *scene,
+                                 const MinMaxAll *min_max,
+                                 const DelayNoise *delay_noise) :
+  noise_delays_(noise_delays),
+  drvr_rf_(drvr_rf),
+  scene_(scene),
+  min_max_(min_max == MinMaxAll::minMax() ? MinMax::max() : min_max->asMinMax()),
+  delay_noise_(delay_noise)
+{
+}
+
+bool
+NetNoiseGreater::operator()(const Net *net1,
+                            const Net *net2) const
+{
+  return delay_noise_->worstNoiseDelay(net1, noise_delays_, drvr_rf_, scene_, min_max_)
+    > delay_noise_->worstNoiseDelay(net2, noise_delays_, drvr_rf_, scene_, min_max_);
+}
+
+float
+DelayNoise::worstNoiseDelay(const Net *net,
+                            const DcalcResults &noise_delays,
+                            const RiseFallBoth *drvr_rf,
+                            const Scene *scene,
+                            const MinMax *min_max) const
+{
+  float worst_delay = min_max->initValue();
+  const Pin *drvr_pin = netDrvrPin(net);
+  Vertex *drvr_vertex = graph_->pinDrvrVertex(drvr_pin);
+  VertexOutEdgeIterator edge_iter(drvr_vertex, graph_);
+  while (edge_iter.hasNext()) {
+    Edge *wire_edge = edge_iter.next();
+    if (wire_edge->isWire()) {
+      for (const RiseFall *rf : drvr_rf->range()) {
+        float wire_delay;
+        bool exists;
+        noise_delays.wireDelay(wire_edge, scene, rf, min_max, wire_delay, exists);
+        if (exists && min_max->compare(wire_delay, worst_delay))
+          worst_delay = wire_delay;
+      }
+    }
+  }
+  return worst_delay;
+}
+
+// report_noise_delays -max_count command.
 void
 DelayNoise::reportNoiseDelays(size_t max_count,
+                              const RiseFallBoth *drvr_rf,
                               float min_coupling_sum_ratio,
                               float min_coupling_ratio,
                               const Scene *scene,
-                              const MinMaxAll *min_maxs,
+                              const MinMaxAll *min_max,
                               int digits)
 {
   DcalcResults noise_delays = ensureNoiseDelays(min_coupling_sum_ratio,
                                                 min_coupling_ratio,
-                                                scene, min_maxs);
+                                                scenes_, min_max);
   if (!noise_delays.empty()) {
     NetSeq nets;
     for (const Net *net : noise_delays.nets(network_))
       nets.push_back(net);
-    sort(nets, NetPathNameLess(network_));
+    sort(nets, NetNoiseGreater(noise_delays, drvr_rf, scene, min_max, this));
 
     size_t i = 0;
-    report_->report("  delay             slew");
     for (const Net *net : nets) {
-      const Pin *drvr_pin = netDrvrPin(net);
+      report_->report("Net {}", sdc_network_->pathName(net));
+      const Pin *drvr_pin = findDriverCheck(net);
       if (drvr_pin) {
         Vertex *drvr_vertex = graph_->pinDrvrVertex(drvr_pin);
         if (drvr_vertex) {
-          reportNoiseDelays(drvr_vertex, RiseFallBoth::riseFall(), scene,
-                            MinMaxAll::minMax(), noise_delays, digits);
+          reportNoiseDelays(drvr_vertex, drvr_rf, scene, min_max,
+                            noise_delays, digits);
           i++;
         }
       }
@@ -354,6 +500,7 @@ DelayNoise::reportNoiseDelays(size_t max_count,
   }
 }
 
+// report_noise_delays -net command.
 void
 DelayNoise::reportNoiseDelays(const Net *net,
                               const RiseFallBoth *drvr_rfs,
@@ -363,20 +510,55 @@ DelayNoise::reportNoiseDelays(const Net *net,
                               int digits)
 {
   found_coupling_caps_ = false;
-  report_->report("  delay             slew");
-  for (const RiseFall *drvr_rf : drvr_rfs->range()) {
-    for (const MinMax *min_max : min_maxs->range()) {
-      ArcDcalcArgSeq gates = makeArcDcalcArgs(net, drvr_rf, min_coupling_ratio,
-                                              scene, min_max);
-      reportNoiseDelays(gates, scene, min_max, digits);
+  const Pin *drvr_pin = findDriverCheck(net);
+  if (drvr_pin) {
+    Vertex *drvr_vertex = graph_->pinDrvrVertex(drvr_pin);
+    if (drvr_vertex) {
+      const LoadPinIndexMap load_pin_index_map =
+        graph_delay_calc_->makeLoadPinIndexMap(drvr_vertex);
+      const DelaysWrtClks drvr_clk_arrivals =
+        search_->arrivalsWrtClks(drvr_vertex, scene);
+      DcalcResults noise_delays(network_, graph_);
+      for (const RiseFall *drvr_rf : drvr_rfs->range()) {
+        for (const MinMax *min_max : min_maxs->range()) {
+          debugPrint(debug_, "delay_noise", 3, "{} {} {} {}",
+                     network_->pathName(net),
+                     drvr_rf->to_string(),
+                     scene->name(),
+                     min_max->to_string());
+          ArcDcalcArgSeq gates = makeDcalcArgs(net, drvr_rf, drvr_clk_arrivals,
+                                               min_coupling_ratio,
+                                               scene, min_max,
+                                               load_pin_index_map);
+          if (!gates.empty())
+            findNoiseDelays(gates, load_pin_index_map, scene, min_max, noise_delays);
+        }
+      }
+      if (!noise_delays.empty())
+        reportNoiseDelays(drvr_vertex, drvr_rfs, scene, min_maxs, noise_delays, digits);
     }
   }
   if (!found_coupling_caps_)
     report_->warn(2183, "No coupling capacitors found. Use read_spef -keep_capacitive_coupling.");
 }
 
+// report_gate_noise_delays hidden command for tcl debug.
 void
 DelayNoise::reportNoiseDelays(ArcDcalcArgSeq &gates,
+                              const Scene *scene,
+                              const MinMax *min_max,
+                              int digits)
+{
+  ArcDcalcArg &drvr_arg = gates[0];
+  Vertex *drvr_vertex = drvr_arg.drvrVertex(graph_);
+  const LoadPinIndexMap load_pin_index_map =
+    graph_delay_calc_->makeLoadPinIndexMap(drvr_vertex);
+  reportNoiseDelays(gates, load_pin_index_map, scene, min_max, digits);
+}
+
+void
+DelayNoise::reportNoiseDelays(ArcDcalcArgSeq &gates,
+                              const LoadPinIndexMap &load_pin_index_map,
                               const Scene *scene,
                               const MinMax *min_max,
                               int digits)
@@ -386,8 +568,6 @@ DelayNoise::reportNoiseDelays(ArcDcalcArgSeq &gates,
   DcalcResults noise_delays(network_, graph_);
   ArcDcalcArg &drvr_arg = gates[0];
   Vertex *drvr_vertex = drvr_arg.drvrVertex(graph_);
-  LoadPinIndexMap load_pin_index_map =
-    graph_delay_calc_->makeLoadPinIndexMap(drvr_vertex);
   findNoiseDelays(gates, load_pin_index_map, scene, min_max, noise_delays);
   reportNoiseDelays(drvr_vertex, drvr_arg.drvrEdge()->asRiseFallBoth(),
                     scene, min_max->asMinMaxAll(), noise_delays, digits);
@@ -401,6 +581,12 @@ DelayNoise::reportNoiseDelays(Vertex *drvr_vertex,
                               DcalcResults &noise_delays,
                               int digits)
 {
+  int field_width = digits + 6;
+  report_->report("{:>{}}   {:>{}}    {:>{}}{:>{}}",
+                  "delay", field_width,
+                  "noise", field_width,
+                  "total", field_width,
+                  "slew", field_width);
   VertexOutEdgeIterator edge_iter(drvr_vertex, graph_);
   while (edge_iter.hasNext()) {
     Edge *wire_edge = edge_iter.next();
@@ -412,18 +598,30 @@ DelayNoise::reportNoiseDelays(Vertex *drvr_vertex,
           DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(min_max);
           const ArcDelay &delay = graph_->wireArcDelay(wire_edge, drvr_rf, ap_index);
           const Slew &slew = graph_->slew(load_vertex, drvr_rf, ap_index);
-          ArcDelay delay_incr = noise_delays.wireDelay(wire_edge,scene,drvr_rf,min_max);
-          Slew slew_incr = noise_delays.loadSlew(load_vertex,scene,drvr_rf,min_max);
-          report_->report("{:>7} -> {:>7} {:>7} -> {:>7} {} {} {}",
-                          delayAsString(delay, min_max, digits, this),
-                          delayAsString(delaySum(delay, delay_incr, this),
-                                        min_max, digits, this),
-                          delayAsString(slew, min_max, digits, this),
-                          delayAsString(delaySum(slew, slew_incr, this),
-                                        min_max, digits, this),
-                          drvr_rf->to_string(true),
-                          min_max->to_string(),
-                          network_->pathName(load_pin));
+          float delay_incr;
+          bool exists;
+          noise_delays.wireDelay(wire_edge, scene, drvr_rf, min_max,
+                                 delay_incr, exists);
+          if (exists) {
+            Slew slew_incr = noise_delays.loadSlew(load_vertex,scene,drvr_rf,min_max);
+            report_->report("{:>{}} {} {:>{}} -> {:>{}} {:>{}} -> {:>{}} {} {} {}",
+                            delayAsString(delay, min_max, digits, this),
+                            field_width,
+                            delay_incr >= 0.0 ? "+" : "-",
+                            delayAsString(std::abs(delay_incr), min_max, digits, this),
+                            field_width,
+                            delayAsString(delaySum(delay, delay_incr, this),
+                                          min_max, digits, this),
+                            field_width,
+                            delayAsString(slew, min_max, digits, this),
+                            field_width,
+                            delayAsString(delaySum(slew, slew_incr, this),
+                                          min_max, digits, this),
+                            field_width,
+                            drvr_rf->to_string(true),
+                            min_max->to_string(),
+                            network_->pathName(load_pin));
+          }
         }
       }
     }
@@ -437,20 +635,25 @@ DelayNoise::reportVictimNets(float min_coupling_ratio,
                              const Scene *scene,
                              const MinMax *min_max)
 {
+  found_coupling_caps_ = false;
   NetSeq victims = findVictimNetsSorted(min_coupling_ratio, scene, min_max);
-  report_->report("Found {} nets with coupling caps over threshold.", victims.size());
-  report_->report("Net sum(coupling_caps)/gnd_cap cap_ratio");
-  for (const Net *victim :victims) {
-    float coupling_cap = couplingCap(victim, scene, min_max);
-    float cap_gnd = capGnd(victim, scene, min_max);
-    float cap_ratio = couplingCapRatio(victim, scene, min_max);
-    Unit *cap_unit = units_->capacitanceUnit();
-    report_->report("{} {}/{} {:.2f}",
-                    network_->pathName(victim),
-                    cap_unit->asString(coupling_cap, 3),
-                    cap_unit->asString(cap_gnd, 3),
-                    cap_ratio);
+  if (found_coupling_caps_) {
+    report_->report("Found {} nets with coupling caps over threshold.", victims.size());
+    report_->report("Net sum(coupling_caps)/gnd_cap cap_ratio");
+    for (const Net *victim :victims) {
+      float coupling_cap = couplingCap(victim, scene, min_max);
+      float cap_gnd = capGnd(victim, scene, min_max);
+      float cap_ratio = couplingCapRatio(victim, scene, min_max);
+      Unit *cap_unit = units_->capacitanceUnit();
+      report_->report("{} {}/{} {:.2f}",
+                      network_->pathName(victim),
+                      cap_unit->asString(coupling_cap, 3),
+                      cap_unit->asString(cap_gnd, 3),
+                      cap_ratio);
+    }
   }
+  else
+    report_->warn(2191, "No coupling capacitors found. Use read_spef -keep_capacitive_coupling.");
 }
 
 void
@@ -459,10 +662,9 @@ DelayNoise::reportAggressors(const Net *victim,
                              const Scene *scene,
                              const MinMax *min_max)
 {
+  found_coupling_caps_ = false;
   NetSeq aggressors = aggressorNetsSorted(victim, min_coupling_ratio, scene, min_max);
-  if (aggressors.empty())
-    report_->warn(2180, "No aggressors with coupling cap ratio > min_coupling_ratio found.");
-  else {
+  if (found_coupling_caps_ && !aggressors.empty()) {
     Unit *cap_unit = units_->capacitanceUnit();
     report_->report("Aggressor coupling_cap");
     for (const Net *aggressor : aggressors) {
@@ -472,11 +674,15 @@ DelayNoise::reportAggressors(const Net *victim,
                       cap_unit->asString(cap, 3));
     }
   }
+  else if (!found_coupling_caps_)
+    report_->warn(2192, "No coupling capacitors found. Use read_spef -keep_capacitive_coupling.");
+  else if (aggressors.empty())
+    report_->warn(2180, "No aggressors with coupling cap ratio > min_coupling_ratio found.");
 }
 
 ////////////////////////////////////////////////////////////////
 
-// Debugging helper.
+// External api for tcl debug.
 void
 DelayNoise::alignAggressorsCmd(ArcDcalcArgSeq &gates,
                                const Scene *scene,
@@ -486,7 +692,7 @@ DelayNoise::alignAggressorsCmd(ArcDcalcArgSeq &gates,
     prima_dcalc_->setDcalcArgParasiticSlew(gates, scene, min_max);
     ArcDcalcArg &drvr_arg = gates[0];
     Vertex *drvr_vertex = drvr_arg.drvrVertex(graph_);
-    LoadPinIndexMap load_pin_index_map =
+    const LoadPinIndexMap load_pin_index_map =
       graph_delay_calc_->makeLoadPinIndexMap(drvr_vertex);
     alignAggressors(gates, load_pin_index_map, scene, min_max);
   }
@@ -494,36 +700,24 @@ DelayNoise::alignAggressorsCmd(ArcDcalcArgSeq &gates,
 
 void
 DelayNoise::alignAggressors(ArcDcalcArgSeq &gates,
-                            LoadPinIndexMap &load_pin_index_map,
+                            const LoadPinIndexMap &load_pin_index_map,
                             const Scene *scene,
                             const MinMax *min_max)
 {
-  // Same order as the noise simulation.
-  prima_dcalc_->setPrimaReduceOrder(gates.size() * prima_order_per_gate_);
   ArcDcalcArg &drvr_arg = gates[0];
   Vertex *drvr_vertex = graph_->pinDrvrVertex(drvr_arg.drvrPin());
-  // Use load with max/min slew for alignment canary.
+  // Use the load with the max/min slew as the alignment canary.
   const Pin *victim_load = findMaxSlewLoad(drvr_vertex, drvr_arg.drvrEdge(),
                                            scene, min_max);
-  size_t victim_idx = load_pin_index_map[victim_load];
-  FloatSeq initial_offsets = findAggressorInitialOffsets(gates, scene, min_max);
-  double offset = findDeltaDelayOffset(gates, load_pin_index_map, scene, min_max,
-                                       initial_offsets, victim_idx);
+  if (victim_load) {
+    size_t victim_idx = load_pin_index_map.at(victim_load);
+    // Find aggressor input delay offsets to make the aggressor outputs cross
+    // Vth at the same time as the victim.
+    auto [aggr_offsets, aggr_offset_min] = findAggressorOffsets(gates, scene, min_max);
 
-  // Make sure all aggressor input delays are positive.
-  float min_input_delay = *std::min_element(initial_offsets.begin() + 1,
-                                            initial_offsets.end());
-  offset -= min_input_delay;
-
-  drvr_arg.setInputDelay(-min_input_delay);
-  size_t drvr_count = gates.size();
-  for (size_t drvr_idx = 1; drvr_idx < drvr_count; drvr_idx++) {
-    ArcDcalcArg &gate = gates[drvr_idx];
-    float input_delay = initial_offsets[drvr_idx] + offset;
-    gate.setInputDelay(input_delay);
-    debugPrint(debug_, "delay_noise", 2, "{} input delay {}",
-               network_->pathName(gate.drvrPin()),
-               delayAsString(input_delay, min_max, 3, this));
+    // Find the driver offset that min/max's the delay at the carnary load.
+    findDrvrOffset(gates, aggr_offsets, aggr_offset_min, victim_idx,
+                   load_pin_index_map, scene, min_max);
   }
 }
 
@@ -553,24 +747,24 @@ DelayNoise::findMaxSlewLoad(Vertex *drvr_vertex,
   return pin_max;
 }
 
-// Find aggressor input delay offsets to make the gate outputs cross
-// Vth at the same time as the victim.
-FloatSeq
-DelayNoise::findAggressorInitialOffsets(ArcDcalcArgSeq &gates,
-                                        const Scene *scene,
-                                        const MinMax *min_max)
+std::pair<FloatSeq, float>
+DelayNoise:: findAggressorOffsets(ArcDcalcArgSeq &gates,
+                                  const Scene *scene,
+                                  const MinMax *min_max)
 {
   size_t drvr_count = gates.size();
-  FloatSeq initial_offsets(drvr_count);
+  FloatSeq aggr_offsets(drvr_count);
   DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(min_max);
   ArcDelay drvr_delay = 0.0;
+  float min_offset = MinMax::min()->initValue();
   for (size_t drvr_idx = 0; drvr_idx < drvr_count; drvr_idx++) {
     ArcDcalcArg &gate = gates[drvr_idx];
     GateTableModel *table_model = gate.arc()->gateTableModel(scene, min_max);
     OutputWaveforms *output_waveforms = table_model->outputWaveforms();
     float ref_time = output_waveforms->referenceTime(delayAsFloat(gate.inSlew()));
     // Time the input ramp starts to rise/fall.
-    float input_delay = ref_time - gate.inSlew() / 2.0;
+    float in_slew = railToRailSlew(gate.inSlew(), gate.inEdge(), gate.drvrLibrary());
+    float input_delay = ref_time - in_slew / 2.0;
 
     ArcDelay delay = graph_->arcDelay(gate.edge(), gate.arc(), ap_index);
     // Time gate driver output crosses Vth (includes time for input to cross Vth).
@@ -579,33 +773,47 @@ DelayNoise::findAggressorInitialOffsets(ArcDcalcArgSeq &gates,
       drvr_delay = gate_delay;
     else {
       float offset = delayAsFloat(delayDiff(drvr_delay, gate_delay, this));
-      initial_offsets[drvr_idx] = offset;
+      aggr_offsets[drvr_idx] = offset;
+      min_offset = std::min(min_offset, offset);
       debugPrint(debug_, "delay_noise", 3, "{} initial offset {}",
                  network_->pathName(gate.drvrPin()),
                  delayAsString(offset, min_max, 3, this));
     }
   }
-  return initial_offsets;
+  return {aggr_offsets, min_offset};
 }
 
 float
-DelayNoise::findDeltaDelayOffset(ArcDcalcArgSeq &gates,
-                                 LoadPinIndexMap &load_pin_index_map,
-                                 const Scene *scene,
-                                 const MinMax *min_max,
-                                 FloatSeq &initial_offsets,
-                                 size_t load_idx)
+DelayNoise::railToRailSlew(float slew,
+                           const RiseFall *rf,
+                           const LibertyLibrary *lib)
+{
+  float lower = lib->slewLowerThreshold(rf);
+  float upper = lib->slewUpperThreshold(rf);
+  return slew / (upper - lower);
+}
+
+// Find a time offset between the driver and the aggressorts
+// (each shifted by initial offsets) that min/max's the canary load delay.
+void
+DelayNoise::findDrvrOffset(ArcDcalcArgSeq &gates,
+                           FloatSeq &aggr_offsets,
+                           float aggr_offset_min,
+                           size_t load_idx,
+                           const LoadPinIndexMap &load_pin_index_map,
+                           const Scene *scene,
+                           const MinMax *min_max)
 {
   // offset1 lower bound
   // offset2 upper bound
   float offset1 = 0.0;
-  float delta = 4e-12;          // 4ps
+  float delta = 0.0 + 4e-12;          // 4ps
   float offset2 = offset1 + delta;
   float offset_tol = .05;            // 5%
-  float delay1 = loadDelay(gates, load_pin_index_map, scene, min_max, load_idx,
-                           initial_offsets, offset1);
-  float delay2 = loadDelay(gates, load_pin_index_map, scene, min_max, load_idx,
-                           initial_offsets, offset2);
+  float delay1 = loadDelay(gates, offset1, aggr_offsets, aggr_offset_min,
+                           load_idx, load_pin_index_map, scene, min_max);
+  float delay2 = loadDelay(gates, offset2, aggr_offsets, aggr_offset_min,
+                           load_idx, load_pin_index_map, scene, min_max);
   bool forward = min_max->compare(delay2, delay1);
   if (!forward) {
     std::swap(offset1, offset2);
@@ -616,8 +824,8 @@ DelayNoise::findDeltaDelayOffset(ArcDcalcArgSeq &gates,
   // Push offset3 out until it is on the other side of the peak.
   while (true) {
     float offset3 = offset2 + delta;
-    float delay3 = loadDelay(gates, load_pin_index_map, scene, min_max,
-                             load_idx, initial_offsets, offset3);
+    float delay3 = loadDelay(gates, offset3, aggr_offsets, aggr_offset_min,
+                             load_idx, load_pin_index_map, scene, min_max);
     debugPrint(debug_, "delay_noise", 3, "offset {}:{}:{} delay {}:{}:{}",
                delayAsString(offset1, min_max, 6, this),
                delayAsString(offset2, min_max, 6, this),
@@ -648,10 +856,10 @@ DelayNoise::findDeltaDelayOffset(ArcDcalcArgSeq &gates,
                delayAsString(delay1, min_max, 3, this),
                delayAsString(delay2, min_max, 3, this));
     float offset3 = (offset1 + offset2) / 2.0;
-    float delay3 = loadDelay(gates, load_pin_index_map, scene, min_max,
-                             load_idx, initial_offsets, offset3);
-    float delay4 = loadDelay(gates, load_pin_index_map, scene, min_max,
-                             load_idx, initial_offsets, offset3 + 1e-12);
+    float delay3 = loadDelay(gates, offset3, aggr_offsets, aggr_offset_min,
+                            load_idx, load_pin_index_map, scene, min_max);
+    float delay4 = loadDelay(gates, offset3 + 1e-12, aggr_offsets, aggr_offset_min,
+                             load_idx, load_pin_index_map, scene, min_max);
     if (min_max->compare(delay4, delay3)) {
       offset1 = offset3;
       delay1 = delay3;
@@ -661,29 +869,53 @@ DelayNoise::findDeltaDelayOffset(ArcDcalcArgSeq &gates,
       delay2 = delay3;
     }
   }
-  return offset1;
+
+  // offset1 is the final result.
+  ensurePositiveWaveforms(gates, offset1, aggr_offsets, aggr_offset_min);
 }
 
 // objective function
 float
 DelayNoise::loadDelay(ArcDcalcArgSeq &gates,
-                      LoadPinIndexMap &load_pin_index_map,
-                      const Scene *scene,
-                      const MinMax *min_max,
+                      float offset,
+                      FloatSeq &aggr_offsets,
+                      float aggr_offset_min,
                       size_t load_idx,
-                      FloatSeq &initial_offsets,
-                      float offset)
+                      const LoadPinIndexMap &load_pin_index_map,
+                      const Scene *scene,
+                      const MinMax *min_max)
 {
-  size_t drvr_count = gates.size();
-  for (size_t drvr_idx = 1; drvr_idx < drvr_count; drvr_idx++) {
-    ArcDcalcArg &gate = gates[drvr_idx];
-    gate.setInputDelay(initial_offsets[drvr_idx] + offset);
-  }
-
+  ensurePositiveWaveforms(gates, offset, aggr_offsets, aggr_offset_min);
   ArcDcalcResultSeq dcalc_results =
     prima_dcalc_->gateDelays(gates, load_pin_index_map, scene, min_max);
   ArcDelay load_delay = dcalc_results[0].wireDelay(load_idx);
   return delayAsFloat(load_delay);
+}
+
+// Logically the offset moves the aggressor input waveforms as a group
+// to find the min/max load delay.
+// If any of the gate input waveforms begin before t=0 they all have to be
+// shifted later.
+void
+DelayNoise::ensurePositiveWaveforms(ArcDcalcArgSeq &gates,
+                                    float offset,
+                                    FloatSeq &aggr_offsets,
+                                    float aggr_offset_min)
+{
+  float drvr_offset = 0.0;
+  float aggr_offset = offset;
+  if ((offset + aggr_offset_min) < 0.0) {
+    float shift = -(offset + aggr_offset_min);
+    drvr_offset += shift;
+    aggr_offset += shift;
+  }
+
+  size_t drvr_count = gates.size();
+  for (size_t drvr_idx = 0; drvr_idx < drvr_count; drvr_idx++) {
+    ArcDcalcArg &gate = gates[drvr_idx];
+    float gate_offset = (drvr_idx == 0) ? drvr_offset : aggr_offset;
+    gate.setInputDelay(aggr_offsets[drvr_idx] + gate_offset);
+  }
 }
 
 ////////////////////////////////////////////////////////////////
@@ -721,11 +953,12 @@ DelayNoise::aggressorNets(const Net *net,
                           const MinMax *min_max)
 {
   Parasitics *parasitics = scene->parasitics(min_max);
-  AggressorCapMap aggr_caps;
-  for (ParasiticCapacitor *pcap : parasitics->capacitors(parasitic)) {
-    float cap = parasitics->value(pcap);
-    const ParasiticNode *node1 = parasitics->node1(pcap);
-    const ParasiticNode *node2 = parasitics->node2(pcap);
+  AggressorCapMap aggr_caps(network_);
+  const ParasiticCapacitorSeq &coupling_caps = parasitics->capacitors(parasitic);
+  for (ParasiticCapacitor *coupling_cap : coupling_caps) {
+    float cap = parasitics->value(coupling_cap);
+    const ParasiticNode *node1 = parasitics->node1(coupling_cap);
+    const ParasiticNode *node2 = parasitics->node2(coupling_cap);
     if (node1 && node2) {
       const Net *net1 = parasitics->net(node1, network_);
       const Net *net2 = parasitics->net(node2, network_);
@@ -739,9 +972,11 @@ DelayNoise::aggressorNets(const Net *net,
           && net1 != net
           && parasitics->isExternal(node1))
         aggr_caps[net1] += cap;
-      found_coupling_caps_ = true;
     }
   }
+  if (!coupling_caps.empty())
+    found_coupling_caps_ = true;
+
   NetSeq aggressors;
   for (const auto [net, cap] : aggr_caps) {
     if (cap > min_coupling_cap)
@@ -787,7 +1022,7 @@ DelayNoise::findVictimNetsSorted(float min_coupling_sum_ratio,
 float
 DelayNoise::couplingCapRatio(const Net *net,
                              const Scene *scene,
-                             const MinMax *min_max) const
+                             const MinMax *min_max)
 {
   Parasitics *parasitics = scene->parasitics(min_max);
   const Parasitic *parasitic = parasitics->findParasiticNetwork(net);
@@ -800,7 +1035,7 @@ DelayNoise::couplingCapRatio(const Net *net,
 float
 DelayNoise::couplingCapRatio(const Parasitic *parasitic,
                              const Scene *scene,
-                             const MinMax *min_max) const
+                             const MinMax *min_max)
 {
   float coupling_cap, cap_gnd;
   capacitances(parasitic, scene, min_max, coupling_cap, cap_gnd);
@@ -813,7 +1048,7 @@ DelayNoise::couplingCapRatio(const Parasitic *parasitic,
 float
 DelayNoise::capGnd(const Net *net,
                    const Scene *scene,
-                   const MinMax *min_max) const
+                   const MinMax *min_max)
 {
   Parasitics *parasitics = scene->parasitics(min_max);
   const Parasitic *parasitic = parasitics->findParasiticNetwork(net);
@@ -825,7 +1060,7 @@ DelayNoise::capGnd(const Net *net,
 float
 DelayNoise::capGnd(const Parasitic *parasitic,
                    const Scene *scene,
-                   const MinMax *min_max) const
+                   const MinMax *min_max)
 {
   float coupling_cap, cap_gnd;
   capacitances(parasitic, scene, min_max, coupling_cap, cap_gnd);
@@ -838,7 +1073,7 @@ DelayNoise::capacitances(const Parasitic *parasitic,
                          const MinMax *min_max,
                          // Return values.
                          float &coupling_cap,
-                         float &cap_gnd) const
+                         float &cap_gnd)
 {
   Parasitics *parasitics = scene->parasitics(min_max);
   cap_gnd = 0.0;
@@ -851,8 +1086,11 @@ DelayNoise::capacitances(const Parasitic *parasitic,
     }
   }
   coupling_cap = 0.0;
-  for (ParasiticCapacitor *cap : parasitics->capacitors(parasitic))
+  const ParasiticCapacitorSeq &coupling_caps = parasitics->capacitors(parasitic);
+  for (ParasiticCapacitor *cap : coupling_caps)
     coupling_cap += parasitics->value(cap);
+  if (!coupling_caps.empty())
+    found_coupling_caps_ = true;
 }
 
 float
@@ -918,32 +1156,49 @@ DelayNoise::victimCapToAggressor(const Net *victim,
 ////////////////////////////////////////////////////////////////
 
 ArcDcalcArgSeq
-DelayNoise::makeArcDcalcArgs(const Net *net,
-                             const RiseFall *drvr_rf,
-                             float min_coupling_ratio,
-                             const Scene *scene,
-                             const MinMax *min_max)
+DelayNoise::makeDcalcArgs(const Net *net,
+                          const RiseFall *drvr_rf,
+                          const DelaysWrtClks &drvr_clk_arrivals,
+                          const Parasitic *parasitic,
+                          float min_coupling_ratio,
+                          const Scene *scene,
+                          const MinMax *min_max)
 {
-  ArcDcalcArg drvr = makeNetGateDrvr(net, drvr_rf);
-  prima_dcalc_->setDcalcArgParasiticSlew(drvr, scene, min_max);
-  const Parasitic *parasitic = drvr.parasitic();
-  if (parasitic) {
-    float min_coupling_cap = drvr.loadCap() * min_coupling_ratio;
+  ArcDcalcArg drvr = makeNetGateDrvr(net, drvr_rf, drvr_clk_arrivals, scene, min_max);
+  if (!drvr.isNull()) {
+    prima_dcalc_->setDcalcArgParasiticSlew(drvr, scene, min_max);
+    float cap_gnd = capGnd(parasitic, scene, min_max);
+    float min_coupling_cap = cap_gnd * min_coupling_ratio;
     ConstNetSeq aggressors = aggressorNets(net, parasitic, min_coupling_cap,
                                            scene, min_max);
-    ArcDcalcArgSeq gates = makeArcDcalcArgs(drvr, aggressors, scene, min_max);
-    prima_dcalc_->setDcalcArgParasiticSlew(gates, scene, min_max);
-    if (prima_dcalc_->checkArgs(gates, scene, min_max)) {
-      std::string reason = prima_dcalc_->failureReason();
-      report_->warn(2181, "prima arg check failed {}.", reason);
-    }
-    else {
-      ArcDcalcArg &drvr_arg = gates[0];
-      Vertex *drvr_vertex = drvr_arg.drvrVertex(graph_);
-      LoadPinIndexMap load_pin_index_map =
-        graph_delay_calc_->makeLoadPinIndexMap(drvr_vertex);
-      alignAggressors(gates, load_pin_index_map, scene, min_max);
+    if (!aggressors.empty()) {
+      ArcDcalcArgSeq gates = makeDrvrDcalcArgs(drvr, aggressors, scene, min_max);
+      prima_dcalc_->setDcalcArgParasiticSlew(gates, scene, min_max);
       return gates;
+    }
+  }
+  return ArcDcalcArgSeq();
+}
+
+// External api for tcl debug.
+ArcDcalcArgSeq
+DelayNoise::makeDcalcArgs(const Net *net,
+                          const RiseFall *drvr_rf,
+                          float min_coupling_ratio,
+                          const Scene *scene,
+                          const MinMax *min_max)
+{
+  const Pin *drvr_pin = netDrvrPin(net);
+  if (drvr_pin) {
+    Vertex *drvr_vertex = graph_->pinDrvrVertex(drvr_pin);
+    if (drvr_vertex) {
+      const LoadPinIndexMap load_pin_index_map =
+        graph_delay_calc_->makeLoadPinIndexMap(drvr_vertex);
+      const DelaysWrtClks drvr_clk_arrivals =
+        search_->arrivalsWrtClks(drvr_vertex, scene);
+      return makeDcalcArgs(net, drvr_rf, drvr_clk_arrivals,
+                           min_coupling_ratio, scene, min_max,
+                           load_pin_index_map);
     }
   }
   return ArcDcalcArgSeq();
@@ -951,16 +1206,16 @@ DelayNoise::makeArcDcalcArgs(const Net *net,
 
 ArcDcalcArg
 DelayNoise::makeNetGateDrvr(const Net *net,
-                            const RiseFall *drvr_rf)
+                            const RiseFall *drvr_rf,
+                            const DelaysWrtClks &drvr_clk_arrivals,
+                            const Scene *scene,
+                            const MinMax *min_max)
+
 {
-  const Scene *scene = scenes_[0];
-  const MinMax *min_max = MinMax::max();
   const Pin *drvr_pin = netDrvrPin(net);
   if (drvr_pin) {
     Vertex *drvr_vertex = graph_->pinDrvrVertex(drvr_pin);
     if (drvr_vertex) {
-      const DelaysWrtClks drvr_clk_arrivals =
-        search_->arrivalsWrtClks(drvr_vertex, scene);
       Edge *edge = nullptr;
       const TimingArc *arc = nullptr;
       findDrvrEdgeArc(drvr_vertex, drvr_rf, drvr_clk_arrivals,
@@ -975,10 +1230,37 @@ DelayNoise::makeNetGateDrvr(const Net *net,
 }
 
 ArcDcalcArgSeq
-DelayNoise::makeArcDcalcArgs(ArcDcalcArg &drvr,
-                             ConstNetSeq &aggressors,
-                             const Scene *scene,
-                             const MinMax *min_max)
+DelayNoise::makeDcalcArgs(const Net *net,
+                          const RiseFall *drvr_rf,
+                          const DelaysWrtClks &drvr_clk_arrivals,
+                          float min_coupling_ratio,
+                          const Scene *scene,
+                          const MinMax *min_max,
+                          const LoadPinIndexMap &load_pin_index_map)
+{
+  ArcDcalcArg drvr = makeNetGateDrvr(net, drvr_rf, drvr_clk_arrivals, scene, min_max);
+  prima_dcalc_->setDcalcArgParasiticSlew(drvr, scene, min_max);
+  const Parasitic *parasitic = drvr.parasitic();
+  if (parasitic) {
+    float min_coupling_cap = drvr.loadCap() * min_coupling_ratio;
+    ConstNetSeq aggressors = aggressorNets(net, parasitic, min_coupling_cap,
+                                           scene, min_max);
+    ArcDcalcArgSeq gates = makeDrvrDcalcArgs(drvr, aggressors, scene, min_max);
+    prima_dcalc_->setDcalcArgParasiticSlew(gates, scene, min_max);
+    if (!gates.empty()
+        && checkGates(gates, scene, min_max)) {
+      alignAggressors(gates, load_pin_index_map, scene, min_max);
+      return gates;
+    }
+  }
+  return ArcDcalcArgSeq();
+}
+
+ArcDcalcArgSeq
+DelayNoise::makeDrvrDcalcArgs(ArcDcalcArg &drvr,
+                              ConstNetSeq &aggressors,
+                              const Scene *scene,
+                              const MinMax *min_max)
 {
   ArcDcalcArgSeq gates;
   if (drvr.drvrPin()) {
@@ -1010,6 +1292,8 @@ DelayNoise::makeArcDcalcArgs(ArcDcalcArg &drvr,
     // None of the aggressors have an overlapping arrival window.
     return ArcDcalcArgSeq();
 }
+
+////////////////////////////////////////////////////////////////
 
 void
 DelayNoise::findDrvrEdgeArc(Vertex *drvr_vertex,
@@ -1076,10 +1360,10 @@ DelayNoise::arrivalWindowsOverlap(const DelaysWrtClks &victim_clk_arrivals,
       float aggr_min = aggr_input_min + arc_delay;
       float aggr_max = aggr_input_max + arc_delay;
       if (victim_delays_exist && aggr_input_delays_exist
-          && ((aggr_min >= victim_min
-               && aggr_min <= victim_max)
-              || (aggr_max >= victim_min
-                  && aggr_max <= victim_max))) {
+          && ((delayGreaterEqual(aggr_min, victim_min, this)
+               && delayLessEqual(aggr_min, victim_max, this))
+              || (delayGreaterEqual(aggr_max, victim_min,this)
+                  && delayLessEqual(aggr_max, victim_max, this)))) {
         debugPrint(debug_, "delay_noise", 4, "{} {} {} {} arrival {}-{} overlaps {}-{}.",
                    network_->pathName(network_->instance(edge->from(graph_)->pin())),
                    arc->to_string(),
@@ -1133,33 +1417,43 @@ DelayNoise::writeCaseFiles(const Net *net,
   if (drvr_pin) {
     Vertex *drvr_vertex = graph_->pinDrvrVertex(drvr_pin);
     if (drvr_vertex) {
-      LoadPinIndexMap load_pin_index_map =
-        graph_delay_calc_->makeLoadPinIndexMap(drvr_vertex);
-      const DelaysWrtClks drvr_clk_arrivals =
-        search_->arrivalsWrtClks(drvr_vertex, scene);
       Parasitics *parasitics = scene->parasitics(min_max);
       const Parasitic *parasitic = parasitics->findParasiticNetwork(net);
-      if (parasitic
-          && couplingCapRatio(parasitic, scene, min_max) > min_coupling_sum_ratio) {
-        ArcDcalcArgSeq gates = delay_noise_->makeArcDcalcArgs(net, drvr_vertex, drvr_rf,
-                                                              parasitic,
-                                                              min_coupling_ratio,
-                                                              scene, min_max,
-                                                              drvr_clk_arrivals);
-        if (!gates.empty()) {
-          std::string verilog_file = std::string(file_basename) + ".v";
-          Network *case_network = makeCaseNetwork(gates);
-          writeVerilog(verilog_file.c_str(), false, nullptr, case_network);
+      if (parasitic) {
+        if (couplingCapRatio(parasitic, scene, min_max) > min_coupling_sum_ratio) {
+          const LoadPinIndexMap load_pin_index_map =
+            graph_delay_calc_->makeLoadPinIndexMap(drvr_vertex);
+          const DelaysWrtClks drvr_clk_arrivals =
+            search_->arrivalsWrtClks(drvr_vertex, scene);
+          ArcDcalcArgSeq gates = delay_noise_->makeDcalcArgs(net, drvr_rf,
+                                                             drvr_clk_arrivals,
+                                                             parasitic,
+                                                             min_coupling_ratio,
+                                                             scene, min_max);
+          if (!gates.empty()) {
+            std::string verilog_file = std::string(file_basename) + ".v";
+            Network *case_network = makeCaseNetwork(gates);
+            writeVerilog(verilog_file.c_str(), false, nullptr, case_network);
 
-          std::string spef_file = std::string(file_basename) + ".spef";
-          writeCaseSpef(gates, spef_file, case_network, min_coupling_ratio,
-                        no_timestamp, scene, min_max);
+            std::string spef_file = std::string(file_basename) + ".spef";
+            writeCaseSpef(gates, spef_file, case_network, min_coupling_ratio,
+                          no_timestamp, scene, min_max);
 
-          delete case_network;
+            delete case_network;
+          }
         }
+        else
+          report_->warn(2184, "Net {} coupling capacitance < min_coupling_sum_ratio.",
+                        sdc_network_->pathName(net));
       }
+      else
+        report_->warn(2185, "Net {} has not parastiic network.",
+                      sdc_network_->pathName(net));
     }
   }
+  else
+    report_->warn(2188, "No driver found for net {}.",
+                  sdc_network_->pathName(net));
 }
 
 Network *
@@ -1268,7 +1562,7 @@ DelayNoise::ensureCasePin(NetworkReader *case_network,
 void
 DelayNoise::ensureCasePort(NetworkReader *case_network,
                            Net *case_net,
-                           PortDirection *dir)
+                           const PortDirection *dir)
 {
   Instance *case_top_inst = case_network->topInstance();
   Cell *case_top_cell = case_network->cell(case_top_inst);
@@ -1349,7 +1643,7 @@ dateTimeLocal()
   const auto now = std::chrono::system_clock::now();
   const std::time_t t = std::chrono::system_clock::to_time_t(now);
   std::tm tm{};
-#if defined(_WIN32)
+#ifdef _WIN32
   if (localtime_s(&tm, &t) != 0)
     return {};  // or handle error
 #else
@@ -1394,7 +1688,7 @@ DelayNoise::writeCaseSpePorts(Network *case_network,
   while (port_iter->hasNext()) {
     const Port *port = port_iter->next();
     std::string spef_dir = "I";
-    PortDirection *dir = case_network->direction(port);
+    const PortDirection *dir = case_network->direction(port);
     if (dir == PortDirection::input())
       spef_dir = "I";
     else if (dir->isAnyOutput())
@@ -1444,7 +1738,7 @@ DelayNoise::writeCaseSpefNetCaps(const ArcDcalcArgSeq &gates,
   NetPinIterator *net_pin_iter = network_->pinIterator(gate_net);
   while (net_pin_iter->hasNext()) {
     const Pin *load_pin = net_pin_iter->next();
-    PortDirection *dir = network_->direction(load_pin);
+    const PortDirection *dir = network_->direction(load_pin);
     std::string dir_name = dir->isAnyInput() ? "I" : "O";
     sta::print(stream, "*I {} {}\n",
                spefNodeName(load_pin),
@@ -1598,6 +1892,13 @@ DcalcResults::empty() const
     && wire_delay_map_.empty();
 }
 
+void
+DcalcResults::clear()
+{
+  wire_delay_map_.clear();
+  vertex_slew_map_.clear();
+}
+
 NetSet
 DcalcResults::nets(const Network *network) const
 {
@@ -1614,7 +1915,7 @@ float
 DcalcResults::wireDelay(Edge *wire_edge,
                         const Scene *scene,
                         const RiseFall *rf,
-                        const MinMax *min_max)
+                        const MinMax *min_max) const
 {
   auto itr = wire_delay_map_.find(wire_edge);
   if (itr == wire_delay_map_.end())
@@ -1632,7 +1933,7 @@ DcalcResults::wireDelay(Edge *wire_edge,
                         const MinMax *min_max,
                         // Return values.
                         float &wire_delay,
-                        bool &exists)
+                        bool &exists) const
 {
   auto itr = wire_delay_map_.find(wire_edge);
   if (itr == wire_delay_map_.end()) {
@@ -1663,13 +1964,13 @@ float
 DcalcResults::loadSlew(Vertex *load_vertex,
                        const Scene *scene,
                        const RiseFall *rf,
-                       const MinMax *min_max)
+                       const MinMax *min_max) const
 {
   auto itr = vertex_slew_map_.find(load_vertex);
   if (itr == vertex_slew_map_.end())
     return 0.0;
   else {
-    std::vector<RiseFallMinMax> &load_slews = itr->second;
+    const std::vector<RiseFallMinMax> &load_slews = itr->second;
     const RiseFallMinMax &slews = load_slews[scene->index()];
     return slews.value(rf, min_max);
   }
@@ -1682,7 +1983,7 @@ DcalcResults::loadSlew(Vertex *load_vertex,
                        const MinMax *min_max,
                        // Return values.
                        float &slew,
-                       bool &exists)
+                       bool &exists) const
 {
   auto itr = vertex_slew_map_.find(load_vertex);
   if (itr == vertex_slew_map_.end()) {
@@ -1690,7 +1991,7 @@ DcalcResults::loadSlew(Vertex *load_vertex,
     exists = false;
   }
   else {
-    std::vector<RiseFallMinMax> &load_slews = itr->second;
+    const std::vector<RiseFallMinMax> &load_slews = itr->second;
     const RiseFallMinMax &slews = load_slews[scene->index()];
     slews.value(rf, min_max, slew, exists);
   }

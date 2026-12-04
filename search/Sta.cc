@@ -26,6 +26,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <functional>
 #include <map>
 #include <string>
 #include <utility>
@@ -66,6 +67,7 @@
 #include "Levelize.hh"
 #include "Liberty.hh"
 #include "LibertyClass.hh"
+#include "LibertyGenClk.hh"
 #include "LibertyWriter.hh"
 #include "Machine.hh"
 #include "MakeConcreteNetwork.hh"
@@ -125,6 +127,8 @@ libertyPortCapsEqual(const LibertyPort *port1,
 static bool
 hasDisabledArcs(Edge *edge,
                 const Mode *mode);
+static bool
+hasLibertyGenClks(Network *network);
 static InstanceSet
 pinInstances(PinSet &pins,
              const Network *network);
@@ -142,17 +146,22 @@ pinInstances(PinSet &pins,
 class StaDelayCalcObserver : public DelayCalcObserver
 {
 public:
-  StaDelayCalcObserver(Search *search);
+  StaDelayCalcObserver(Search *search,
+                       Power *power);
   void delayChangedFrom(Vertex *vertex) override;
   void delayChangedTo(Vertex *vertex) override;
   void checkDelayChangedTo(Vertex *vertex) override;
+  void delaysChanged() override;
 
 private:
   Search *search_;
+  Power *power_;
 };
 
-StaDelayCalcObserver::StaDelayCalcObserver(Search *search) :
-  search_(search)
+StaDelayCalcObserver::StaDelayCalcObserver(Search *search,
+                                           Power *power) :
+  search_(search),
+  power_(power)
 {
 }
 
@@ -172,6 +181,13 @@ void
 StaDelayCalcObserver::checkDelayChangedTo(Vertex *vertex)
 {
   search_->requiredInvalid(vertex);
+}
+
+// Power depends on slews and load capacitances.
+void
+StaDelayCalcObserver::delaysChanged()
+{
+  power_->powerInvalid();
 }
 
 ////////////////////////////////////////////////////////////////
@@ -308,7 +324,7 @@ Sta::makeComponents()
 void
 Sta::makeObservers()
 {
-  graph_delay_calc_->setObserver(new StaDelayCalcObserver(search_));
+  graph_delay_calc_->setObserver(new StaDelayCalcObserver(search_, power_));
   for (Mode *mode : modes_)
     mode->sim()->setObserver(new StaSimObserver(this));
   levelize_->setObserver(new StaLevelizeObserver(search_, graph_delay_calc_));
@@ -550,6 +566,8 @@ Sta::clear()
 {
   clearNonSdc();
   power_->clear();
+  arc_delay_calc_->clear();
+  delay_noise_->clear();
   for (Mode *mode : modes_)
     mode->sdc()->clear();
   // ---- OpenROAD fork: analysis_corner support (begin) ----
@@ -620,23 +638,41 @@ Sta::setCmdMode(std::string_view mode_name)
     cmd_mode_ = mode;
   }
   else {
-    if (modes_.size() == 1 && modes_[0]->name() == "default") {
-      // No need for default mode if one is defined.
-      delete modes_[0];
-      mode_name_map_.clear();
-      modes_.clear();
+    const Mode *mode_default = findMode("default");
+    if (mode_default && modes_.size() == 1) {
+      bool scene_refs_mode_default = false;
+      for (Scene *scene : scenes_) {
+        if (scene->mode() == mode_default
+            && scene->name() != "default") {
+          report_->warn(1562, "Scene {} references default mode.", scene->name());
+          scene_refs_mode_default = true;
+        }
+      }
+      if (!scene_refs_mode_default) {
+        // No need for default mode if one is defined and no scene references it.
+        delete modes_[0];
+        mode_name_map_.clear();
+        modes_.clear();
+      }
     }
-    Mode *mode = new Mode(mode_name, mode_name_map_.size(), this);
-    mode_name_map_[std::string(mode_name)] = mode;
-    modes_.push_back(mode);
-    mode->sim()->setMode(mode);
-    mode->sim()->setObserver(new StaSimObserver(this));
+    Mode *mode = makeMode(mode_name);
     cmd_mode_ = mode;
 
     if (scenes_.size() == 1 && scenes_[0]->name() == "default")
       scenes_[0]->setMode(mode);
     updateComponentsState();
   }
+}
+
+Mode *
+Sta::makeMode(std::string_view mode_name)
+{
+  Mode *mode = new Mode(mode_name, mode_name_map_.size(), this);
+  mode_name_map_[std::string(mode_name)] = mode;
+  modes_.push_back(mode);
+  mode->sim()->setMode(mode);
+  mode->sim()->setObserver(new StaSimObserver(this));
+  return mode;
 }
 
 Mode *
@@ -729,12 +765,10 @@ Sta::setCurrentInstance(Instance *inst)
 
 LibertyLibrary *
 Sta::readLiberty(std::string_view filename,
-                 Scene *scene,
-                 const MinMaxAll *min_max,
                  bool infer_latches)
 {
   Stats stats(debug_, report_);
-  LibertyLibrary *library = readLibertyFile(filename, scene, min_max, infer_latches);
+  LibertyLibrary *library = readLibertyFile(filename, infer_latches);
   if (library
       // The default library is the first library read.
       // This corresponds to a link_path of '*'.
@@ -749,28 +783,19 @@ Sta::readLiberty(std::string_view filename,
 
 LibertyLibrary *
 Sta::readLibertyFile(std::string_view filename,
-                     Scene *scene,
-                     const MinMaxAll *min_max,
                      bool infer_latches)
 {
   LibertyLibrary *liberty = sta::readLibertyFile(filename, infer_latches, network_);
   if (liberty) {
-    // Don't map liberty cells if they are redefined by reading another
-    // library with the same cell names.
-    readLibertyAfter(liberty, scene, min_max);
+    if (cmd_scene_->name() == "default") {
+      for (const MinMax *min_max : MinMax::range())
+        cmd_scene_->addLiberty(liberty, min_max);
+      LibertyLibrary::makeSceneMap(liberty, cmd_scene_, MinMaxAll::minMax(),
+                                   network_, report_);
+    }
     network_->readLibertyAfter(liberty);
   }
   return liberty;
-}
-
-void
-Sta::readLibertyAfter(LibertyLibrary *liberty,
-                      Scene *scene,
-                      const MinMaxAll *min_max)
-{
-  for (const MinMax *mm : min_max->range())
-    scene->addLiberty(liberty, mm);
-  LibertyLibrary::makeSceneMap(liberty, scene, min_max, network_, report_);
 }
 
 bool
@@ -1231,11 +1256,13 @@ Sta::makeClock(std::string_view name,
                std::string_view comment,
                const Mode *mode)
 {
-  mode->sdc()->makeClock(name, pins, add_to_pins, period, waveform, comment);
+  Clock *clk = mode->sdc()->makeClock(name, pins, add_to_pins, period,
+                                      waveform, comment);
   update_genclks_ = true;
   search_->arrivalsInvalid();
   power_->activitiesInvalid();
   mode->clkNetwork()->clkPinsInvalid();
+  makeLibertyGeneratedClocks(clk, mode);
 }
 
 void
@@ -1254,13 +1281,16 @@ Sta::makeGeneratedClock(std::string_view name,
                         std::string_view comment,
                         const Mode *mode)
 {
-  mode->sdc()->makeGeneratedClock(name, pins, add_to_pins, src_pin, master_clk,
-                                  divide_by, multiply_by, duty_cycle, invert,
-                                  combinational, edges, edge_shifts, comment);
+  Clock *clk = mode->sdc()->makeGeneratedClock(name, pins, add_to_pins, src_pin,
+                                               master_clk, divide_by,
+                                               multiply_by, duty_cycle, invert,
+                                               combinational, edges,
+                                               edge_shifts, comment);
   update_genclks_ = true;
   search_->arrivalsInvalid();
   power_->activitiesInvalid();
   mode->clkNetwork()->clkPinsInvalid();
+  makeLibertyGeneratedClocks(clk, mode);
 }
 
 void
@@ -2021,6 +2051,8 @@ Sta::removeCaseAnalysis(Pin *pin,
   // fails.  This could be handled incrementally by invalidating delays
   // on the output of gates one level downstream.
   delaysInvalid();
+  // Activities through the pin change too.
+  power_->activitiesInvalid();
 }
 
 void
@@ -2040,16 +2072,11 @@ Sta::setInputDelay(const Pin *pin,
                      network_latency_included, min_max, add, delay);
 
   search_->arrivalInvalid(pin);
-  if (ref_pin) {
+  if (ref_pin && graph_) {
     // reference pins make graph edges from the ref pin to the input pin.
-    if (graph_) {
-      Vertex *vertex, *bidirect_vertex;
-      graph_->pinVertices(ref_pin, vertex, bidirect_vertex);
-      if (vertex)
-        levelize_->relevelizeFrom(vertex);
-      if (bidirect_vertex)
-        levelize_->relevelizeFrom(bidirect_vertex);
-    }
+    graph_->verticesApply(ref_pin, [this] (Vertex *vertex) {
+      levelize_->relevelizeFrom(vertex);
+    });
   }
 }
 
@@ -2174,13 +2201,6 @@ Sta::makeGroupPath(std::string_view name,
 {
   sdc->makeGroupPath(name, is_default, from, thrus, to, comment);
   search_->arrivalsInvalid();
-}
-
-bool
-Sta::isGroupPathName(std::string_view group_name,
-                     const Sdc *sdc)
-{
-  return isPathGroupName(group_name, sdc);
 }
 
 bool
@@ -2353,6 +2373,10 @@ Sta::checkTiming(const Mode *mode,
     searchPreamble();
     search_->findAllArrivals();
   }
+  else if (reg_no_clks)
+    // An unclocked register is one no clock arrival reaches on its
+    // launch edge.
+    ensureClkArrivals();
   else {
     ensureGraph();
     ensureLevelized();
@@ -2633,6 +2657,11 @@ Sta::setClkThruTristateEnabled(bool enable)
 void
 Sta::makeDefaultScene()
 {
+  scenes_.clear();
+  scene_name_map_.clear();
+  modes_.clear();
+  mode_name_map_.clear();
+
   std::string name("default");
   StringSeq scene_names;
   scene_names.emplace_back(name);
@@ -2644,32 +2673,10 @@ Sta::makeDefaultScene()
   mode->sim()->setMode(mode);
   mode->sim()->setObserver(new StaSimObserver(this));
 
-  deleteScenes();
   makeScene(name, mode, parasitics);
 
   cmd_scene_ = scenes_[0];
   cmd_mode_ = mode;
-}
-
-// define_corners (before read_liberty).
-void
-Sta::makeScenes(const StringSeq &scene_names)
-{
-  if (scene_names.size() > scene_count_max)
-    report_->error(1553, "maximum scene count exceeded");
-  Parasitics *parasitics = findParasitics("default");
-  Mode *mode = modes_[0];
-  mode->sdc()->makeSceneBefore();
-  mode->clear();
-
-  deleteScenes();
-  for (const std::string &name : scene_names)
-    makeScene(name, mode, parasitics);
-
-  cmd_scene_ = scenes_[0];
-  updateComponentsState();
-  if (graph_)
-    graph_->delayCountChanged();
 }
 
 void
@@ -2681,29 +2688,27 @@ Sta::makeScene(const std::string &name,
                const std::string &spef_max_file)
 {
   Mode *mode = findMode(mode_name);
-  if (mode) {
-    Parasitics *parasitics_default = findParasitics("default");
-    Parasitics *parasitics_min = parasitics_default;
-    Parasitics *parasitics_max = parasitics_default;
-    if (!spef_min_file.empty() && !spef_max_file.empty()) {
-      parasitics_min = findParasitics(spef_min_file);
-      parasitics_max = findParasitics(spef_max_file);
-      if (parasitics_min == nullptr)
-        report_->error(1558, "Spef file {} not found.", spef_min_file);
-      if (parasitics_max == nullptr && spef_max_file != spef_min_file)
-        report_->error(1559, "Spef file {} not found.", spef_max_file);
-    }
-
-    mode->sdc()->makeSceneBefore();
-    Scene *scene = makeScene(name, mode, parasitics_min, parasitics_max);
-    updateComponentsState();
-    if (graph_)
-      graph_->delayCountChanged();
-    updateSceneLiberty(scene, liberty_min_files, liberty_max_files);
-    cmd_scene_ = scene;
+  if (mode == nullptr) 
+    mode = makeMode(mode_name);
+  Parasitics *parasitics_default = findParasitics("default");
+  Parasitics *parasitics_min = parasitics_default;
+  Parasitics *parasitics_max = parasitics_default;
+  if (!spef_min_file.empty() && !spef_max_file.empty()) {
+    parasitics_min = findParasitics(spef_min_file);
+    parasitics_max = findParasitics(spef_max_file);
+    if (parasitics_min == nullptr)
+      report_->error(1558, "Spef file {} not found.", spef_min_file);
+    if (parasitics_max == nullptr && spef_max_file != spef_min_file)
+      report_->error(1559, "Spef file {} not found.", spef_max_file);
   }
-  else
-    report_->error(1572, "mode {} not found.", mode_name);
+
+  mode->sdc()->makeSceneBefore();
+  Scene *scene = makeScene(name, mode, parasitics_min, parasitics_max);
+  updateComponentsState();
+  if (graph_)
+    graph_->delayCountChanged();
+  updateSceneLiberty(scene, liberty_min_files, liberty_max_files);
+  cmd_scene_ = scene;
 }
 
 Scene *
@@ -2718,25 +2723,18 @@ Sta::makeScene(const std::string &name,
   return scene;
 }
 
-void
-Sta::deleteScenes()
-{
-  for (Scene *scene : scenes_) {
-    scene->mode()->removeScene(scene);
-    delete scene;
-  }
-  scenes_.clear();
-  scene_name_map_.clear();
-}
-
 Scene *
 Sta::makeScene(const std::string &name,
                Mode *mode,
                Parasitics *parasitics_min,
                Parasitics *parasitics_max)
 {
-  if (scenes_.size() == 1 && findScene("default"))
-    deleteScenes();
+  Scene *scene_default = findScene("default");
+  if (scenes_.size() == 1 && scene_default) {
+    scene_default->mode()->removeScene(scene_default);
+    scenes_.clear();
+    scene_name_map_.clear();
+  }
 
   Scene *scene = new Scene(name, scenes_.size(), mode,
                            parasitics_min, parasitics_max);
@@ -2848,6 +2846,20 @@ Sta::makeSceneSeq(Scene *scene) const
   return scenes;
 }
 
+void
+Sta::makeScenes(const SceneSeq &scenes)
+{
+  Scene *scene_default = findScene("default");
+  scene_default->mode()->removeScene(scene_default);
+  scenes_.clear();
+  scene_name_map_.clear();
+
+  Mode *mode_default = findMode("default");
+  Parasitics *parasitics_default = findParasitics("default");
+  for (const Scene *scene : scenes)
+    makeScene(scene->name(), mode_default, parasitics_default);
+}
+
 ////////////////////////////////////////////////////////////////
 
 // from/thrus/to are owned and deleted by Search.
@@ -2945,9 +2957,10 @@ Sta::makeReportPathField(std::string_view name,
                          size_t width,
                          bool left_justify,
                          Unit *unit,
-                         const ReportFieldGetValue &get_value)
+                         ReportFieldGetValue get_value)
 {
-  report_path_->makeField(name, name_abrev, title, width, left_justify, unit, get_value);
+  report_path_->makeField(name, name_abrev, title, width, left_justify, unit,
+                          std::move(get_value));
 }
 
 void
@@ -3061,12 +3074,14 @@ Sta::delaysInvalid() const
 {
   graph_delay_calc_->delaysInvalid();
   search_->arrivalsInvalid();
+  delay_noise_->noiseDelaysInvalid();
 }
 
 void
 Sta::arrivalsInvalid()
 {
   search_->arrivalsInvalid();
+  delay_noise_->noiseDelaysInvalid();
 }
 
 void
@@ -3206,16 +3221,12 @@ Sta::arrival(const Pin *pin,
              const MinMax *min_max)
 {
   ensureGraph();
-  Vertex *vertex, *bidirect_vertex;
-  graph_->pinVertices(pin, vertex, bidirect_vertex);
   Arrival worst_arrival = min_max->initValue();
-  if (vertex)
-    worst_arrival = arrival(vertex, rf, scenes_, min_max);
-  if (bidirect_vertex) {
-    Arrival arrival2 = arrival(bidirect_vertex, rf, scenes_, min_max);
-    if (delayGreater(arrival2, worst_arrival, min_max, this))
-      worst_arrival = arrival2;
-  }
+  graph_->verticesApply(pin, [this, rf, min_max, &worst_arrival] (Vertex *vertex) {
+    Arrival arrival1 = arrival(vertex, rf, scenes_, min_max);
+    if (delayGreater(arrival1, worst_arrival, min_max, this))
+      worst_arrival = arrival1;
+  });
   return worst_arrival;
 }
 
@@ -3321,16 +3332,12 @@ Sta::slack(const Pin *pin,
            const MinMax *min_max)
 {
   ensureGraph();
-  Vertex *vertex, *bidirect_drvr_vertex;
-  graph_->pinVertices(pin, vertex, bidirect_drvr_vertex);
   Slack min_slack = MinMax::min()->initValue();
-  if (vertex)
-    min_slack = slack(vertex, rf, scenes, min_max);
-  if (bidirect_drvr_vertex) {
-    Slack slack1 = slack(bidirect_drvr_vertex, rf, scenes, min_max);
+  graph_->verticesApply(pin, [this, rf, &scenes, min_max, &min_slack] (Vertex *vertex) {
+    Slack slack1 = slack(vertex, rf, scenes, min_max);
     if (delayLess(slack1, min_slack, this))
       min_slack = slack1;
-  }
+  });
   return min_slack;
 }
 
@@ -3505,14 +3512,11 @@ Sta::reportDelaysWrtClks(const Pin *pin,
                          const PathDelayFunc &get_path_delay)
 {
   ensureGraph();
-  Vertex *vertex, *bidir_vertex;
-  graph_->pinVertices(pin, vertex, bidir_vertex);
-  if (vertex)
+  graph_->verticesApply(pin, [this, scene, report_variance, digits, find_required,
+                              &get_path_delay] (Vertex *vertex) {
     reportDelaysWrtClks(vertex, scene, report_variance, digits,
                         find_required, get_path_delay);
-  if (bidir_vertex)
-    reportDelaysWrtClks(vertex, scene, report_variance, digits,
-                        find_required, get_path_delay);
+  });
 }
 
 void
@@ -3743,7 +3747,7 @@ void
 Sta::setArcDelayCalc(std::string_view delay_calc_name)
 {
   delete arc_delay_calc_;
-  arc_delay_calc_ = makeDelayCalc(std::string(delay_calc_name), sta_);
+  arc_delay_calc_ = makeDelayCalc(delay_calc_name, sta_);
   // Update pointers to arc_delay_calc.
   updateComponentsState();
   delaysInvalid();
@@ -3933,6 +3937,103 @@ Sta::updateGeneratedClks()
   update_genclks_ = false;
 }
 
+static bool
+hasLibertyGenClks(Network *network)
+{
+  LibertyLibraryIterator *lib_iter = network->libertyLibraryIterator();
+  while (lib_iter->hasNext()) {
+    LibertyLibrary *lib = lib_iter->next();
+    LibertyCellIterator cell_iter(lib);
+    while (cell_iter.hasNext()) {
+      LibertyCell *cell = cell_iter.next();
+      if (!cell->libertyGenClks().empty()) {
+        delete lib_iter;
+        return true;
+      }
+    }
+  }
+  delete lib_iter;
+  return false;
+}
+
+void
+Sta::makeLibertyGeneratedClocks(Clock *clk,
+                                const Mode *mode)
+{
+  Network *network = network_;
+  // ensureClkNetwork() levelizes. Skip that when no Liberty generated
+  // clocks exist so create_clock does not build the graph before
+  // set_input_delay -reference_pin can add ref_pin edges.
+  if (network->defaultLibertyLibrary() && hasLibertyGenClks(network)) {
+    Sdc *sdc = mode->sdc();
+    clkPinsInvalid(mode);
+    ensureClkNetwork(mode);
+    const PinSet *clk_pins = pins(clk, mode);
+    if (clk_pins) {
+      // Copy before makeGeneratedClock invalidates the clock-network pin set.
+      PinSet clk_network_pins(*clk_pins);
+
+      LeafInstanceIterator *inst_iter = network->leafInstanceIterator();
+      while (inst_iter->hasNext()) {
+        Instance *inst = inst_iter->next();
+        LibertyCell *cell = network->libertyCell(inst);
+        if (cell && !cell->libertyGenClks().empty()) {
+          for (LibertyGenClk *gen_clk : cell->libertyGenClks()) {
+            Pin *master_pin = network->findPin(inst, gen_clk->masterPin());
+            if (master_pin && clk_network_pins.contains(master_pin)) {
+              std::string inst_path = network->pathName(inst);
+              std::string gen_clk_name = sta::format("{}/{}", inst_path,
+                                                    gen_clk->clockPin());
+              debugPrint(debug_, "libgenclk", 1,
+                         "Creating generated clock {} from clock {} in instance {}",
+                         gen_clk_name, clk->name(), inst_path);
+
+              Pin *clk_out_pin = network->findPin(inst, gen_clk->clockPin());
+              PinSet clk_pins_out(network);
+              if (clk_out_pin)
+                clk_pins_out.insert(clk_out_pin);
+
+              IntSeq edges_copy;
+              if (gen_clk->edges())
+                edges_copy = *gen_clk->edges();
+              FloatSeq edge_shifts_copy;
+              if (gen_clk->edgeShifts())
+                edge_shifts_copy = *gen_clk->edgeShifts();
+
+              int divide_by = edges_copy.empty() ? gen_clk->dividedBy() : 0;
+              int multiply_by = edges_copy.empty() ? gen_clk->multipliedBy() : 0;
+              if (divide_by == 1 && multiply_by > 1)
+                divide_by = 0;
+
+              Clock *lib_gen_clk = sdc->makeGeneratedClock(gen_clk_name,
+                                                          clk_pins_out,
+                                                          true,
+                                                          master_pin,
+                                                          clk,
+                                                          divide_by,
+                                                          multiply_by,
+                                                          gen_clk->dutyCycle(),
+                                                          gen_clk->invert(),
+                                                          false,
+                                                          edges_copy,
+                                                          edge_shifts_copy,
+                                                          "");
+              update_genclks_ = true;
+              search_->arrivalsInvalid();
+              power_->activitiesInvalid();
+              mode->clkNetwork()->clkPinsInvalid();
+              // Nested Liberty generated clocks may hang off this new clock.
+              makeLibertyGeneratedClocks(lib_gen_clk, mode);
+            }
+          }
+        }
+      }
+      delete inst_iter;
+      updateGeneratedClks();
+    }
+  }
+}
+
 Level
 Sta::vertexLevel(Vertex *vertex)
 {
@@ -4004,62 +4105,363 @@ Sta::clkInfoCount() const
   return search_->clkInfoCount();
 }
 
+////////////////////////////////////////////////////////////////
+
 void
-Sta::setArcDelay(Edge *edge,
-                 TimingArc *arc,
-                 const Scene *scene,
-                 const MinMaxAll *min_max,
-                 ArcDelay delay)
+Sta::setAnnotatedDelay(const PinSeq &from_pins,
+                       const PinSeq &to_pins,
+                       const RiseFallBoth *to_rf,
+                       const Mode *mode,
+                       const MinMaxAll *min_max,
+                       ArcDelay delay,
+                       bool cell,
+                       bool net)
 {
   ensureGraph();
-  for (const MinMax *mm : min_max->range()) {
-    DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(mm);
-    graph_->setArcDelay(edge, arc, ap_index, delay);
-    // Don't let delay calculation clobber the value.
-    graph_->setArcDelayAnnotated(edge, arc, ap_index, true);
+  if (cell) {
+    if (!from_pins.empty()) {
+      const Instance *inst = cmd_network_->instance(from_pins[0]);
+      for (const Pin *pin : from_pins)
+        if (cmd_network_->instance(pin) != inst)
+          report_->error(2505,"set_assigned_delay pin {} is not attached to instance {}.",
+                         cmd_network_->pathName(pin),
+                         cmd_network_->pathName(inst));
+      for (const Pin *pin : to_pins)
+        if (cmd_network_->instance(pin) != inst)
+          report_->error(2506, "set_assigned_delay pin {} is not attached to instance {}",
+                         cmd_network_->pathName(pin),
+                         cmd_network_->pathName(inst));
+    }
   }
-  if (edge->role()->isTimingCheck())
-    search_->requiredInvalid(edge->to(graph_));
-  else {
-    search_->arrivalInvalid(edge->to(graph_));
-    search_->requiredInvalid(edge->from(graph_));
+  else if (!net)
+    report_->error(2508, "set_assigned_delay -cell or -net required.");
+
+  for (const Pin *from_pin : from_pins) {
+    Vertex *from_vertex;
+    Vertex *from_bidirect;
+    graph_->pinVertices(from_pin, from_vertex, from_bidirect);
+    for (Vertex *vertex : {from_vertex, from_bidirect}) {
+      if (vertex) {
+        for (const Pin *to_pin : to_pins)
+          graph_->verticesApply(to_pin, [&](Vertex *to) {
+            if (!setAnnotatedDelay(vertex, to, to_rf, mode, min_max, delay))
+              report_->error(2509, "set_assigned_delay no timing arcs "
+                             "found between from/to pins.");
+          });
+      }
+    }
   }
 }
 
 void
-Sta::setAnnotatedSlew(Vertex *vertex,
-                      const Scene *scene,
+Sta::setAssignedCheck(const PinSeq &from_pins,
+                      const RiseFallBoth *from_rf,
+                      const PinSeq &to_pins,
+                      const RiseFallBoth *to_rf,
+                      const TimingRole *role,
+                      const MinMaxAll *min_max,
+                      const std::string &cond,
+                      const Mode *mode,
+                      ArcDelay check)
+{
+  ensureGraph();
+  for (const Pin *from_pin : from_pins) {
+    Vertex *from_vertex;
+    Vertex *from_bidirect;
+    graph_->pinVertices(from_pin, from_vertex, from_bidirect);
+    for (Vertex *from : {from_vertex, from_bidirect}) {
+      if (from)
+        for (const Pin *to_pin : to_pins) {
+          Vertex *to_vertex;
+          Vertex *to_bidirect;
+          graph_->pinVertices(to_pin, to_vertex, to_bidirect);
+          for (Vertex *to : {to_vertex, to_bidirect}) {
+            if (to) {
+              bool matched = false;
+              VertexOutEdgeIterator edge_iter(from, graph_);
+              while (edge_iter.hasNext()) {
+                Edge *edge = edge_iter.next();
+                if (edge->to(graph_) == to)
+                  for (TimingArc *arc : edge->timingArcSet()->arcs())
+                    if (from_rf->matches(arc->fromEdge()->asRiseFall())
+                        && to_rf->matches(arc->toEdge()->asRiseFall())
+                        && arc->role() == role
+                        && (cond.empty()
+                            || arc->set()->sdfCond() == cond)) {
+                      setAnnotatedDelay(edge, arc, mode, min_max, check);
+                      matched = true;
+                    }
+              }
+              if (!matched)
+                report_->error(2516,
+                               "set_assigned_check no check arcs "
+                               "found between from/to pins.");
+            }
+          }
+        }
+    }
+  }
+}
+
+bool
+Sta::setAnnotatedDelay(Vertex *from_vertex,
+                       Vertex *to_vertex,
+                       const RiseFallBoth *to_rf,
+                       const Mode *mode,
+                       const MinMaxAll *min_max,
+                       ArcDelay delay)
+{
+  ensureGraph();
+  bool matched = false;
+  VertexOutEdgeIterator edge_iter(from_vertex, graph_);
+  while (edge_iter.hasNext()) {
+    Edge *edge = edge_iter.next();
+    if (edge->to(graph_) == to_vertex
+        && !edge->role()->isTimingCheck())
+      for (TimingArc *arc : edge->timingArcSet()->arcs())
+        if (to_rf == RiseFallBoth::riseFall()
+            || to_rf->matches(arc->toEdge()->asRiseFall())) {
+          setAnnotatedDelay(edge, arc, mode, min_max, delay);
+          matched = true;
+        }
+  }
+  return matched;
+}
+
+void
+Sta::setAnnotatedDelay(Edge *edge,
+                       TimingArc *arc,
+                       const Mode *mode,
+                       const MinMaxAll *min_max,
+                       ArcDelay delay)
+{
+  ensureGraph();
+  Vertex *from_vertex = edge->from(graph_);
+  Vertex *to_vertex = edge->to(graph_);
+  const Pin *from_pin = from_vertex->pin();
+  const Pin *to_pin = to_vertex->pin();
+  mode->sdc()->setAnnotatedDelay(from_pin, to_pin, arc, min_max, delay);
+  edge->setDelayAnnotated(true);
+  // Wire delays are annotated from the driver.
+  if (edge->isWire()) {
+    graph_delay_calc_->delayInvalid(from_vertex);
+    graph_delay_calc_->delayInvalid(to_vertex);
+  }
+  else
+    graph_delay_calc_->delayInvalid(to_vertex);
+  if (edge->role()->isTimingCheck())
+    search_->requiredInvalid(to_vertex);
+  else {
+    search_->arrivalInvalid(to_vertex);
+    search_->requiredInvalid(from_vertex);
+  }
+}
+
+void
+Sta::unsetAnnotatedDelay(const PinSeq &from_pins,
+                         const PinSeq &to_pins,
+                         const RiseFallBoth *to_rf,
+                         const Mode *mode,
+                         const MinMaxAll *min_max,
+                         bool cell,
+                         bool net)
+{
+  ensureGraph();
+  if (cell) {
+    if (!from_pins.empty()) {
+      const Instance *inst = cmd_network_->instance(from_pins[0]);
+      for (const Pin *pin : from_pins)
+        if (cmd_network_->instance(pin) != inst)
+          report_->error(2522, "unset_assigned_delay pin {} is not attached "
+                         "to instance {}.",
+                         cmd_network_->pathName(pin),
+                         cmd_network_->pathName(inst));
+      for (const Pin *pin : to_pins)
+        if (cmd_network_->instance(pin) != inst)
+          report_->error(2523, "unset_assigned_delay pin {} is not attached "
+                         "to instance {}.",
+                         cmd_network_->pathName(pin),
+                         cmd_network_->pathName(inst));
+    }
+  }
+  else if (!net)
+    report_->error(2524, "unset_assigned_delay -cell or -net required.");
+
+  for (const Pin *from_pin : from_pins) {
+    Vertex *from_vertex;
+    Vertex *from_bidirect;
+    graph_->pinVertices(from_pin, from_vertex, from_bidirect);
+    for (Vertex *vertex : {from_vertex, from_bidirect}) {
+      if (vertex)
+        for (const Pin *to_pin : to_pins)
+          graph_->verticesApply(to_pin, [&](Vertex *to) {
+            if (!unsetAnnotatedDelay(vertex, to, to_rf, mode, min_max))
+              report_->error(2525, "unset_assigned_delay no timing arcs "
+                             "found between from/to pins.");
+          });
+    }
+  }
+}
+
+void
+Sta::unsetAssignedCheck(const PinSeq &from_pins,
+                        const RiseFallBoth *from_rf,
+                        const PinSeq &to_pins,
+                        const RiseFallBoth *to_rf,
+                        const TimingRole *role,
+                        const MinMaxAll *min_max,
+                        const std::string &cond,
+                        const Mode *mode)
+{
+  ensureGraph();
+  for (const Pin *from_pin : from_pins) {
+    Vertex *from_vertex;
+    Vertex *from_bidirect;
+    graph_->pinVertices(from_pin, from_vertex, from_bidirect);
+    for (Vertex *from : {from_vertex, from_bidirect}) {
+      if (from)
+        for (const Pin *to_pin : to_pins) {
+          Vertex *to_vertex;
+          Vertex *to_bidirect;
+          graph_->pinVertices(to_pin, to_vertex, to_bidirect);
+          for (Vertex *to : {to_vertex, to_bidirect}) {
+            if (to) {
+              bool matched = false;
+              VertexOutEdgeIterator edge_iter(from, graph_);
+              while (edge_iter.hasNext()) {
+                Edge *edge = edge_iter.next();
+                if (edge->to(graph_) == to)
+                  for (TimingArc *arc : edge->timingArcSet()->arcs())
+                    if (from_rf->matches(arc->fromEdge()->asRiseFall())
+                        && to_rf->matches(arc->toEdge()->asRiseFall())
+                        && arc->role() == role
+                        && (cond.empty()
+                            || arc->set()->sdfCond() == cond)) {
+                      unsetAnnotatedDelay(edge, arc, mode, min_max);
+                      matched = true;
+                    }
+              }
+              if (!matched)
+                report_->error(2530, "unset_assigned_check no check arcs "
+                               "found between from/to pins.");
+            }
+          }
+        }
+    }
+  }
+}
+
+bool
+Sta::unsetAnnotatedDelay(Vertex *from_vertex,
+                         Vertex *to_vertex,
+                         const RiseFallBoth *to_rf,
+                         const Mode *mode,
+                         const MinMaxAll *min_max)
+{
+  ensureGraph();
+  bool matched = false;
+  VertexOutEdgeIterator edge_iter(from_vertex, graph_);
+  while (edge_iter.hasNext()) {
+    Edge *edge = edge_iter.next();
+    if (edge->to(graph_) == to_vertex
+        && !edge->role()->isTimingCheck())
+      for (TimingArc *arc : edge->timingArcSet()->arcs())
+        if (to_rf == RiseFallBoth::riseFall()
+            || to_rf->matches(arc->toEdge()->asRiseFall())) {
+          unsetAnnotatedDelay(edge, arc, mode, min_max);
+          matched = true;
+        }
+  }
+  return matched;
+}
+
+void
+Sta::unsetAnnotatedDelay(Edge *edge,
+                         TimingArc *arc,
+                         const Mode *mode,
+                         const MinMaxAll *min_max)
+{
+  ensureGraph();
+  Vertex *from_vertex = edge->from(graph_);
+  Vertex *to_vertex = edge->to(graph_);
+  const Pin *from_pin = from_vertex->pin();
+  const Pin *to_pin = to_vertex->pin();
+  if (mode->sdc()->removeAnnotatedDelay(from_pin, to_pin, arc, min_max)) {
+    bool annotated = false;
+    for (Mode *check_mode : modes_) {
+      if (check_mode->sdc()->hasAnnotatedDelay(from_pin, to_pin,
+                                               edge->timingArcSet()))
+        annotated = true;
+    }
+    edge->setDelayAnnotated(annotated);
+    for (const MinMax *mm : min_max->range()) {
+      for (Scene *scene : scenes()) {
+        if (scene->mode() == mode)
+          graph_->setArcDelayAnnotated(edge, arc,
+                                       scene->dcalcAnalysisPtIndex(mm),
+                                       false);
+      }
+    }
+    if (edge->isWire()) {
+      graph_delay_calc_->delayInvalid(from_vertex);
+      graph_delay_calc_->delayInvalid(to_vertex);
+    }
+    else
+      graph_delay_calc_->delayInvalid(to_vertex);
+    if (edge->role()->isTimingCheck())
+      search_->requiredInvalid(to_vertex);
+    else {
+      search_->arrivalInvalid(to_vertex);
+      search_->requiredInvalid(from_vertex);
+    }
+  }
+}
+
+////////////////////////////////////////////////////////////////
+
+void
+Sta::setAnnotatedSlew(const Pin *pin,
+                      const Mode *mode,
                       const MinMaxAll *min_max,
                       const RiseFallBoth *rf,
                       float slew)
 {
-  for (const MinMax *mm : min_max->range()) {
-    DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(mm);
-    for (const RiseFall *rf1 : rf->range()) {
-      graph_->setSlew(vertex, rf1, ap_index, slew);
-      // Don't let delay calculation clobber the value.
-      vertex->setSlewAnnotated(true, rf1, ap_index);
+  ensureGraph();
+  mode->sdc()->setAnnotatedSlew(pin, rf, min_max, slew);
+  graph_->verticesApply(pin, [this, mode, min_max, rf, slew](Vertex *vertex) {
+    vertex->setSlewAnnotated(true);
+    for (const Scene *scene : mode->scenes()) {
+      for (const MinMax *mm : min_max->range()) {
+        DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(mm);
+        for (const RiseFall *rf1 : rf->range())
+          graph_->setSlew(vertex, rf1, ap_index, slew);
+      }
     }
-  }
-  graph_delay_calc_->delayInvalid(vertex);
+    delaysInvalidFrom(vertex);
+  });
 }
 
 void
-Sta::unsetAnnotatedSlew(Vertex *vertex,
-                        const Scene *scene,
+Sta::unsetAnnotatedSlew(const Pin *pin,
+                        const Mode *mode,
                         const MinMaxAll *min_max,
                         const RiseFallBoth *rf)
 {
-  for (const MinMax *mm : min_max->range()) {
-    DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(mm);
-    for (const RiseFall *rf1 : rf->range()) {
-      vertex->setSlewAnnotated(false, rf1, ap_index);
-    }
+  ensureGraph();
+  mode->sdc()->removeAnnotatedSlew(pin, rf, min_max);
+  // The driver has to be recomputed to restore the load's slew.
+  bool annotated = false;
+  for (Mode *check_mode : modes_) {
+    if (check_mode->sdc()->hasAnnotatedSlew(pin))
+      annotated = true;
   }
-  if (vertex->isDriver(network_))
-    graph_delay_calc_->delayInvalid(vertex);
-  else
-    delaysInvalidFromFanin(vertex);
+  graph_->verticesApply(pin, [this, annotated](Vertex *vertex) {
+    vertex->setSlewAnnotated(annotated);
+    if (vertex->isDriver(network_) || vertex->isRoot())
+      graph_delay_calc_->delayInvalid(vertex);
+    else
+      delaysInvalidFromFanin(vertex);
+  });
 }
 
 void
@@ -4080,6 +4482,8 @@ Sta::writeSdf(std::string_view filename,
 void
 Sta::removeDelaySlewAnnotations()
 {
+  for (Mode *mode : modes_)
+    mode->sdc()->removeDelaySlewAnnotations();
   if (graph_) {
     graph_->removeDelaySlewAnnotations();
     delaysInvalid();
@@ -4306,12 +4710,13 @@ bool
 Sta::readSpef(std::string_view name,
               std::string_view filename,
               Instance *instance,
-              Scene *scene,  // -scene deprecated 11/20/2025
+              Scene *scene,
               const MinMaxAll *min_max,
               bool pin_cap_included,
               bool keep_coupling_caps,
               float coupling_cap_factor,
-              bool reduce)
+              bool reduce,
+              bool replace)
 {
   ensureLibLinked();
   Parasitics *parasitics = nullptr;
@@ -4322,10 +4727,10 @@ Sta::readSpef(std::string_view name,
       if (scene)
         spef_name = scene->name();
       if (min_max != MinMaxAll::minMax()) {
-        spef_name += "_";
+        spef_name += '_';
         spef_name += min_max->to_string();
       }
-      parasitics = makeConcreteParasitics(spef_name, std::string(filename));
+      parasitics = makeConcreteParasitics(spef_name, filename);
     }
     else
       parasitics = findParasitics(spef_name);
@@ -4340,12 +4745,12 @@ Sta::readSpef(std::string_view name,
   else {
     parasitics = findParasitics(std::string(name));
     if (parasitics == nullptr)
-      parasitics = makeConcreteParasitics(std::string(name), std::string(filename));
+      parasitics = makeConcreteParasitics(name, filename);
   }
 
   bool success = readSpefFile(filename, instance, pin_cap_included,
                               keep_coupling_caps, coupling_cap_factor, reduce,
-                              scene, min_max, parasitics, this);
+                              replace, scene, min_max, parasitics, this);
   delaysInvalid();
   return success;
 }
@@ -4565,6 +4970,171 @@ Sta::replaceCell(Instance *inst,
   }
 }
 
+// Move set_disable_timing on graph edges to the edges between the
+// pins that map_pin maps their ends to. Pins that do not move map
+// to themselves. Edges without a matching edge are dropped.
+static bool
+moveDisabledEdges(Sdc *sdc,
+                  Graph *graph,
+                  bool wire_edges,
+                  const std::function<const Pin* (const Pin *pin)> &map_pin)
+{
+  EdgeSeq edges;
+  for (Edge *edge : *sdc->disabledEdges()) {
+    const Pin *from = edge->from(graph)->pin();
+    const Pin *to = edge->to(graph)->pin();
+    if (edge->role()->isWire() == wire_edges
+        && (map_pin(from) != from || map_pin(to) != to))
+      edges.push_back(edge);
+  }
+  for (Edge *edge : edges) {
+    sdc->removeDisable(edge);
+    const Pin *from = map_pin(edge->from(graph)->pin());
+    const Pin *to = map_pin(edge->to(graph)->pin());
+    Vertex *from_vertex = from ? graph->pinDrvrVertex(from) : nullptr;
+    Vertex *to_vertex = to ? graph->pinLoadVertex(to) : nullptr;
+    if (from_vertex && to_vertex) {
+      VertexOutEdgeIterator edge_iter(from_vertex, graph);
+      while (edge_iter.hasNext()) {
+        Edge *to_edge = edge_iter.next();
+        if (to_edge->to(graph) == to_vertex
+            && to_edge->role() == edge->role())
+          sdc->disable(to_edge);
+      }
+    }
+  }
+  return !edges.empty();
+}
+
+static void
+updateAnnotationFlags(const Pin *pin,
+                      StaState *sta)
+{
+  Graph *graph = sta->graph();
+  if (graph) {
+    bool slew = false;
+    for (Mode *mode : sta->modes()) {
+      if (mode->sdc()->hasAnnotatedSlew(pin))
+        slew = true;
+    }
+    graph->verticesApply(pin, [slew](Vertex *vertex) {
+      vertex->setSlewAnnotated(slew);
+    });
+    auto update_edge = [sta](Edge *edge) {
+      Graph *graph = sta->graph();
+      bool delay = false;
+      const Pin *from_pin = edge->from(graph)->pin();
+      const Pin *to_pin = edge->to(graph)->pin();
+      for (Mode *mode : sta->modes()) {
+        if (mode->sdc()->hasAnnotatedDelay(from_pin, to_pin,
+                                           edge->timingArcSet()))
+          delay = true;
+      }
+      edge->setDelayAnnotated(delay);
+    };
+    graph->verticesApply(pin, [graph, &update_edge](Vertex *vertex) {
+      VertexOutEdgeIterator out_iter(vertex, graph);
+      while (out_iter.hasNext())
+        update_edge(out_iter.next());
+      VertexInEdgeIterator in_iter(vertex, graph);
+      while (in_iter.hasNext())
+        update_edge(in_iter.next());
+    });
+  }
+}
+
+// Wire edges to and from the pin move with the pin.
+void
+Sta::moveConstraints(const Pin *from,
+                     const Pin *to)
+{
+  bool moved = false;
+  for (Mode *mode : modes_) {
+    Sdc *sdc = mode->sdc();
+    moved |= sdc->moveConstraints(from, to);
+    if (graph_)
+      moved |= moveDisabledEdges(sdc, graph_, true,
+                                 [from, to](const Pin *pin) {
+                                   return pin == from ? to : pin;
+                                 });
+    // ---- OpenROAD fork: analysis_corner support (begin) ----
+    for (const auto [corner, corner_sdc] : mode->cornerSdcs()) {
+      moved |= corner_sdc->moveConstraints(from, to);
+      if (graph_)
+        moved |= moveDisabledEdges(corner_sdc, graph_, true,
+                                   [from, to](const Pin *pin) {
+                                     return pin == from ? to : pin;
+                                   });
+    }
+    // ---- OpenROAD fork: analysis_corner support (end) ----
+  }
+  if (graph_) {
+    updateAnnotationFlags(from, this);
+    updateAnnotationFlags(to, this);
+  }
+  if (moved)
+    constraintsMoved();
+}
+
+// Timing arc edges of the instance move to the arcs between the pins
+// of to with the same port names.
+void
+Sta::moveConstraints(const Instance *from,
+                     const Instance *to)
+{
+  auto map_pin = [this, from, to](const Pin *pin) {
+    const Pin *to_pin = pin;
+    if (network_->instance(pin) == from)
+      to_pin = network_->findPin(to, network_->portName(pin));
+    return to_pin;
+  };
+  bool moved = false;
+  for (Mode *mode : modes_) {
+    Sdc *sdc = mode->sdc();
+    moved |= sdc->moveConstraints(from, to);
+    if (graph_)
+      moved |= moveDisabledEdges(sdc, graph_, false, map_pin);
+    // ---- OpenROAD fork: analysis_corner support (begin) ----
+    for (const auto [corner, corner_sdc] : mode->cornerSdcs()) {
+      moved |= corner_sdc->moveConstraints(from, to);
+      if (graph_)
+        moved |= moveDisabledEdges(corner_sdc, graph_, false, map_pin);
+    }
+    // ---- OpenROAD fork: analysis_corner support (end) ----
+  }
+  if (moved)
+    constraintsMoved();
+}
+
+void
+Sta::moveConstraints(const Net *from,
+                     const Net *to)
+{
+  bool moved = false;
+  for (Mode *mode : modes_) {
+    moved |= mode->sdc()->moveConstraints(from, to);
+    // ---- OpenROAD fork: analysis_corner support (begin) ----
+    for (const auto [corner, corner_sdc] : mode->cornerSdcs())
+      moved |= corner_sdc->moveConstraints(from, to);
+    // ---- OpenROAD fork: analysis_corner support (end) ----
+  }
+  if (moved)
+    constraintsMoved();
+}
+
+void
+Sta::constraintsMoved()
+{
+  for (Mode *mode : modes_) {
+    mode->sim()->constantsInvalid();
+    mode->clkNetwork()->clkPinsInvalid();
+  }
+  update_genclks_ = true;
+  delaysInvalid();
+  search_->arrivalsInvalid();
+  power_->activitiesInvalid();
+}
+
 Net *
 Sta::makeNet(const char *name,
              Instance *parent)
@@ -4620,7 +5190,7 @@ Sta::disconnectPin(Pin *pin)
 
 void
 Sta::makePortPin(const char *port_name,
-                 PortDirection *dir)
+                 const PortDirection *dir)
 {
   ensureLinked();
   NetworkReader *network = dynamic_cast<NetworkReader *>(network_);
@@ -4690,10 +5260,20 @@ Sta::replaceEquivCellBefore(const Instance *inst,
       Pin *pin = pin_iter->next();
       LibertyPort *port = network_->libertyPort(pin);
       if (port) {
-        if (port->direction()->isAnyInput()) {
-          Vertex *vertex = graph_->pinLoadVertex(pin);
-          replaceCellPinInvalidate(port, vertex, to_cell);
-
+        const PortDirection *dir = port->direction();
+        Vertex *vertex = nullptr;
+        if (dir->isAnyInput()) {
+          vertex = graph_->pinLoadVertex(pin);
+          if (vertex)
+            replaceCellPinInvalidate(port, vertex, to_cell);
+        }
+        else if (dir->isAnyOutput()) {
+          // Force delay calculation on output pins.
+          vertex = graph_->pinDrvrVertex(pin);
+          if (vertex)
+            graph_delay_calc_->delayInvalid(vertex);
+        }
+        if (vertex) {
           // Replace the timing arc sets in the graph edges.
           VertexOutEdgeIterator edge_iter(vertex, graph_);
           while (edge_iter.hasNext()) {
@@ -4708,12 +5288,6 @@ Sta::replaceEquivCellBefore(const Instance *inst,
                 report_->critical(1563, "corresponding timing arc set not found in equiv cells");
             }
           }
-        }
-        else {
-          // Force delay calculation on output pins.
-          Vertex *vertex = graph_->pinDrvrVertex(pin);
-          if (vertex)
-            graph_delay_calc_->delayInvalid(vertex);
         }
       }
     }
@@ -4789,20 +5363,28 @@ Sta::replaceCellBefore(const Instance *inst,
                        const LibertyCell *to_cell)
 {
   if (graph_) {
-    // Delete all graph edges between instance pins.
     InstancePinIterator *pin_iter = network_->pinIterator(inst);
     while (pin_iter->hasNext()) {
       Pin *pin = pin_iter->next();
       LibertyPort *port = network_->libertyPort(pin);
-      if (port->direction()->isAnyInput()) {
-        Vertex *vertex = graph_->pinLoadVertex(pin);
-        replaceCellPinInvalidate(port, vertex, to_cell);
-
-        VertexOutEdgeIterator edge_iter(vertex, graph_);
-        while (edge_iter.hasNext()) {
-          Edge *edge = edge_iter.next();
-          if (!edge->isWire())
-            deleteEdge(edge);
+      if (port) {
+        const PortDirection *dir = port->direction();
+        Vertex *vertex = nullptr;
+        if (dir->isAnyInput()) {
+          vertex = graph_->pinLoadVertex(pin);
+          replaceCellPinInvalidate(port, vertex, to_cell);
+        }
+        else if (dir->isAnyOutput())
+          // Force delay calculation on output pins.
+          vertex = graph_->pinDrvrVertex(pin);
+        if (vertex) {
+          // Delete all graph edges between instance pins.
+          VertexOutEdgeIterator edge_iter(vertex, graph_);
+          while (edge_iter.hasNext()) {
+            Edge *edge = edge_iter.next();
+            if (!edge->isWire())
+              deleteEdge(edge);
+          }
         }
       }
     }
@@ -4990,6 +5572,26 @@ Sta::disconnectPinBefore(const Pin *pin)
   }
 }
 
+// Remove the edges of a vertex about to be deleted from
+// set_disable_timing edge disables.
+static void
+removeDisabledEdges(Vertex *vertex,
+                    Graph *graph,
+                    const ModeSeq &modes)
+{
+  for (Mode *mode : modes) {
+    Sdc *sdc = mode->sdc();
+    if (sdc->disabledEdges()->empty())
+      continue;
+    VertexInEdgeIterator in_edge_iter(vertex, graph);
+    while (in_edge_iter.hasNext())
+      sdc->removeDisable(in_edge_iter.next());
+    VertexOutEdgeIterator out_edge_iter(vertex, graph);
+    while (out_edge_iter.hasNext())
+      sdc->removeDisable(out_edge_iter.next());
+  }
+}
+
 void
 Sta::deleteEdge(Edge *edge)
 {
@@ -5005,6 +5607,8 @@ Sta::deleteEdge(Edge *edge)
     for (Mode *mode : modes_)
       mode->sdc()->clkHpinDisablesChanged(edge->from(graph_)->pin());
   }
+  for (Mode *mode : modes_)
+    mode->sdc()->removeDisable(edge);
   graph_->deleteEdge(edge);
 }
 
@@ -5033,13 +5637,17 @@ Sta::deleteNetBefore(const Net *net)
     }
     delete pin_iter;
   }
+  bool exceptions_deleted = false;
   for (Mode *mode : modes_) {
-    mode->sdc()->deleteNetBefore(net);
+    exceptions_deleted |= mode->sdc()->deleteNetBefore(net);
     // ---- OpenROAD fork: analysis_corner support (begin) ----
     for (const auto [corner, corner_sdc] : mode->cornerSdcs())
-      corner_sdc->deleteNetBefore(net);
+      exceptions_deleted |= corner_sdc->deleteNetBefore(net);
     // ---- OpenROAD fork: analysis_corner support (end) ----
   }
+  // Tags reference the deleted exceptions.
+  if (exceptions_deleted)
+    search_->arrivalsInvalid();
   for (auto [name, parasitics] : parasitics_name_map_)
     parasitics->deleteNetBefore(net);
   clk_skews_->clear();
@@ -5069,14 +5677,18 @@ Sta::deleteInstanceBefore(const Instance *inst)
 void
 Sta::deleteLeafInstanceBefore(const Instance *inst)
 {
+  bool exceptions_deleted = false;
   for (Mode *mode : modes_) {
     mode->sim()->deleteInstanceBefore(inst);
-    mode->sdc()->deleteInstanceBefore(inst);
+    exceptions_deleted |= mode->sdc()->deleteInstanceBefore(inst);
     // ---- OpenROAD fork: analysis_corner support (begin) ----
     for (const auto [corner, corner_sdc] : mode->cornerSdcs())
-      corner_sdc->deleteInstanceBefore(inst);
+      exceptions_deleted |= corner_sdc->deleteInstanceBefore(inst);
     // ---- OpenROAD fork: analysis_corner support (end) ----
   }
+  // Tags reference the deleted exceptions.
+  if (exceptions_deleted)
+    search_->arrivalsInvalid();
   clk_skews_->clear();
   power_->powerInvalid();
 }
@@ -5116,6 +5728,7 @@ Sta::deletePinBefore(const Pin *pin)
           levelize_->deleteEdgeBefore(edge);
         }
         // Deletes edges to/from vertex also.
+        removeDisabledEdges(vertex, graph_, modes_);
         graph_->deleteVertex(vertex);
       }
     }
@@ -5139,6 +5752,7 @@ Sta::deletePinBefore(const Pin *pin)
           levelize_->deleteEdgeBefore(edge);
         }
         // Deletes edges to/from vertex also.
+        removeDisabledEdges(vertex, graph_, modes_);
         graph_->deleteVertex(vertex);
       }
     }
@@ -5149,26 +5763,56 @@ Sta::deletePinBefore(const Pin *pin)
         levelize_->deleteVertexBefore(vertex);
         graph_delay_calc_->deleteVertexBefore(vertex);
         search_->deleteVertexBefore(vertex);
+        removeDisabledEdges(vertex, graph_, modes_);
         graph_->deleteVertex(vertex);
       }
     }
   }
+  deletePinConstraintsBefore(pin);
+}
 
+// Delete the SDC constraints on the pin in every mode.
+void
+Sta::deletePinConstraintsBefore(const Pin *pin)
+{
   bool port_delay_deleted = false;
+  bool exceptions_deleted = false;
+  bool constant_deleted = false;
+  bool clk_deleted = false;
   for (const Mode *mode : modes_) {
     port_delay_deleted |= mode->sdc()->hasPortDelays(pin);
-    mode->sdc()->deletePinBefore(pin);
+    // Generated clocks sourced from the pin are removed.
+    clk_deleted |= std::ranges::any_of(mode->sdc()->clocks(),
+                                       [pin](const Clock *clk) {
+                                         return clk->srcPin() == pin;
+                                       });
+    bool has_logic_value = mode->sdc()->hasLogicValue(pin);
+    exceptions_deleted |= mode->sdc()->deletePinBefore(pin);
     // ---- OpenROAD fork: analysis_corner support (begin) ----
     for (const auto [corner, corner_sdc] : mode->cornerSdcs())
-      corner_sdc->deletePinBefore(pin);
+      exceptions_deleted |= corner_sdc->deletePinBefore(pin);
     // ---- OpenROAD fork: analysis_corner support (end) ----
     mode->sim()->deletePinBefore(pin);
+    // Constants propagated from the pin's case/logic value are stale.
+    if (has_logic_value)
+      mode->sim()->constantsInvalid();
+    constant_deleted |= has_logic_value;
     mode->clkNetwork()->deletePinBefore(pin);
   }
+  // Constants disable edges, so invalidate all delays as in removeCaseAnalysis.
+  if (constant_deleted)
+    delaysInvalid();
   power_->deletePinBefore(pin);
-  // Tags on pins downstream from input delays reference the input delay.
-  if (port_delay_deleted)
+  // Tags on pins downstream from input delays reference the input delay,
+  // and tags reference exceptions.
+  if (port_delay_deleted || exceptions_deleted)
     search_->arrivalsInvalid();
+  if (clk_deleted) {
+    for (const Mode *mode : modes_)
+      mode->clkNetwork()->clkPinsInvalid();
+    update_genclks_ = true;
+    power_->activitiesInvalid();
+  }
 }
 
 void
@@ -5198,11 +5842,9 @@ void
 Sta::delaysInvalidFrom(const Pin *pin)
 {
   if (graph_) {
-    Vertex *vertex, *bidirect_drvr_vertex;
-    graph_->pinVertices(pin, vertex, bidirect_drvr_vertex);
-    delaysInvalidFrom(vertex);
-    if (bidirect_drvr_vertex)
-      delaysInvalidFrom(bidirect_drvr_vertex);
+    graph_->verticesApply(pin, [this] (Vertex *vertex) {
+      delaysInvalidFrom(vertex);
+    });
   }
 }
 
@@ -5220,11 +5862,9 @@ Sta::delaysInvalidFromFanin(const Port *port)
   if (graph_) {
     Instance *top_inst = network_->topInstance();
     Pin *pin = network_->findPin(top_inst, port);
-    Vertex *vertex, *bidirect_drvr_vertex;
-    graph_->pinVertices(pin, vertex, bidirect_drvr_vertex);
-    delaysInvalidFromFanin(vertex);
-    if (bidirect_drvr_vertex)
-      delaysInvalidFromFanin(bidirect_drvr_vertex);
+    graph_->verticesApply(pin, [this] (Vertex *vertex) {
+      delaysInvalidFromFanin(vertex);
+    });
   }
 }
 
@@ -5232,12 +5872,9 @@ void
 Sta::delaysInvalidFromFanin(const Pin *pin)
 {
   if (graph_) {
-    Vertex *vertex, *bidirect_drvr_vertex;
-    graph_->pinVertices(pin, vertex, bidirect_drvr_vertex);
-    if (vertex)
+    graph_->verticesApply(pin, [this] (Vertex *vertex) {
       delaysInvalidFromFanin(vertex);
-    if (bidirect_drvr_vertex)
-      delaysInvalidFromFanin(bidirect_drvr_vertex);
+    });
   }
 }
 
@@ -5249,12 +5886,9 @@ Sta::delaysInvalidFromFanin(const Net *net)
     while (pin_iter->hasNext()) {
       const Pin *pin = pin_iter->next();
       if (!network_->isHierarchical(pin)) {
-        Vertex *vertex, *bidirect_drvr_vertex;
-        graph_->pinVertices(pin, vertex, bidirect_drvr_vertex);
-        if (vertex)
+        graph_->verticesApply(pin, [this] (Vertex *vertex) {
           delaysInvalidFrom(vertex);
-        if (bidirect_drvr_vertex)
-          delaysInvalidFrom(bidirect_drvr_vertex);
+        });
       }
     }
     delete pin_iter;
@@ -5523,7 +6157,7 @@ Sta::findFaninPins(Vertex *vertex,
                    SearchPred &pred,
                    const Mode *mode)
 {
-  VertexSet visited = makeVertexSet(this);
+  VertexSet visited(graph_);
   findFaninPins(vertex, flat, inst_levels, pin_levels, visited, &pred, 0, 0, mode);
   for (Vertex *visited_vertex : visited) {
     Pin *visited_pin = visited_vertex->pin();
@@ -5624,7 +6258,7 @@ Sta::findFanoutPins(Vertex *vertex,
                     SearchPred &pred,
                     const Mode *mode)
 {
-  VertexSet visited = makeVertexSet(this);
+  VertexSet visited(graph_);
   findFanoutPins(vertex, flat, inst_levels, pin_levels, visited, &pred, 0, 0, mode);
   for (Vertex *visited_vertex : visited) {
     Pin *visited_pin = visited_vertex->pin();
@@ -6243,39 +6877,47 @@ Sta::activity(const Pin *pin,
 
 void
 Sta::annotateNoiseDelays(float min_coupling_sum_ratio,
-                          float min_coupling_ratio,
-                          const Scene *scene,
-                          const MinMaxAll *min_max)
+                         float min_coupling_ratio,
+                         const SceneSeq &scenes,
+                         const MinMaxAll *min_max)
 {
-  noiseDelayPreamble();
-  delay_noise_->annotateNoiseDelays(min_coupling_sum_ratio,
-                                    min_coupling_ratio, scene, min_max);
+  if (libraryHasCcsModels()) {
+    noiseDelayPreamble();
+    delay_noise_->annotateNoiseDelays(min_coupling_sum_ratio,
+                                      min_coupling_ratio, scenes, min_max);
+  }
 }
 
 void
 Sta::reportNoiseDelays(size_t max_count,
+                       const RiseFallBoth *drvr_rf,
                        float min_coupling_sum_ratio,
                        float min_coupling_ratio,
                        const Scene *scene,
-                       const MinMaxAll *min_maxs,
+                       const MinMaxAll *min_max,
                        int digits)
 {
-  noiseDelayPreamble();
-  delay_noise_->reportNoiseDelays(max_count, min_coupling_sum_ratio,
-                                  min_coupling_ratio, scene, min_maxs, digits);
+  if (libraryHasCcsModels()) {
+    noiseDelayPreamble();
+    delay_noise_->reportNoiseDelays(max_count, drvr_rf, min_coupling_sum_ratio,
+                                    min_coupling_ratio, scene, min_max, digits);
+  }
 }
-
+ 
 void
 Sta::reportNoiseDelays(const Net *net,
-                       const RiseFallBoth *drvr_rfs,
+                       const RiseFallBoth *drvr_rf,
                        float min_coupling_ratio,
                        const Scene *scene,
-                       const MinMaxAll *min_maxs,
+                       const MinMaxAll *min_max,
                        int digits)
 {
-  noiseDelayPreamble();
-  delay_noise_->reportNoiseDelays(net, drvr_rfs, min_coupling_ratio, scene,
-                                  min_maxs, digits);
+  if (libraryHasCcsModels()) {
+    delay_noise_->removeNoiseAnnotations();
+    noiseDelayPreamble();
+    delay_noise_->reportNoiseDelays(net, drvr_rf, min_coupling_ratio, scene,
+                                    min_max, digits);
+  }
 }
 
 void
@@ -6284,8 +6926,10 @@ Sta::reportNoiseDelays(ArcDcalcArgSeq gates,
                        const MinMax *min_max,
                        int digits)
 {
-  noiseDelayPreamble();
-  delay_noise_->reportNoiseDelays(gates, scene, min_max, digits);
+  if (libraryHasCcsModels()) {
+    noiseDelayPreamble();
+    delay_noise_->reportNoiseDelays(gates, scene, min_max, digits);
+  }
 }
 
 void
@@ -6293,8 +6937,9 @@ Sta::reportVictimNets(float min_coupling_ratio,
                       const Scene *scene,
                       const MinMax *min_max)
 {
-  noiseDelayPreamble();
-  delay_noise_->reportVictimNets(min_coupling_ratio, scene, min_max);
+  // No delay calc or arrival dependence.
+  if (libraryHasCcsModels())
+    delay_noise_->reportVictimNets(min_coupling_ratio, scene, min_max);
 }
 
 void
@@ -6303,6 +6948,8 @@ Sta::reportAggressors(const Net *victim,
                       const Scene *scene,
                       const MinMax *min_max)
 {
+  // Non-noise delays necessary for arrivals to find timing window overlap.
+  delay_noise_->removeNoiseAnnotations();
   noiseDelayPreamble();
   delay_noise_->reportAggressors(victim, min_coupling_ratio, scene, min_max);
 }
@@ -6327,35 +6974,38 @@ Sta::writeNoiseDelayCase(const Net *net,
 void
 Sta::noiseDelayPreamble()
 {
-  checkLibraryCcs();
   // Arrivals required to filter aggressors.
   searchPreamble();
   search_->findArrivals();
 }
 
-void
-Sta::checkLibraryCcs()
+bool
+Sta::libraryHasCcsModels() const
 {
   LibertyLibraryIterator *lib_iter = network_->libertyLibraryIterator();
   while (lib_iter->hasNext()) {
     LibertyLibrary *lib = lib_iter->next();
-    LibertyCellIterator cell_iter(lib);
-    while (cell_iter.hasNext()) {
-      LibertyCell *cell = cell_iter.next();
-      for (const TimingArcSet *arc_set : cell->timingArcSets()) {
-        for (const TimingArc *arc : arc_set->arcs()) {
-          GateTableModel *gate_model = arc->gateTableModel();
-          if (gate_model
-              && gate_model->outputWaveforms() != nullptr) {
-            delete lib_iter;
-            return;
-          }
-        }
-      }
+    if (lib->hasCcsModels()) {
+      delete lib_iter;
+      return true;
     }
   }
   delete lib_iter;
   report_->warn(1579, "No liberty CCS models found.");
+  return false;
+}
+
+// External api for tcl debug.
+ArcDcalcArgSeq
+Sta::makeDcalcArgs(const Net *net,
+                   const RiseFall *drvr_rf,
+                   float min_coupling_ratio,
+                   const Scene *scene,
+                   const MinMax *min_max)
+{
+  noiseDelayPreamble();
+  return delay_noise_->makeDcalcArgs(net, drvr_rf, min_coupling_ratio,
+                                     scene, min_max);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -6364,15 +7014,14 @@ void
 Sta::writePathSpice(const Path *path,
                     std::string_view spice_filename,
                     std::string_view subckt_filename,
-                    StringSeq lib_subckt_filenames,
+                    const StringSeq &lib_subckt_filenames,
                     std::string_view model_filename,
                     std::string_view power_name,
                     std::string_view gnd_name,
                     CircuitSim ckt_sim)
 {
   ensureLibLinked();
-  sta::writePathSpice(path, spice_filename, subckt_filename,
-                      std::move(lib_subckt_filenames),
+  sta::writePathSpice(path, spice_filename, subckt_filename, lib_subckt_filenames,
                       model_filename, power_name, gnd_name, ckt_sim, this);
 }
 
@@ -6380,7 +7029,7 @@ void
 Sta::writeGateSpice(ArcDcalcArgSeq &gates,
                     const char *spice_filename,
                     const char *subckt_filename,
-                    StringSeq lib_subckt_filenames,
+                    const StringSeq &lib_subckt_filenames,
                     const char *model_filename,
                     const char *power_name,
                     const char *gnd_name,

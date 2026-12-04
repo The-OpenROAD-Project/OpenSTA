@@ -20,7 +20,7 @@ source ../../test/helpers.tcl
 ############################################################
 read_liberty ../../test/sky130hd/sky130hd_tt.lib
 
-read_verilog ../../examples/gcd_sky130hd.v
+read_verilog ../../examples/gcd_sky130hd.v.gz
 link_design gcd
 
 source ../../examples/gcd_sky130hd.sdc
@@ -29,12 +29,12 @@ source ../../examples/gcd_sky130hd.sdc
 # Test 1: Read large SPEF and run baseline
 ############################################################
 puts "--- Test 1: read GCD SPEF ---"
-read_spef ../../examples/gcd_sky130hd.spef
+read_spef ../../examples/gcd_sky130hd.spef.gz
 
 set_delay_calculator dmp_ceff_elmore
-report_checks -endpoint_count 3
+report_checks -endpoint_path_count 3
 
-report_checks -path_delay min -endpoint_count 3
+report_checks -path_delay min -endpoint_path_count 3
 
 ############################################################
 # Test 2: Report parasitic annotation (exercises annotation queries)
@@ -51,19 +51,19 @@ report_parasitic_annotation -report_unannotated
 puts "--- Test 3: delay calculators ---"
 
 set_delay_calculator dmp_ceff_two_pole
-report_checks -endpoint_count 2
+report_checks -endpoint_path_count 2
 
 set_delay_calculator lumped_cap
-report_checks -endpoint_count 2
+report_checks -endpoint_path_count 2
 
 set_delay_calculator arnoldi
-report_checks -endpoint_count 2
+report_checks -endpoint_path_count 2
 
 set_delay_calculator prima
-report_checks -endpoint_count 2
+report_checks -endpoint_path_count 2
 
 set_delay_calculator dmp_ceff_elmore
-report_checks -endpoint_count 2
+report_checks -endpoint_path_count 2
 
 ############################################################
 # Test 4: Report_dcalc on nets with large parasitic trees
@@ -107,15 +107,15 @@ foreach net_obj [get_nets *] {
 # Exercises reduce-during-read path
 ############################################################
 puts "--- Test 6: SPEF with -reduce ---"
-read_spef -reduce ../../examples/gcd_sky130hd.spef
+read_spef -replace -reduce ../../examples/gcd_sky130hd.spef.gz
 
-report_checks -endpoint_count 2
+report_checks -endpoint_path_count 2
 
 set_delay_calculator dmp_ceff_two_pole
-report_checks -endpoint_count 2
+report_checks -endpoint_path_count 2
 
 set_delay_calculator dmp_ceff_elmore
-report_checks -endpoint_count 2
+report_checks -endpoint_path_count 2
 
 ############################################################
 # Test 7: Load changes after SPEF (exercises cache invalidation)
@@ -123,12 +123,12 @@ report_checks -endpoint_count 2
 puts "--- Test 7: load changes ---"
 foreach port_name {resp_val resp_rdy} {
   set_load 0.01 [get_ports $port_name]
-  report_checks -to [get_ports $port_name] -endpoint_count 1
+  report_checks -to [get_ports $port_name] -endpoint_path_count 1
 }
 
 foreach port_name {resp_val resp_rdy} {
   set_load 0.05 [get_ports $port_name]
-  report_checks -to [get_ports $port_name] -endpoint_count 1
+  report_checks -to [get_ports $port_name] -endpoint_path_count 1
 }
 
 foreach port_name {resp_val resp_rdy} {
@@ -139,9 +139,9 @@ foreach port_name {resp_val resp_rdy} {
 # Test 8: Re-read SPEF after load changes (exercises delete/re-create)
 ############################################################
 puts "--- Test 8: SPEF re-read ---"
-read_spef ../../examples/gcd_sky130hd.spef
+read_spef -replace ../../examples/gcd_sky130hd.spef.gz
 
-report_checks -endpoint_count 2
+report_checks -endpoint_path_count 2
 
 ############################################################
 # Test 9: Annotated delay reports

@@ -138,7 +138,7 @@ protected:
     Scene *corner = sta_->cmdScene();
     const MinMaxAll *min_max = MinMaxAll::all();
     LibertyLibrary *lib = sta_->readLiberty(
-      "test/nangate45/Nangate45_typ.lib", corner, min_max, false);
+      "test/nangate45/Nangate45_typ.lib", false);
     ASSERT_NE(lib, nullptr);
     lib_ = lib;
 
@@ -712,19 +712,19 @@ TEST_F(StaDesignTest, SetTimingDerate) {
   }() ));
 }
 
-// --- Sta: setArcDelay ---
+// --- Sta: setAnnotatedDelay ---
 
-TEST_F(StaDesignTest, SetArcDelay) {
+TEST_F(StaDesignTest, SetAnnotatedDelay) {
   Vertex *v = findVertex("u1/Z");
   ASSERT_NE(v, nullptr);
-  Scene *corner = sta_->cmdScene();
+  Mode *mode = sta_->cmdMode();
   VertexInEdgeIterator edge_iter(v, sta_->graph());
   if (edge_iter.hasNext()) {
     Edge *edge = edge_iter.next();
     TimingArcSet *arc_set = edge->timingArcSet();
     if (!arc_set->arcs().empty()) {
       TimingArc *arc = arc_set->arcs()[0];
-      sta_->setArcDelay(edge, arc, corner, MinMaxAll::all(), 1.0e-10f);
+      sta_->setAnnotatedDelay(edge, arc, mode, MinMaxAll::all(), 1.0e-10f);
     }
   }
 }

@@ -37,6 +37,7 @@
 #include "Format.hh"
 #include "Graph.hh"
 #include "GraphDelayCalc.hh"
+#include "InputDrive.hh"
 #include "Liberty.hh"
 #include "Network.hh"
 #include "Parasitics.hh"
@@ -75,7 +76,7 @@ PrimaDelayCalc::PrimaDelayCalc(StaState *sta) :
 PrimaDelayCalc::PrimaDelayCalc(const PrimaDelayCalc &dcalc) :
   DelayCalcBase(dcalc),
   pin_node_map_(network_),
-  prima_order_(dcalc.prima_order_),
+  prima_gate_order_(dcalc.prima_gate_order_),
   watch_pin_values_(network_),
   table_dcalc_(makeDmpCeffElmoreDelayCalc(this))
 {
@@ -98,6 +99,12 @@ PrimaDelayCalc::copyState(const StaState *sta)
 {
   StaState::copyState(sta);
   table_dcalc_->copyState(sta);
+}
+
+void
+PrimaDelayCalc::clear()
+{
+  prima_gate_order_ = prima_gate_order_default_;
 }
 
 Parasitic *
@@ -201,6 +208,7 @@ PrimaDelayCalc::gateDelays(ArcDcalcArgSeq &dcalc_args,
   drvr_arg_ = &dcalc_args.front();
   load_pin_index_map_ = &load_pin_index_map;
   drvr_count_ = dcalc_args.size();
+  prima_order_ = prima_gate_order_ * drvr_count_;
   scene_ = scene;
   min_max_ = min_max;
   drvr_rf_ = drvr_arg_->arc()->toEdge()->asRiseFall();
@@ -258,7 +266,8 @@ PrimaDelayCalc::checkArgs(ArcDcalcArgSeq &dcalc_args,
 
           // Bounds check because extrapolating waveforms does not work for shit.
           if (output_waveforms->slewAxis()->inBounds(in_slew)) {
-            if (output_waveforms->capAxis()->inBounds(dcalc_arg.loadCap())) {
+            float load_cap = dcalc_arg.loadCap();
+            if (output_waveforms->capAxis()->inBounds(load_cap)) {
               output_waveforms_[drvr_idx] = output_waveforms;
               debugPrint(debug_, "prima", 1, "{} {} {}",
                          dcalc_arg.drvrCell()->name(),
@@ -268,12 +277,15 @@ PrimaDelayCalc::checkArgs(ArcDcalcArgSeq &dcalc_args,
               drvr_cell->ensureVoltageWaveforms(scenes_);
             }
             else {
-              failure_reason_ = "load cap out of bounds";
+              failure_reason_ =
+                sta::format("load cap {} out of table axis bounds",
+                            units_->capacitanceUnit()->asString(load_cap));
               failure_arg_ = &dcalc_arg;
             }
           }
           else {
-            failure_reason_ = "input slew out of bounds";
+            failure_reason_ = sta::format("input slew {} out of table axis bounds",
+                                          delayAsString(in_slew, this));
             failure_arg_ = &dcalc_arg;
           }
         }
@@ -334,6 +346,7 @@ PrimaDelayCalc::simulate()
   initSim();
   stampEqns();
   setXinit();
+  findDriverNodeCaps();
 
   if (prima_order_ > 0
       && node_count_ > prima_order_) {
@@ -363,22 +376,15 @@ PrimaDelayCalc::simulate1(const MatrixSd &G,
   v_prev2_.resize(order);
 
   initCeffIdrvr();
+  // New parasitic system: the cached conductance factor does not apply.
+  march_ready_ = false;
   x = x_prev1 = x_prev2 = x_init;
   v_ = v_prev1_ = v_prev2_ = x_to_v * x_init;
 
-  MatrixSd A(order, order);
-  Eigen::SparseLU<MatrixSd> A_solver;
-
   // Backward Euler bootstrap (initial ceff).
   double boot_coeff = 1.0 / time_step_;
-  A = G + boot_coeff * C;
-  A.makeCompressed();
-  A_solver.compute(A);
-
-  Eigen::VectorXd rhs(order);
-  rhs = B * u_ + boot_coeff * C * x_prev1;
-  x = A_solver.solve(rhs);
-  v_ = x_to_v * x;
+  integrateStep(G, C, B, x_to_v, time_begin_, boot_coeff, false,
+                x_prev1, x_prev2, x);
 
   updateCeffIdrvr(time_begin_);
   x = x_prev1 = x_prev2 = x_init;
@@ -386,27 +392,19 @@ PrimaDelayCalc::simulate1(const MatrixSd &G,
 
   recordWaveformStep(time_begin_ - time_step_);
 
-  // Fixed step: BE for first march step; uniform BDF2 thereafter (stable vs
-  // uneven-grid BDF2 with per-step dt, which rings on stiff CCS).
+  // Fixed step: BE for the first march step; uniform BDF2 thereafter (stable
+  // vs uneven-grid BDF2 with per-step dt, which rings on stiff CCS).
   // BDF2: (G + 3*C/(2*h))*x_{n+1} = B*u + C/(2*h)*(4*x_n - x_{n-1}).
+  // Voltage-controlled driver current is linearized into that Jacobian.
   for (int march_step = 0; ; march_step++) {
     double time = time_begin_ + time_step_ * march_step;
     if (time > time_end_)
       break;
     debugPrint(debug_, "prima", 3, "{}", delayAsString(time, this));
 
-    if (march_step == 0)
-      rhs = B * u_ + (1.0 / time_step_) * C * x_prev1;
-    else {
-      if (march_step == 1) {
-        A = G + (3.0 / (2.0 * time_step_)) * C;
-        A.makeCompressed();
-        A_solver.compute(A);
-      }
-      rhs = B * u_ + (1.0 / (2.0 * time_step_)) * C * (4.0 * x_prev1 - x_prev2);
-    }
-    x = A_solver.solve(rhs);
-    v_ = x_to_v * x;
+    bool bdf2 = march_step > 0;
+    double c_coeff = bdf2 ? 3.0 / (2.0 * time_step_) : 1.0 / time_step_;
+    integrateStep(G, C, B, x_to_v, time, c_coeff, bdf2, x_prev1, x_prev2, x);
 
     updateCeffIdrvr(time);
 
@@ -453,7 +451,6 @@ PrimaDelayCalc::parasiticDFS(ParasiticNode *node,
                                                    resistor_map, visited_nodes));
     }
   }
-  visited_nodes.erase(node);
   return max_res;
 }
 
@@ -461,18 +458,37 @@ float
 PrimaDelayCalc::driverResistance(const ArcDcalcArg &dcalc_arg)
 {
   const Pin *drvr_pin = dcalc_arg.drvrPin();
-  LibertyPort *drvr_port = network_->libertyPort(drvr_pin);
-  LibertyPort *scene_port = drvr_port->scenePort(scene_, min_max_);
-  if (scene_port == nullptr) {
-    report_->warn(1754, "Port {}/{}/{} has no equivalent in scene {}.",
-                  drvr_port->libertyLibrary()->name(),
-                  drvr_port->libertyCell()->name(),
-                  drvr_port->name(),
-                  scene_->name());
-    scene_port = drvr_port;
-  }
   const RiseFall *drvr_rf = drvr_arg_->drvrEdge();
-  return scene_port->driveResistance(drvr_rf, min_max_);
+  const LibertyPort *drvr_port = nullptr;
+  if (network_->isTopLevelPort(drvr_pin)) {
+    InputDrive *drive = nullptr;
+    Port *port = network_->port(drvr_pin);
+    const Sdc *sdc = scene_->sdc();
+    drive = sdc->findInputDrive(port);
+    if (drive) {
+      const LibertyCell *drvr_cell;
+      const LibertyPort *from_port;
+      const DriveCellSlews *from_slews;
+      drive->driveCell(drvr_rf, min_max_, drvr_cell, from_port,
+                       from_slews, drvr_port);
+    }
+  }
+  else
+    drvr_port = network_->libertyPort(drvr_pin);
+
+  if (drvr_port) {
+    const LibertyPort *scene_port = drvr_port->scenePort(scene_, min_max_);
+    if (scene_port == nullptr) {
+      report_->warn(1754, "Port {}/{}/{} has no equivalent in scene {}.",
+                    drvr_port->libertyLibrary()->name(),
+                    drvr_port->libertyCell()->name(),
+                    drvr_port->name(),
+                    scene_->name());
+      scene_port = drvr_port;
+    }
+    return scene_port->driveResistance(drvr_rf, min_max_);
+  }
+  return 0.0;
 }
 
 void
@@ -481,7 +497,7 @@ PrimaDelayCalc::initSim()
   ceff_.resize(drvr_count_);
   ceff_vth_.assign(drvr_count_, 0.0);
   drvr_current_.resize(drvr_count_);
-  drvr_current1_.resize(drvr_count_);
+  drvr_iv_.assign(drvr_count_, DrvrIv());
   waveform_begin_.resize(drvr_count_);
   waveform_end_.resize(drvr_count_);
 
@@ -603,7 +619,6 @@ PrimaDelayCalc::initCeffIdrvr()
                delayAsString(waveform_end, this));
 
     double drvr_current = output_waveforms_[drvr_idx]->voltageCurrent(in_slew, ceff, 0.0);
-    drvr_current1_[drvr_idx] = drvr_current;
     drvr_current_[drvr_idx] = drvr_current;
     // Set port current.
     u_[drvr_idx] = drvr_current;
@@ -770,9 +785,11 @@ PrimaDelayCalc::stampCapacitors(const Parasitic *parasitic,
         if (exists2)
           // Stamp half the capacitance because the coupled net will do the same.
           stampCapacitance(node_idx1, node_idx2, cap * .5);
+        else
+          stampCapacitance(node_idx1, cap * coupling_cap_multiplier_);
       }
       else
-        stampCapacitance(node_idx1, cap);
+        stampCapacitance(node_idx1, cap * coupling_cap_multiplier_);
     }
   }
 }
@@ -838,105 +855,442 @@ PrimaDelayCalc::stampCapacitance(size_t n1,
 ////////////////////////////////////////////////////////////////
 
 void
+PrimaDelayCalc::findDriverNodeCaps()
+{
+  drvr_node_cap_.resize(drvr_count_);
+  for (size_t drvr_idx = 0; drvr_idx < drvr_count_; drvr_idx++) {
+    const Pin *drvr_pin = (*dcalc_args_)[drvr_idx].drvrPin();
+    size_t node_idx = pin_node_map_[drvr_pin];
+    drvr_node_cap_[drvr_idx] = C_.coeff(node_idx, node_idx);
+  }
+}
+
+PrimaDelayCalc::DrvrIv
+PrimaDelayCalc::driverCurrent(size_t drvr_idx,
+                              double time,
+                              double v,
+                              bool need_gm)
+{
+  const ArcDcalcArg &dcalc_arg = (*dcalc_args_)[drvr_idx];
+  const RiseFall *drvr_rf = dcalc_arg.drvrEdge();
+  OutputWaveforms *output_waveform = output_waveforms_[drvr_idx];
+  float in_slew = delayAsFloat(dcalc_arg.inSlew());
+  double vdd = vdd_;
+  double ceff = ceff_[drvr_idx];
+  bool in_wave = time >= waveform_begin_[drvr_idx]
+                 && time <= waveform_end_[drvr_idx];
+  bool time_region = (drvr_rf == RiseFall::rise() && v < vdd * .25)
+                     || (drvr_rf == RiseFall::fall() && v > vdd * .75);
+  // I(t) does not depend on v. A voltage sample is reused at the same v.
+  DrvrIv &cached = drvr_iv_[drvr_idx];
+  if (cached.valid && cached.time == time && cached.ceff == ceff) {
+    if (cached.region == DrvrRegion::time_current && in_wave && time_region)
+      return cached;
+    if (cached.region == DrvrRegion::volt_current
+        && cached.v == v
+        && in_wave
+        && !time_region
+        && (cached.gm_valid || !need_gm))
+      return cached;
+  }
+
+  DrvrIv iv;
+  iv.time = time;
+  iv.ceff = ceff;
+  iv.v = v;
+  iv.valid = true;
+
+  if (in_wave && time_region) {
+    iv.i = output_waveform->timeCurrent(in_slew, ceff,
+                                        time - dcalc_arg.inputDelay());
+    iv.region = DrvrRegion::time_current;
+  }
+  else if (in_wave) {
+    iv.region = DrvrRegion::volt_current;
+    auto v_table = [&](double volt) {
+      return static_cast<float>((drvr_rf == RiseFall::rise()) ? volt : vdd - volt);
+    };
+    if (need_gm) {
+      double probe = std::max(vdd * 1e-3, 1e-6);
+      double v_lo = std::clamp(v - probe, 0.0, vdd);
+      double v_hi = std::clamp(v + probe, 0.0, vdd);
+      if (v_hi > v_lo) {
+        OutputWaveforms::LinearCurrent fit =
+          output_waveform->voltageCurrentLinear(in_slew, ceff, v_table(v),
+                                                v_table(v_lo), v_table(v_hi));
+        if (fit.linear) {
+          iv.i = fit.current;
+          iv.gm = (static_cast<double>(fit.current_hi)
+                   - static_cast<double>(fit.current_lo))
+                  / (v_hi - v_lo);
+        }
+        else {
+          iv.i = output_waveform->voltageCurrent(in_slew, ceff, v_table(v));
+          double i_hi = output_waveform->voltageCurrent(in_slew, ceff,
+                                                        v_table(v_hi));
+          double i_lo = output_waveform->voltageCurrent(in_slew, ceff,
+                                                        v_table(v_lo));
+          iv.gm = (i_hi - i_lo) / (v_hi - v_lo);
+        }
+        iv.gm_valid = true;
+      }
+      else
+        iv.i = output_waveform->voltageCurrent(in_slew, ceff, v_table(v));
+    }
+    else
+      iv.i = output_waveform->voltageCurrent(in_slew, ceff, v_table(v));
+  }
+  else {
+    bool before = time < waveform_begin_[drvr_idx];
+    float hold_r = before ? holdResistanceBefore(dcalc_arg)
+                          : holdResistanceAfter(output_waveform);
+    iv.region = before ? DrvrRegion::hold_before : DrvrRegion::hold_after;
+    if (hold_r > 0.0) {
+      iv.gm = -1.0 / hold_r;
+      bool pull_down = (before && drvr_rf == RiseFall::rise())
+                       || (!before && drvr_rf == RiseFall::fall());
+      iv.i = pull_down ? -v / hold_r : (vdd - v) / hold_r;
+      iv.gm_valid = true;
+    }
+  }
+  cached = iv;
+  return iv;
+}
+
+// Add scale * src into a column-major dense buffer.
+static void
+addDense(double *dst,
+         const MatrixSd &src,
+         double scale,
+         int n)
+{
+  for (int col = 0; col < src.outerSize(); col++) {
+    for (MatrixSd::InnerIterator it(src, col); it; ++it) {
+      int row = static_cast<int>(it.row());
+      int dst_col = static_cast<int>(it.col());
+      if (row < n && dst_col < n)
+        dst[dst_col * n + row] += scale * it.value();
+    }
+  }
+}
+
+// I(V) = I(V*) + gm*(V - V*). gm*V is applied in solveMarch; u_ keeps
+// I(V*) - gm*V*.
+bool
+PrimaDelayCalc::linearizeDrivers(double time,
+                                 const Eigen::VectorXd &v_lin)
+{
+  bool voltage_controlled = false;
+  for (size_t drvr_idx = 0; drvr_idx < drvr_count_; drvr_idx++) {
+    size_t node_idx = drvr_node_idx_[drvr_idx];
+    double v = v_lin[node_idx];
+    DrvrIv iv = driverCurrent(drvr_idx, time, v, true);
+    u_[drvr_idx] = iv.i - iv.gm * v;
+    if (iv.gm != 0.0)
+      voltage_controlled = true;
+  }
+  return voltage_controlled;
+}
+
+void
+PrimaDelayCalc::ensureMarch(const MatrixSd &G,
+                            const MatrixSd &C,
+                            const Eigen::MatrixXd &x_to_v,
+                            double c_coeff,
+                            size_t order)
+{
+  if (march_ready_ && march_c_coeff_ == c_coeff)
+    return;
+
+  march_order_ = order;
+  march_c_coeff_ = c_coeff;
+  march_dense_ = order <= dense_march_limit_;
+  bool stack = order <= stack_march_limit_;
+  Eigen::Index n = static_cast<Eigen::Index>(order);
+  if (stack) {
+    int nn = static_cast<int>(order * order);
+    for (int i = 0; i < nn; i++) {
+      march_a0_s_[i] = 0.0;
+      march_c_s_[i] = 0.0;
+    }
+    addDense(march_c_s_.data(), C, 1.0, static_cast<int>(order));
+    addDense(march_a0_s_.data(), G, 1.0, static_cast<int>(order));
+    for (int i = 0; i < nn; i++)
+      march_a0_s_[i] += c_coeff * march_c_s_[i];
+  }
+  else if (march_dense_) {
+    march_C_ = Eigen::MatrixXd(C);
+    march_a0_ = Eigen::MatrixXd(G);
+    march_a0_.noalias() += c_coeff * march_C_;
+    march_lu_.compute(march_a0_);
+  }
+  else {
+    MatrixSd a0 = G + c_coeff * C;
+    a0.makeCompressed();
+    march_solver_.compute(a0);
+  }
+
+  march_w_.resize(n, drvr_count_);
+  if (!stack)
+    march_p_.resize(n, drvr_count_);
+  drvr_node_idx_.resize(drvr_count_);
+  for (size_t drvr_idx = 0; drvr_idx < drvr_count_; drvr_idx++) {
+    const Pin *drvr_pin = (*dcalc_args_)[drvr_idx].drvrPin();
+    size_t node_idx = pin_node_map_[drvr_pin];
+    drvr_node_idx_[drvr_idx] = node_idx;
+    march_w_.col(drvr_idx) = x_to_v.row(node_idx).transpose();
+    if (!stack) {
+      if (march_dense_)
+        march_p_.col(drvr_idx) = march_lu_.solve(march_w_.col(drvr_idx));
+      else
+        march_p_.col(drvr_idx) = march_solver_.solve(march_w_.col(drvr_idx));
+    }
+  }
+  march_z_.resize(n);
+  march_rhs_.resize(n);
+  march_hist_.resize(n);
+  march_dx_.resize(n);
+  march_v_lin_.resize(x_to_v.rows());
+  march_ready_ = true;
+}
+
+void
+PrimaDelayCalc::formMarchHistory(const MatrixSd &C,
+                                 const Eigen::VectorXd &x_prev1,
+                                 const Eigen::VectorXd &x_prev2,
+                                 double c_coeff,
+                                 bool bdf2)
+{
+  Eigen::Index n = static_cast<Eigen::Index>(march_order_);
+  if (bdf2) {
+    double scale = 1.0 / (2.0 * time_step_);
+    for (Eigen::Index i = 0; i < n; i++)
+      march_dx_[i] = scale * (4.0 * x_prev1[i] - x_prev2[i]);
+  }
+  else {
+    for (Eigen::Index i = 0; i < n; i++)
+      march_dx_[i] = c_coeff * x_prev1[i];
+  }
+  if (n <= static_cast<Eigen::Index>(stack_march_limit_)) {
+    Eigen::Map<const Eigen::MatrixXd> c_dense(march_c_s_.data(), n, n);
+    march_hist_.noalias() = c_dense * march_dx_;
+  }
+  else if (march_dense_)
+    march_hist_.noalias() = march_C_ * march_dx_;
+  else
+    march_hist_.noalias() = C * march_dx_;
+}
+
+// Partial-pivot LU of a column-major matrix. b is replaced by the solution.
+static void
+factorSolve(double *a,
+            double *b,
+            int n)
+{
+  for (int k = 0; k < n; k++) {
+    int piv_row = k;
+    double max_abs = std::abs(a[k * n + k]);
+    for (int row = k + 1; row < n; row++) {
+      double value = std::abs(a[k * n + row]);
+      if (value > max_abs) {
+        max_abs = value;
+        piv_row = row;
+      }
+    }
+    if (piv_row != k) {
+      for (int col = 0; col < n; col++)
+        std::swap(a[col * n + k], a[col * n + piv_row]);
+      std::swap(b[k], b[piv_row]);
+    }
+    double diag = a[k * n + k];
+    for (int row = k + 1; row < n; row++) {
+      double factor = a[k * n + row] / diag;
+      a[k * n + row] = factor;
+      for (int col = k + 1; col < n; col++)
+        a[col * n + row] -= factor * a[col * n + k];
+    }
+  }
+  for (int row = 0; row < n; row++) {
+    double sum = b[row];
+    for (int col = 0; col < row; col++)
+      sum -= a[col * n + row] * b[col];
+    b[row] = sum;
+  }
+  for (int row = n - 1; row >= 0; row--) {
+    double sum = b[row];
+    for (int col = row + 1; col < n; col++)
+      sum -= a[col * n + row] * b[col];
+    b[row] = sum / a[row * n + row];
+  }
+}
+
+// A = A0 - sum gm_i w_i w_i^T. A0 is factored; each gm is a rank-1 correction.
+void
+PrimaDelayCalc::solveMarch(Eigen::VectorXd &x)
+{
+  int n = static_cast<int>(march_order_);
+  if (n <= static_cast<int>(stack_march_limit_)) {
+    double a[stack_march_limit_ * stack_march_limit_];
+    double b[stack_march_limit_];
+    const double *a0 = march_a0_s_.data();
+    int nn = n * n;
+    for (int i = 0; i < nn; i++)
+      a[i] = a0[i];
+    for (size_t drvr_idx = 0; drvr_idx < drvr_count_; drvr_idx++) {
+      double gm = drvr_iv_[drvr_idx].gm;
+      if (gm != 0.0) {
+        const double *w = march_w_.col(drvr_idx).data();
+        for (int col = 0; col < n; col++) {
+          double gwc = gm * w[col];
+          if (gwc != 0.0) {
+            for (int row = 0; row < n; row++)
+              a[col * n + row] -= w[row] * gwc;
+          }
+        }
+      }
+    }
+    for (int i = 0; i < n; i++)
+      b[i] = march_rhs_[i];
+    factorSolve(a, b, n);
+    for (int i = 0; i < n; i++)
+      x[i] = b[i];
+    return;
+  }
+
+  if (march_dense_)
+    march_z_ = march_lu_.solve(march_rhs_);
+  else
+    march_z_ = march_solver_.solve(march_rhs_);
+
+  march_active_.clear();
+  for (size_t drvr_idx = 0; drvr_idx < drvr_count_; drvr_idx++) {
+    if (drvr_iv_[drvr_idx].gm != 0.0)
+      march_active_.push_back(drvr_idx);
+  }
+  size_t active = march_active_.size();
+  x = march_z_;
+  if (active == 1) {
+    size_t drvr_idx = march_active_[0];
+    double gm = drvr_iv_[drvr_idx].gm;
+    double m = march_w_.col(drvr_idx).dot(march_p_.col(drvr_idx)) - 1.0 / gm;
+    double wz = march_w_.col(drvr_idx).dot(march_z_);
+    double alpha = wz / m;
+    const double *p = march_p_.col(drvr_idx).data();
+    for (Eigen::Index i = 0; i < n; i++)
+      x[i] -= alpha * p[i];
+  }
+  else if (active > 1) {
+    Eigen::Index k = static_cast<Eigen::Index>(active);
+    march_m_.resize(k, k);
+    march_alpha_.resize(k);
+    for (Eigen::Index row = 0; row < k; row++) {
+      size_t drvr_i = march_active_[row];
+      for (Eigen::Index col = 0; col < k; col++) {
+        size_t drvr_j = march_active_[col];
+        march_m_(row, col) = march_w_.col(drvr_i).dot(march_p_.col(drvr_j));
+      }
+      march_m_(row, row) -= 1.0 / drvr_iv_[drvr_i].gm;
+      march_alpha_[row] = march_w_.col(drvr_i).dot(march_z_);
+    }
+    march_alpha_ = march_m_.partialPivLu().solve(march_alpha_);
+    for (Eigen::Index col = 0; col < k; col++) {
+      double alpha = march_alpha_[col];
+      const double *p = march_p_.col(march_active_[col]).data();
+      for (Eigen::Index i = 0; i < n; i++)
+        x[i] -= alpha * p[i];
+    }
+  }
+}
+
+void
+PrimaDelayCalc::integrateStep(const MatrixSd &G,
+                              const MatrixSd &C,
+                              const Eigen::MatrixXd &B,
+                              const Eigen::MatrixXd &x_to_v,
+                              double time,
+                              double c_coeff,
+                              bool bdf2,
+                              const Eigen::VectorXd &x_prev1,
+                              const Eigen::VectorXd &x_prev2,
+                              Eigen::VectorXd &x)
+{
+  ensureMarch(G, C, x_to_v, c_coeff, x.size());
+  formMarchHistory(C, x_prev1, x_prev2, c_coeff, bdf2);
+  march_v_lin_ = v_prev1_;
+  // Two Newton steps: the CCS voltage/current table is curved.
+  constexpr int newton_steps = 2;
+  for (int iter = 0; iter < newton_steps; iter++) {
+    bool voltage_controlled = linearizeDrivers(time, march_v_lin_);
+    march_rhs_.noalias() = B * u_;
+    march_rhs_ += march_hist_;
+    solveMarch(x);
+    march_v_lin_.noalias() = x_to_v * x;
+    if (!voltage_controlled)
+      break;
+  }
+  v_ = march_v_lin_;
+}
+
+void
 PrimaDelayCalc::updateCeffIdrvr(double time)
 {
+  // Move a fraction of the way to the new Ceff so a resistive voltage step
+  // cannot slam the table lookup from one cap-axis end to the other.
+  constexpr double ceff_relax = 0.3;
   for (size_t drvr_idx = 0; drvr_idx < drvr_count_; drvr_idx++) {
     const ArcDcalcArg &dcalc_arg = (*dcalc_args_)[drvr_idx];
-    const Pin *drvr_pin = dcalc_arg.drvrPin();
-    const RiseFall *drvr_rf = dcalc_arg.drvrEdge();
-    size_t node_idx = pin_node_map_[drvr_pin];
+    size_t node_idx = drvr_node_idx_[drvr_idx];
     double v1 = voltage(node_idx);
-    double vdd = vdd_;
     float in_slew = delayAsFloat(dcalc_arg.inSlew());
-    OutputWaveforms *output_waveform = output_waveforms_[drvr_idx];
-    double drvr_current;
-    if (time < waveform_begin_[drvr_idx]) {
-      float hold_resistance = holdResistanceBefore(dcalc_arg);
-      if (drvr_rf == RiseFall::rise())
-        drvr_current = -v1 / hold_resistance;
-      else
-        drvr_current = (vdd_-v1) / hold_resistance;
+    DrvrIv iv = driverCurrent(drvr_idx, time, v1, false);
+    if (iv.region == DrvrRegion::hold_before
+        || iv.region == DrvrRegion::hold_after) {
+      float hold_resistance = (iv.region == DrvrRegion::hold_before)
+        ? holdResistanceBefore(dcalc_arg)
+        : holdResistanceAfter(output_waveforms_[drvr_idx]);
+      const char *when = (iv.region == DrvrRegion::hold_before) ? "before" : "after";
       debugPrint(debug_, "prima", 3,
-                 " {} ceff {} VDrvr {:.3f} Idrvr {} hold_r {} before",
+                 " {} ceff {} VDrvr {:.3f} Idrvr {} hold_r {} {}",
                  drvr_idx,
                  units_->capacitanceUnit()->asString(ceff_[drvr_idx]),
                  v1,
-                 units_->currentUnit()->asString(drvr_current, 4),
-                 units_->resistanceUnit()->asString(hold_resistance));
-    }
-    else if (time > waveform_end_[drvr_idx]) {
-      float hold_resistance = holdResistanceAfter(output_waveform);
-      if (drvr_rf == RiseFall::rise())
-        drvr_current = (vdd_-v1) / hold_resistance;
-      else
-        drvr_current = -v1 / hold_resistance;
-      debugPrint(debug_, "prima", 3,
-                 " {} ceff {} VDrvr {:.3f} Idrvr {} hold_r {} hold after",
-                 drvr_idx,
-                 units_->capacitanceUnit()->asString(ceff_[drvr_idx]),
-                 v1,
-                 units_->currentUnit()->asString(drvr_current, 4),
-                 units_->resistanceUnit()->asString(hold_resistance));
+                 units_->currentUnit()->asString(iv.i, 4),
+                 units_->resistanceUnit()->asString(hold_resistance),
+                 when);
     }
     else {
       float input_delay = dcalc_arg.inputDelay();
-      double Icap = drvr_current_[drvr_idx] + drvr_current1_[drvr_idx];
-      double v2 = voltagePrev2(node_idx);
-      double dv = v1 - v2;
-      if ((dv > 0.0 && Icap > 0.0)
-          || (dv < 0.0 && Icap < 0.0)) {
-        float ceff = Icap * time_step_ / dv;
-        ceff = std::min(dcalc_arg.loadCap(), ceff);
+      // One step of trapezoidal charge. A two-step ΔV cancels on a period-2
+      // wiggle and drives Ceff to the load-cap rail.
+      double i_avg = 0.5 * (iv.i + drvr_current_[drvr_idx]);
+      double v_prev = voltagePrev1(node_idx);
+      double dv = v1 - v_prev;
+      bool ramp = (dv > 0.0 && i_avg > 0.0) || (dv < 0.0 && i_avg < 0.0);
+      if (ramp && std::abs(dv) > vdd_ * 1e-4) {
+        double c_ceil = dcalc_arg.loadCap();
+        double c_floor = std::min(drvr_node_cap_[drvr_idx], c_ceil);
+        double c_raw = i_avg * time_step_ / dv;
+        double c_new = std::min(std::max(c_raw, c_floor), c_ceil);
+        double ceff = ceff_[drvr_idx] + ceff_relax * (c_new - ceff_[drvr_idx]);
         ceff_[drvr_idx] = ceff;
         waveform_end_[drvr_idx] = input_delay
           + output_waveforms_[drvr_idx]->endTime(in_slew, ceff);
-        // Record the Ceff at Vth.
-        if ((v1 <= vth_ && v2 > vth_)
-            || (v1 >= vth_ && v2 < vth_))
-          ceff_vth_[drvr_idx] = ceff;
       }
-      std::string region;
-      if (drvr_rf == RiseFall::rise()) {
-        // Rising edge.
-        if (v1 < vdd_ * .25) {
-          drvr_current =
-            output_waveforms_[drvr_idx]->timeCurrent(in_slew,
-                                                     ceff_[drvr_idx],
-                                                     time - input_delay);
-          region = "time_current";
-        }
-        else {
-          drvr_current = output_waveform->voltageCurrent(in_slew, ceff_[drvr_idx], v1);
-          region = "volt_current";
-        }
-      }
-      else {
-        // Falling edge.
-        if (v1 > vdd_ * .75) {
-          drvr_current =
-            output_waveforms_[drvr_idx]->timeCurrent(in_slew,
-                                                     ceff_[drvr_idx],
-                                                     time - input_delay);
-          region = "time_current";
-        }
-        else {
-          drvr_current = output_waveform->voltageCurrent(in_slew, ceff_[drvr_idx],
-                                                         vdd - v1);
-          region = "volt_current";
-        }
-      }
+      if ((v1 <= vth_ && v_prev > vth_)
+          || (v1 >= vth_ && v_prev < vth_))
+        ceff_vth_[drvr_idx] = ceff_[drvr_idx];
+      const char *region = (iv.region == DrvrRegion::time_current)
+        ? "time_current" : "volt_current";
       debugPrint(debug_, "prima", 3, " {} ceff {} end {} VDrvr {:.3f} Idrvr {} {}",
                  drvr_idx,
                  units_->capacitanceUnit()->asString(ceff_[drvr_idx]),
                  delayAsString(waveform_end_[drvr_idx], this),
                  v1,
-                 units_->currentUnit()->asString(drvr_current, 4),
+                 units_->currentUnit()->asString(iv.i, 4),
                  region);
     }
-    drvr_current1_[drvr_idx] = drvr_current_[drvr_idx];
-    drvr_current_[drvr_idx] = drvr_current;
-    // Set port current.
-    u_[drvr_idx] = drvr_current;
+    drvr_current_[drvr_idx] = iv.i;
+    u_[drvr_idx] = iv.i;
   }
 }
 
@@ -1139,7 +1493,7 @@ PrimaDelayCalc::delaySlewPocv(ArcDcalcArg &dcalc_arg,
 void
 PrimaDelayCalc::setPrimaReduceOrder(size_t order)
 {
-  prima_order_ = order;
+  prima_gate_order_ = order;
 }
 
 // This version fills in one column of the orthonomal matrix
@@ -1394,7 +1748,7 @@ PrimaDelayCalc::reportMatrix(MatrixSd &matrix)
     std::string line = "| ";
     for (Eigen::Index j = 0; j < matrix.cols(); j++)
       line += sta::format("{:10.3e}", matrix.coeff(i, j)) + " ";
-    line += "|";
+    line += '|';
     report_->reportLine(line);
   }
 }
@@ -1406,7 +1760,7 @@ PrimaDelayCalc::reportMatrix(Eigen::MatrixXd &matrix)
     std::string line = "| ";
     for (Eigen::Index j = 0; j < matrix.cols(); j++)
       line += sta::format("{:10.3e}", matrix.coeff(i, j)) + " ";
-    line += "|";
+    line += '|';
     report_->reportLine(line);
   }
 }
@@ -1417,7 +1771,7 @@ PrimaDelayCalc::reportMatrix(Eigen::VectorXd &matrix)
   std::string line = "| ";
   for (Eigen::Index i = 0; i < matrix.rows(); i++)
     line += sta::format("{:10.3e}", matrix.coeff(i)) + " ";
-  line += "|";
+  line += '|';
   report_->reportLine(line);
 }
 
@@ -1427,7 +1781,7 @@ PrimaDelayCalc::reportVector(std::vector<double> &matrix)
   std::string line = "| ";
   for (const double &entry : matrix)
     line += sta::format("{:10.3e}", entry) + " ";
-  line += "|";
+  line += '|';
   report_->reportLine(line);
 }
 

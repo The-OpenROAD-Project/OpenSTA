@@ -268,8 +268,8 @@ Vertex out1
 --- report_arrival_entries ---
 --- report_required_entries ---
 Level 40
- buf1/Z
  buf2/Z
+ buf1/Z
 --- find_requireds ---
 --- report_annotated_delay ---
                                                           Not   
@@ -364,7 +364,6 @@ worst_arrival arrival: 1.0032709385487948e-10
 worst_slack pin: out1
 worst_slack slack: 7.899672915812062e-9
 --- report_path_end header/footer ---
-Warning 502: search_network_sta_deep.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Startpoint: reg1 (rising edge-triggered flip-flop clocked by clk)
 Endpoint: out1 (output port clocked by clk)
 Path Group: clk

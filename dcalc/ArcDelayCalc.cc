@@ -43,26 +43,6 @@ ArcDelayCalc::ArcDelayCalc(StaState *sta):
 {
 }
 
-void
-ArcDelayCalc::gateDelay(const TimingArc *arc,
-                        const Slew &in_slew,
-                        float load_cap,
-                        const Parasitic *parasitic,
-                        float,
-                        const Pvt *,
-                        const Scene *scene,
-                        const MinMax *min_max,
-                        // Return values.
-                        ArcDelay &gate_delay,
-                        Slew &drvr_slew)
-{
-  LoadPinIndexMap load_pin_index_map(network_);
-  ArcDcalcResult dcalc_result = gateDelay(nullptr, arc, in_slew, load_cap, parasitic,
-                                          load_pin_index_map, scene, min_max);
-  gate_delay = dcalc_result.gateDelay();
-  drvr_slew = dcalc_result.drvrSlew();
-}
-
 ////////////////////////////////////////////////////////////////
 
 // For TCL %typemap(in) ArcDcalcArg.
@@ -258,14 +238,14 @@ ArcDcalcArg::sort(ArcDcalcArgSeq &gates,
 }
 
 std::string
-ArcDcalcArg::to_string(ArcDcalcArgSeq &gates,
+ArcDcalcArg::to_string(const ArcDcalcArgSeq &gates,
                        const StaState *sta)
 {
   const Network *network = sta->network();
   std::string result;
   size_t drvr_count = gates.size();
   for (size_t drvr_idx = 0; drvr_idx < drvr_count; drvr_idx++) {
-    ArcDcalcArg &gate = gates[drvr_idx];
+    const ArcDcalcArg &gate = gates[drvr_idx];
     const Instance *drvr = network->instance(gate.drvrPin());
     std::string gate_str = sta::format("{}{{{} {} {} {} {} {}}}{}",
                                        (drvr_idx == 0) ? "{" : " ",

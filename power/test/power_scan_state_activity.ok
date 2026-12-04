@@ -1,0 +1,10 @@
+Formulas.
+s/Q    toggles/cycle 0.500 duty 0.500 propagated
+s/Q_N  toggles/cycle 0.500 duty 0.500 propagated
+p/Q    toggles/cycle 0.500 duty 0.500 propagated
+p/Q_N  toggles/cycle 0.500 duty 0.500 propagated
+Q annotated.
+s/Q    toggles/cycle 0.200 duty 0.300 user
+s/Q_N  toggles/cycle 0.200 duty 0.700 user
+p/Q    toggles/cycle 0.200 duty 0.300 user
+p/Q_N  toggles/cycle 0.200 duty 0.700 user

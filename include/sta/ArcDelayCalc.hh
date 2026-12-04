@@ -70,6 +70,7 @@ public:
               Edge *edge,
               const TimingArc *arc,
               float input_delay);
+  bool isNull() const { return drvr_pin_ == nullptr; }
   const Pin *inPin() const { return in_pin_; }
   const RiseFall *inEdge() const;
   const Pin *drvrPin() const { return drvr_pin_; }
@@ -94,7 +95,7 @@ public:
 
   static void sort(ArcDcalcArgSeq &gates,
                    const Network *network);
-  static std::string to_string(ArcDcalcArgSeq &gates,
+  static std::string to_string(const ArcDcalcArgSeq &gates,
                                const StaState *sta);
 
 protected:
@@ -123,7 +124,7 @@ class ArcDcalcResult
 {
 public:
   ArcDcalcResult();
-  ArcDcalcResult(size_t load_count);
+  explicit ArcDcalcResult(size_t load_count);
   void setLoadCount(size_t load_count);
   ArcDelay &gateDelay() { return gate_delay_; }
   void setGateDelay(const ArcDelay &gate_delay);
@@ -167,6 +168,7 @@ class ArcDelayCalc : public StaState
 public:
   ArcDelayCalc(StaState *sta);
   virtual ArcDelayCalc *copy() = 0;
+  virtual void clear() {};
   virtual std::string_view name() const = 0;
 
   // Find the parasitic for drvr_pin that is acceptable to the delay
@@ -216,19 +218,6 @@ public:
                                    const LoadPinIndexMap &load_pin_index_map,
                                    const Scene *scene,
                                    const MinMax *min_max) = 0;
-  // deprecated 2024-02-27
-  virtual void gateDelay(const TimingArc *arc,
-                         const Slew &in_slew,
-                         float load_cap,
-                         const Parasitic *parasitic,
-                         float related_out_cap,
-                         const Pvt *pvt,
-                         const Scene *scene,
-                         const MinMax *min_max,
-                         // Return values.
-                         ArcDelay &gate_delay,
-                         Slew &drvr_slew) __attribute__ ((deprecated));
-
   // Find gate delays and slews for parallel gates.
   virtual ArcDcalcResultSeq gateDelays(ArcDcalcArgSeq &args,
                                        const LoadPinIndexMap &load_pin_index_map,

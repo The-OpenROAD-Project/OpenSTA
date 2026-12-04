@@ -158,6 +158,9 @@ public:
   virtual Parasitic *findParasiticNetwork(const Pin *pin) = 0;
   virtual Parasitic *makeParasiticNetwork(const Net *net,
                                           bool includes_pin_caps) = 0;
+  // Delete the nodes and devices of a parasitic network.
+  virtual void clearParasiticNetwork(Parasitic *parasitic,
+                                     bool includes_pin_caps) = 0;
   virtual ParasiticNodeSeq nodes(const Parasitic *parasitic) const = 0;
   virtual void report(const Parasitic *parasitic) const;
   virtual const Net *net(const Parasitic *parasitic) const = 0;
@@ -179,9 +182,6 @@ public:
   // Find the parasitic node connected to pin.
   virtual ParasiticNode *findParasiticNode(const Parasitic *parasitic,
                                            const Pin *pin) const = 0;
-  // deprecated 2024-02-27
-  virtual ParasiticNode *findNode(const Parasitic *parasitic,
-                                  const Pin *pin) const __attribute__ ((deprecated));
   // Make a subnode of the parasitic network net connected to pin.
   virtual ParasiticNode *ensureParasiticNode(Parasitic *parasitic,
                                              const Pin *pin,

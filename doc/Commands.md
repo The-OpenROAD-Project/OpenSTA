@@ -80,7 +80,7 @@ The `all_registers` command returns a list of  register instances or register pi
 ## annotate_noise_delays
 
 <pre><code>annotate_noise_delays
-    [<a href="#opt-annotate_noise_delays-scene">-scene</a> scene]
+    [<a href="#opt-annotate_noise_delays-scenes">-scenes</a> scenes]
     [<a href="#opt-annotate_noise_delays-min">-min</a>]
     [<a href="#opt-annotate_noise_delays-max">-max</a>]
     [<a href="#opt-annotate_noise_delays-min_coupling_sum_ratio">-min_coupling_sum_ratio</a> coupling_sum_ratio]
@@ -94,8 +94,8 @@ Use the read_spef -keep_capacitive_coupling option to retain coupling capacitors
 
 ### Options
 
-`-scene` {: #opt-annotate_noise_delays-scene }
-: Annotate delay calculation for a scene. Required for multi-scene analysis.
+`-scenes` {: #opt-annotate_noise_delays-scenes }
+: List of scenes to annotate.
 
 `-min` {: #opt-annotate_noise_delays-min }
 : Only annotate minimum delays.
@@ -233,7 +233,7 @@ The `-multiply_by` option is used to generate a higher frequency clock from the 
 
 The `-divide_by` option is used to generate a lower frequency clock from the source clock. The clock divisor must be a positive integer. If the clock divisor is a power of two the source clock period is multiplied by divisor, the clock rise time is the same as the source clock, and the clock fall edge is one half period later. If the clock divisor is not a power of two the source clock waveform edge times are multiplied by divisor.
 
-The `-edges` option forms the generated clock waveform by selecting edges from the source clock waveform.
+The `-edges` option forms the generated clock waveform by selecting edges from the source clock waveform. `edge_list` must have an odd number of edges and at least three.
 
 If the `-invert` option is specified the waveform derived above is inverted.
 
@@ -288,10 +288,10 @@ The generated clock has a period of 20, rises at time 1 and falls at time 11.
 : Invert the master clock.
 
 `-edges` {: #opt-create_generated_clock-edges }
-: `edge_list`: List of master clock edges to use in the generated clock. Edges are numbered from 1. edge_list must be 3 edges long.
+: `edge_list`: List of master clock edges to use in the generated clock. Edges are numbered from 1. `edge_list` must have an odd number of edges and at least three.
 
 `-edge_shift` {: #opt-create_generated_clock-edge_shift }
-: `shift_list`: Not supported.
+: `shift_list`: Shift each selected master-clock edge by this many time units. The list length must match `-edges`.
 
 `-combinational` {: #opt-create_generated_clock-combinational }
 : The generated clock is combinational, equivalent to `-divide_by 1`.
@@ -379,15 +379,6 @@ Redefining a corner replaces its data and empties the corner-scoped constraints 
 
 `-sdc` {: #opt-define_analysis_corner-sdc }
 : SDC files read in the corner scope of each mode that uses this corner.
-
-## define_corners
-
-<pre><code>define_corners
-    corner1
-    [corner2]
-    ...</code></pre>
-
-The `define_corners` command is deprecated. Use `define_scene` instead. It is supported for compatibility with older scripts that define analysis corners before `read_liberty`, but should not be used with MCMM flows.
 
 ## define_property
 
@@ -1021,7 +1012,7 @@ The `get_property` command returns a property of an object. Properties for each 
 | mode | `name`, `full_name` |
 | net | `full_name`, `name` |
 | path (PathEnd) | `endpoint`, `endpoint_clock`, `endpoint_clock_pin`, `slack`, `startpoint`, `startpoint_clock`, `points` |
-| pin | `activity`, `slew_max_fall`, `slew_max_rise`, `slew_min_fall`, `slew_min_rise`, `clocks`, `clock_domains`, `direction`, `full_name`, `is_hierarchical`, `is_port`, `is_register_clock`, `lib_pin_name`, `name`, `slack_max`, `slack_max_fall`, `slack_max_rise`, `slack_min`, `slack_min_fall`, `slack_min_rise` |
+| pin | `activity`, `slew_max_fall`, `slew_max_rise`, `slew_min_fall`, `slew_min_rise`, `clocks`, `clock_domains`, `direction`, `full_name`, `is_hierarchical`, `is_port`, `is_register_clock`, `lib_pin_name`, `name`, `arrival_max`, `arrival_min`, `arrival_min_rise`,  `arrival_min_fall`,  `arrival_max_rise`,  `arrival_max_fall`,  `slack_max`, `slack_max_fall`, `slack_max_rise`, `slack_min`, `slack_min_fall`, `slack_min_rise` |
 | point (PathRef) | `arrival`, `pin`, `required`, `slack` |
 | port | `activity`, `slew_max_fall`, `slew_max_rise`, `slew_min_fall`, `slew_min_rise`, `direction`, `full_name`, `liberty_port`, `name`, `slack_max`, `slack_max_fall`, `slack_max_rise`, `slack_min`, `slack_min_fall`, `slack_min_rise` |
 | scene | `name`, `full_name` |
@@ -1243,13 +1234,12 @@ The `make_port` command creates a port on the top-level cell. `direction` is `in
 ## read_liberty
 
 <pre><code>read_liberty
-    [<a href="#opt-read_liberty-corner">-corner</a> corner]
-    [<a href="#opt-read_liberty-min">-min</a>]
-    [<a href="#opt-read_liberty-max">-max</a>]
-    [<a href="#opt-read_liberty-infer_latches">-infer_latches</a>]
-    filename</code></pre>
+    <a href="#opt-read_liberty-min">-min</a>
+    ] [<a href="#opt-read_liberty-max">-max</a>] [<a href="#opt-read_liberty-infer_latches">-infer_latches</a>] filename</code></pre>
 
 The `read_liberty` command reads a Liberty format library file. The first library that is read sets the units used by SDC/Tcl commands and reporting. The include_file attribute is supported.
+
+Liberty `generated_clock` groups are installed as generated clocks when the design is linked with `link_design`.
 
 Some Liberty libraries do not include latch groups for cells that describe transparent latches. In that situation the `-infer_latches` command flag can be used to infer the latches. The timing arcs required for a latch to be inferred should look like the following:
 
@@ -1288,9 +1278,6 @@ Files compressed with gzip are automatically uncompressed.
 
 ### Options
 
-`-corner` {: #opt-read_liberty-corner }
-: Deprecated. Use `define_scene` to assign Liberty libraries to a scene.
-
 `-min` {: #opt-read_liberty-min }
 : Use the library for min-delay (hold) analysis.
 
@@ -1299,23 +1286,6 @@ Files compressed with gzip are automatically uncompressed.
 
 `-infer_latches` {: #opt-read_liberty-infer_latches }
 : Infer latches from timing arcs when the Liberty file has no latch groups.
-
-## read_power_activities
-
-<pre><code>read_power_activities
-    [<a href="#opt-read_power_activities-scope">-scope</a> scope]
-    <a href="#opt-read_power_activities-vcd">-vcd</a>
-    filename</code></pre>
-
-The `read_power_activities` command is deprecated. Use `read_vcd` instead.
-
-### Options
-
-`-scope` {: #opt-read_power_activities-scope }
-: The VCD scope of the current design. Typically the test bench name and design under test instance name. Scope levels are separated with '/'.
-
-`-vcd` {: #opt-read_power_activities-vcd }
-: VCD file to read. Use `read_vcd` instead.
 
 ## read_saif
 
@@ -1395,7 +1365,7 @@ INSTANCE wildcards
 
 <pre><code>read_spef
     [<a href="#opt-read_spef-name">-name</a> spef_name]
-    [<a href="#opt-read_spef-corner">-corner</a> corner]
+    [<a href="#opt-read_spef-scene">-scene</a> scene]
     [<a href="#opt-read_spef-min">-min</a>]
     [<a href="#opt-read_spef-max">-max</a>]
     [<a href="#opt-read_spef-path">-path</a> path]
@@ -1403,6 +1373,7 @@ INSTANCE wildcards
     [<a href="#opt-read_spef-keep_capacitive_coupling">-keep_capacitive_coupling</a>]
     [<a href="#opt-read_spef-coupling_reduction_factor">-coupling_reduction_factor</a> factor]
     [<a href="#opt-read_spef-reduce">-reduce</a>]
+    [<a href="#opt-read_spef-replace">-replace</a>]
     filename</code></pre>
 
 The `read_spef` command reads a file of net parasitics in SPEF format. Use the `-report_parasitic_annotation` command to check for nets that are not annotated.
@@ -1412,8 +1383,16 @@ Files compressed with gzip are automatically uncompressed.
 Separate min/max parasitics can be annotated for each scene.
 
 ```
-read_spef -name min spef1
-read_spef -name max spef2
+define_scene scene1
+read_spef -scene scene1 -min spef1
+read_spef -scene scene1 -max spef2
+```
+
+Alternatively, the SPEF files can be read before define_scene and specified to the scene definition.
+
+```
+read_spef -name min spef1.spef
+read_spef -name max spef2.spef
 define_scene scene1 -mode mode1 -spef_min min -spef_max max
 ```
 
@@ -1432,21 +1411,23 @@ The following SPEF constructs are ignored.
 
 If the SPEF file contains triplet values the first value is used.
 
-Parasitic networks (DSPEF) can be annotated on hierarchical blocks using the `-path` argument to specify the instance path to the block. Parasitic networks in the higher level netlist are stitched together at the hierarchical pins of the blocks.
+Parasitic networks (Detailed SPEF/DSPEF) can be annotated on hierarchical blocks using the `-path` argument to specify the instance path to the block. Parasitic networks in the higher level netlist are stitched together at the hierarchical pins of the blocks.
+
+Reading a net that already has a parasitic network adds to the network so that the block and higher level parasitics of a net can be read in any order. Use `-replace` to replace the parasitic network of each net in the file instead, for example to read parasitics that were extracted again.
 
 ### Options
 
 `-name` {: #opt-read_spef-name }
 : The name of the SPEF parasitics to use for defining scenes. The default is the base name of filename.
 
-`-corner` {: #opt-read_spef-corner }
-: Process corner to annotate. Deprecated; use `-name` and `define_scene`.
+`-scene` {: #opt-read_spef-scene }
+: Process scene to annotate.
 
 `-min` {: #opt-read_spef-min }
-: Annotate minimum parasitics. Deprecated; use `-name` and `define_scene`.
+: Annotate minimum parasitics.
 
 `-max` {: #opt-read_spef-max }
-: Annotate maximum parasitics. Deprecated; use `-name` and `define_scene`.
+: Annotate maximum parasitics.
 
 `-path` {: #opt-read_spef-path }
 : Hierarchical block instance path to annotate with  parasitics.
@@ -1462,6 +1443,9 @@ Parasitic networks (DSPEF) can be annotated on hierarchical blocks using the `-p
 
 `-reduce` {: #opt-read_spef-reduce }
 : Reduce parasitic networks to the form used by the current delay calculator.
+
+`-replace` {: #opt-read_spef-replace }
+: Replace the parasitic network of each net in the file instead of adding to it.
 
 ## read_vcd
 
@@ -1518,7 +1502,7 @@ The `replace_cell` command changes the cell of an instance. The replacement cell
     [<a href="#opt-report_activity_annotation-report_unannotated">-report_unannotated</a>]
     [<a href="#opt-report_activity_annotation-report_annotated">-report_annotated</a>]</code></pre>
 
-Report a summary of pins that are annotated by `read_vcd`, `read_saif` or `set_power_activity`. Sequential internal pins and hierarchical pins are ignored.
+Report a summary of pins that are annotated by `read_vcd`, `read_saif`, `set_power_activity` or the activity simulation (`simulate_power_activity`, `set_power_activity_mode`). Sequential internal pins and hierarchical pins are ignored.
 
 ### Options
 
@@ -1883,11 +1867,11 @@ See `set_false_path` for a description of allowed from_list, through_list and to
   - `full_clock`: Report path start and end points, the path, and the source and target clock paths.
   - `full_clock_expanded`: Report path start and end points, the path, and the source and target clock paths. If the clock is generated and propagated, the path from the clock source pin is also reported.
   - `short`: Report only path start and end points.
-  - `summary`: Report only path ends with delay.
+  - `summary`: Report only path ends with delay. See `-fields` for additional columns.
   - `json`: Report in json format. `-fields` is ignored.
 
 `-fields` {: #opt-report_checks-fields }
-: List of capacitance|slew|input_pins|hierarchical_pins|net|fanout|src_attr|variation
+: List of capacitance|slew|input_pins|hierarchical_pins|net|fanout|src_attr|variation. With `-format summary`, capacitance, slew, fanout and src_attr are each reported in a startpoint and an endpoint column; the other fields are ignored. Capacitance and fanout are only reported for driver pins.
 
 `-digits` {: #opt-report_checks-digits }
 : Number of digits to print after the decimal point. The default value is the variable sta_report_default_digits.
@@ -2043,21 +2027,11 @@ Report the edges/timing arcs and their delays in the timing graph from/to/betwee
 ## report_instance
 
 <pre><code>report_instance
-    [<a href="#opt-report_instance-connections">-connections</a>]
-    [<a href="#opt-report_instance-verbose">-verbose</a>]
     instance_path
     [&gt; filename]
     [&gt;&gt; filename]</code></pre>
 
 Report information about an instance.
-
-### Options
-
-`-connections` {: #opt-report_instance-connections }
-: Deprecated; connections are always reported.
-
-`-verbose` {: #opt-report_instance-verbose }
-: Deprecated; verbose output is always used.
 
 ## report_lib_cell
 
@@ -2380,7 +2354,6 @@ Report the worst slack in the design.
     <a href="#opt-set_assigned_check-setup">-setup</a>|<a href="#opt-set_assigned_check-hold">-hold</a>|<a href="#opt-set_assigned_check-recovery">-recovery</a>|<a href="#opt-set_assigned_check-removal">-removal</a>
     [<a href="#opt-set_assigned_check-rise">-rise</a>]
     [<a href="#opt-set_assigned_check-fall">-fall</a>]
-    [<a href="#opt-set_assigned_check-scene">-scene</a> scene]
     [<a href="#opt-set_assigned_check-min">-min</a>]
     [<a href="#opt-set_assigned_check-max">-max</a>]
     [<a href="#opt-set_assigned_check-from">-from</a> from_pins]
@@ -2411,9 +2384,6 @@ The `set_assigned_check` command is used to annotate the timing checks between t
 `-fall` {: #opt-set_assigned_check-fall }
 : Restrict the command to falling transitions.
 
-`-scene` {: #opt-set_assigned_check-scene }
-: The name of a scene. The `-scene` keyword is required if more than one scene  is defined.
-
 `-min` {: #opt-set_assigned_check-min }
 : Apply to minimum (hold) analysis.
 
@@ -2438,7 +2408,6 @@ The `set_assigned_check` command is used to annotate the timing checks between t
     <a href="#opt-set_assigned_delay-cell">-cell</a>|<a href="#opt-set_assigned_delay-net">-net</a>
     [<a href="#opt-set_assigned_delay-rise">-rise</a>]
     [<a href="#opt-set_assigned_delay-fall">-fall</a>]
-    [<a href="#opt-set_assigned_delay-scene">-scene</a> scene]
     [<a href="#opt-set_assigned_delay-min">-min</a>]
     [<a href="#opt-set_assigned_delay-max">-max</a>]
     [<a href="#opt-set_assigned_delay-from">-from</a> from_pins]
@@ -2461,9 +2430,6 @@ The `set_assigned_delay` command is used to annotate the delays between two pins
 `-fall` {: #opt-set_assigned_delay-fall }
 : Restrict the command to falling transitions.
 
-`-scene` {: #opt-set_assigned_delay-scene }
-: The name of a scene. The `-scene` keyword is required if more than one scene is defined.
-
 `-min` {: #opt-set_assigned_delay-min }
 : Apply to minimum (hold) analysis.
 
@@ -2481,7 +2447,6 @@ The `set_assigned_delay` command is used to annotate the delays between two pins
 <pre><code>set_assigned_transition
     [<a href="#opt-set_assigned_transition-rise">-rise</a>]
     [<a href="#opt-set_assigned_transition-fall">-fall</a>]
-    [<a href="#opt-set_assigned_transition-scene">-scene</a> scene]
     [<a href="#opt-set_assigned_transition-min">-min</a>]
     [<a href="#opt-set_assigned_transition-max">-max</a>]
     slew
@@ -2496,9 +2461,6 @@ The `set_assigned_transition` command is used to annotate the transition time (s
 
 `-fall` {: #opt-set_assigned_transition-fall }
 : Restrict the command to falling transitions.
-
-`-scene` {: #opt-set_assigned_transition-scene }
-: Annotate delays for scene.
 
 `-min` {: #opt-set_assigned_transition-min }
 : Apply to minimum (hold) analysis.
@@ -3919,6 +3881,13 @@ set_power_activity -input -activity 0.1 -duty 0.5
 `-clock` {: #opt-set_power_activity-clock }
 : `clock`: The clock to use for the period with `-activity`. This option is ignored if `-density` is used.
 
+## set_power_activity_mode
+
+<pre><code>set_power_activity_mode
+    vectorless|combinational|full</code></pre>
+
+Choose how activities without VCD, SAIF or set_power_activity annotations are found. "vectorless" (the default) propagates activities through each cell with formulas. "combinational" runs a random zero-delay simulation of the combinational logic between registers before power is reported, and "full" simulates the registers, latches and clock gates too (see simulate_power_activity). The simulation runs again whenever clocks, case analysis or input activities change; netlist edits keep its results and new pins are propagated from them. The automatic run uses 1300 cycles and 64 lanes, after 300 settle cycles in full mode. Designs whose clocks have different periods, or no clock, use the formulas (with a warning), as does full mode when a clock rises elsewhere than at the start or the middle of its period. The simulation is run for the SDC constraints (mode) of the reported scene: reporting power for a scene with other constraints runs it again. The mode is reset to vectorless by link_design, like the other power settings.
+
 ## set_propagated_clock
 
 <pre><code>set_propagated_clock
@@ -4213,12 +4182,157 @@ The `set_wire_load_selection_group` command is parsed but not supported.
 `-max` {: #opt-set_wire_load_selection_group-max }
 : Apply to maximum (setup) analysis.
 
+## simulate_power_activity
+
+<pre><code>simulate_power_activity
+    [<a href="#opt-simulate_power_activity-full">-full</a>]
+    [<a href="#opt-simulate_power_activity-cycles">-cycles</a> cycles]
+    [<a href="#opt-simulate_power_activity-settle_cycles">-settle_cycles</a> cycles]
+    [<a href="#opt-simulate_power_activity-lanes">-lanes</a> lanes]
+    [<a href="#opt-simulate_power_activity-seed">-seed</a> seed]</code></pre>
+
+Annotate activities from a random zero-delay simulation. Activities are first propagated with the formulas. Primary inputs and the outputs of registers, latches, clock gates, macros and cells on the clock network then toggle once per clock cycle at most, at that activity, and the combinational cells between them are evaluated each cycle, so reconvergent fanout and correlated cell inputs are seen. With -full, registers, latches and clock gates are simulated too: clocks follow the SDC clocks with a 50% duty cycle (a clock rising at half its period is low then high in each cycle; one rising elsewhere is driven from the start of the period, with a warning), flops capture on their clock edge and the random initial state settles over the settle cycles. Each lane is an independent random copy of the design. The driver of each net is annotated (sources with the activity they were simulated with) and its loads get the driver activity by propagation. The annotations are removed when inputs, clocks or case analysis change, or when power is reported for a scene with other SDC constraints (another mode); set_power_activity_mode combinational or full runs the simulation again instead.
+
+### Options
+
+`-full` {: #opt-simulate_power_activity-full }
+: Simulate registers, latches and clock gates instead of taking their outputs as sources with the formula activity.
+
+`-cycles` {: #opt-simulate_power_activity-cycles }
+: `cycles`: Number of measured clock cycles. Defaults to 2000.
+
+`-settle_cycles` {: #opt-simulate_power_activity-settle_cycles }
+: `cycles`: With -full, number of clock cycles simulated before counting starts, so the initial state has settled. Defaults to 500.
+
+`-lanes` {: #opt-simulate_power_activity-lanes }
+: `lanes`: Number of independent random copies of the design simulated in parallel, rounded up to a power of two multiple of 64 (at most 1024). Defaults to 256.
+
+`-seed` {: #opt-simulate_power_activity-seed }
+: `seed`: Random number generator seed, 0 to 2^64-1. Defaults to 1.
+
 ## suppress_msg
 
 <pre><code>suppress_msg
     msg_ids</code></pre>
 
 The `suppress_msg` command suppresses specified error/warning messages by ID. The list of message IDs can be found in `doc/Messages.md`.
+
+## unset_assigned_check
+
+<pre><code>unset_assigned_check
+    <a href="#opt-unset_assigned_check-setup">-setup</a>|<a href="#opt-unset_assigned_check-hold">-hold</a>|<a href="#opt-unset_assigned_check-recovery">-recovery</a>|<a href="#opt-unset_assigned_check-removal">-removal</a>
+    [<a href="#opt-unset_assigned_check-rise">-rise</a>]
+    [<a href="#opt-unset_assigned_check-fall">-fall</a>]
+    [<a href="#opt-unset_assigned_check-min">-min</a>]
+    [<a href="#opt-unset_assigned_check-max">-max</a>]
+    [<a href="#opt-unset_assigned_check-from">-from</a> from_pins]
+    [<a href="#opt-unset_assigned_check-to">-to</a> to_pins]
+    [<a href="#opt-unset_assigned_check-clock">-clock</a> rise|fall]
+    [<a href="#opt-unset_assigned_check-cond">-cond</a> sdf_cond]</code></pre>
+
+The `unset_assigned_check` command removes timing checks annotated by `set_assigned_check`.
+
+### Options
+
+`-setup` {: #opt-unset_assigned_check-setup }
+: Apply to setup checks.
+
+`-hold` {: #opt-unset_assigned_check-hold }
+: Apply to hold checks.
+
+`-recovery` {: #opt-unset_assigned_check-recovery }
+: Remove annotated recovery timing checks.
+
+`-removal` {: #opt-unset_assigned_check-removal }
+: Remove annotated removal timing checks.
+
+`-rise` {: #opt-unset_assigned_check-rise }
+: Restrict the command to rising transitions.
+
+`-fall` {: #opt-unset_assigned_check-fall }
+: Restrict the command to falling transitions.
+
+`-min` {: #opt-unset_assigned_check-min }
+: Apply to minimum (hold) analysis.
+
+`-max` {: #opt-unset_assigned_check-max }
+: Apply to maximum (setup) analysis.
+
+`-from` {: #opt-unset_assigned_check-from }
+: A list of pins for the clock.
+
+`-to` {: #opt-unset_assigned_check-to }
+: A list of pins for the data.
+
+`-clock` {: #opt-unset_assigned_check-clock }
+: `rise|fall`: The timing check clock pin transition.
+
+`-cond` {: #opt-unset_assigned_check-cond }
+: SDF condition string for the annotated check.
+
+## unset_assigned_delay
+
+<pre><code>unset_assigned_delay
+    <a href="#opt-unset_assigned_delay-cell">-cell</a>|<a href="#opt-unset_assigned_delay-net">-net</a>
+    [<a href="#opt-unset_assigned_delay-rise">-rise</a>]
+    [<a href="#opt-unset_assigned_delay-fall">-fall</a>]
+    [<a href="#opt-unset_assigned_delay-min">-min</a>]
+    [<a href="#opt-unset_assigned_delay-max">-max</a>]
+    [<a href="#opt-unset_assigned_delay-from">-from</a> from_pins]
+    [<a href="#opt-unset_assigned_delay-to">-to</a> to_pins]</code></pre>
+
+The `unset_assigned_delay` command removes delays annotated by `set_assigned_delay`.
+
+### Options
+
+`-cell` {: #opt-unset_assigned_delay-cell }
+: Remove annotated delays between two pins on an instance.
+
+`-net` {: #opt-unset_assigned_delay-net }
+: Remove annotated delays between two pins on a net.
+
+`-rise` {: #opt-unset_assigned_delay-rise }
+: Restrict the command to rising transitions.
+
+`-fall` {: #opt-unset_assigned_delay-fall }
+: Restrict the command to falling transitions.
+
+`-min` {: #opt-unset_assigned_delay-min }
+: Apply to minimum (hold) analysis.
+
+`-max` {: #opt-unset_assigned_delay-max }
+: Apply to maximum (setup) analysis.
+
+`-from` {: #opt-unset_assigned_delay-from }
+: A list of pins.
+
+`-to` {: #opt-unset_assigned_delay-to }
+: A list of pins.
+
+## unset_assigned_slew
+
+<pre><code>unset_assigned_slew
+    [<a href="#opt-unset_assigned_slew-rise">-rise</a>]
+    [<a href="#opt-unset_assigned_slew-fall">-fall</a>]
+    [<a href="#opt-unset_assigned_slew-min">-min</a>]
+    [<a href="#opt-unset_assigned_slew-max">-max</a>]
+    pins</code></pre>
+
+The `unset_assigned_slew` command removes transition times annotated by `set_assigned_transition`.
+
+### Options
+
+`-rise` {: #opt-unset_assigned_slew-rise }
+: Restrict the command to rising transitions.
+
+`-fall` {: #opt-unset_assigned_slew-fall }
+: Restrict the command to falling transitions.
+
+`-min` {: #opt-unset_assigned_slew-min }
+: Apply to minimum (hold) analysis.
+
+`-max` {: #opt-unset_assigned_slew-max }
+: Apply to maximum (setup) analysis.
 
 ## unset_case_analysis
 
@@ -4816,7 +4930,7 @@ The extracted timing model setup/hold checks are scalar (no input slew dependenc
     [<a href="#opt-write_verilog-remove_cells">-remove_cells</a> cells]
     filename</code></pre>
 
-The `write_verilog` command writes a Verilog netlist to filename. Use `-sort` to sort the instances so the results are reproducible across operating systems. Use `-remove_cells` to remove instances of lib_cells from the netlist.
+The `write_verilog` command writes a Verilog netlist to filename. Use `-remove_cells` to remove instances of lib_cells from the netlist.
 
 ### Options
 

@@ -27,6 +27,7 @@
 #include <algorithm>            // reverse
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "ArcDelayCalc.hh"
 #include "CheckMaxSkews.hh"
@@ -87,14 +88,14 @@ ReportField::ReportField(std::string_view name,
                          std::string_view title,
                          size_t width,
                          bool left_justify,
-                         Unit *unit,
+                         const Unit *unit,
                          ReportFieldGetValue get_value) :
   name_(name),
   name_abrev_(name_abrev),
   title_(title),
   left_justify_(left_justify),
   unit_(unit),
-  get_value_(get_value)
+  get_value_(std::move(get_value))
 {
   setWidth(width);
 }
@@ -180,11 +181,11 @@ ReportPath::makeField(std::string_view name,
                       std::string_view title,
                       size_t width,
                       bool left_justify,
-                      Unit *unit,
+                      const Unit *unit,
                       ReportFieldGetValue get_value)
 {
   ReportField *field = new ReportField(name, name_abrev, title, width, left_justify,
-                                       unit, get_value);
+                                       unit, std::move(get_value));
   fields_.push_back(field);
   field_map_[std::string(name)] = field;
   return field;
@@ -201,7 +202,7 @@ ReportPath::findFieldAbrev(std::string_view name)
 {
   for (ReportField *field : fields_) {
     const std::string &name_abrev = field->nameAbrev();
-    if (name.substr(0, name_abrev.size()) == name_abrev)
+    if (name.starts_with(name_abrev))
       return field;
   }
   return nullptr;
@@ -737,9 +738,13 @@ ReportPath::reportFull(const PathEndPathDelay *end) const
       else {
         Arrival tgt_clk_delay = end->targetClkDelay(this);
         Arrival tgt_clk_arrival = delaySum(tgt_clk_delay, delay, this);
-        if (!delayZero(tgt_clk_delay, this))
-          reportLine(clkNetworkDelayIdealProp(isPropagated(tgt_clk_path)),
-                     tgt_clk_delay, tgt_clk_arrival, early_late);
+        if (!delayZero(tgt_clk_delay, this)) {
+          bool tgt_propagated = tgt_clk_path
+            ? isPropagated(tgt_clk_path)
+            : false;
+          reportLine(clkNetworkDelayIdealProp(tgt_propagated), tgt_clk_delay,
+                     tgt_clk_arrival, early_late);
+        }
         reportClkUncertainty(end, tgt_clk_arrival);
         reportCommonClkPessimism(end, tgt_clk_arrival);
       }
@@ -1000,9 +1005,12 @@ ReportPath::reportSummaryHeader() const
   reportDescription("Endpoint", line);
   line += ' ';
   reportField("Slack", field_total_, line);
+  reportSummaryFields(nullptr, nullptr, line);
+  int dash_width = line.size() - 1;
+  trimRight(line);
   report_->reportLine(line);
 
-  reportDashLine(field_description_->width() * 2 + field_total_->width() + 1);
+  reportDashLine(dash_width);
 }
 
 void
@@ -1020,7 +1028,78 @@ ReportPath::reportSummaryLine(const PathEnd *end) const
     reportSpaceFieldDelay(end->dataArrivalTimeOffset(this), early_late, line);
   else
     reportSpaceFieldDelay(end->slack(this), EarlyLate::early(), line);
+  reportSummaryFields(expanded.startPath(), end->path(), line);
+  trimRight(line);
   report_->reportLine(line);
+}
+
+// Report the enabled fields for the path startpoint and endpoint,
+// or the field titles when the paths are null.
+void
+ReportPath::reportSummaryFields(const Path *start,
+                                const Path *end,
+                                std::string &line) const
+{
+  for (const ReportField *field : fields_) {
+    if (field->enabled()
+        && (field == field_fanout_
+            || field == field_capacitance_
+            || field == field_slew_
+            || field == field_src_attr_
+            || field->getValue())) {
+      reportSummaryField(field, "Startpoint", start, line);
+      reportSummaryField(field, "Endpoint", end, line);
+    }
+  }
+}
+
+void
+ReportPath::reportSummaryField(const ReportField *field,
+                               std::string_view path_end,
+                               const Path *path,
+                               std::string &line) const
+{
+  std::string title = sta::format("{} {}", path_end, field->title());
+  std::string value = path ? summaryFieldValue(field, path) : title;
+  // The column is at least as wide as the title.
+  size_t width = std::max(field->width(), title.size());
+  std::string pad(width - std::min(width, value.size()), ' ');
+  line += ' ';
+  line += field->leftJustify() ? value + pad : pad + value;
+}
+
+// Field value for a path startpoint or endpoint.
+std::string
+ReportPath::summaryFieldValue(const ReportField *field,
+                              const Path *path) const
+{
+  Vertex *vertex = path->vertex(this);
+  Pin *pin = vertex->pin();
+  const RiseFall *rf = path->transition(this);
+  const Scene *scene = path->scene(this);
+  const MinMax *min_max = path->minMax(this);
+  if (field == field_slew_) {
+    Slew slew = graph_->slew(vertex, rf, path->dcalcAnalysisPtIndex(this));
+    return delayAsString(slew, min_max, digits_, this);
+  }
+  else if (field == field_src_attr_) {
+    Instance *inst = network_->instance(pin);
+    std::string src_attr = properties_->stringProperty(pin, "src");
+    if (src_attr.empty() && inst)
+      src_attr = properties_->stringProperty(inst, "src");
+    return src_attr;
+  }
+  else if (field->getValue())
+    return field->value(path, this);
+  // Capacitance and fanout are only reported for drivers.
+  else if (!vertex->isDriver(network_))
+    return "";
+  else if (field == field_capacitance_) {
+    float cap = graph_delay_calc_->loadCap(pin, rf, scene, min_max);
+    return field->unit()->asString(cap, digits_);
+  }
+  else
+    return sta::format("{}", drvrFanout(vertex, scene, min_max));
 }
 
 std::string
@@ -1031,7 +1110,7 @@ ReportPath::pathStartpoint(const PathEnd *end,
   Pin *pin = start->pin(graph_);
   std::string pin_name = cmd_network_->pathName(pin);
   if (network_->isTopLevelPort(pin)) {
-    PortDirection *dir = network_->direction(pin);
+    const PortDirection *dir = network_->direction(pin);
     return sta::format("{} ({})", pin_name, dir->name());
   }
   else {
@@ -1047,7 +1126,7 @@ ReportPath::pathEndpoint(const PathEnd *end) const
   Pin *pin = end->vertex(this)->pin();
   std::string pin_name = cmd_network_->pathName(pin);
   if (network_->isTopLevelPort(pin)) {
-    PortDirection *dir = network_->direction(pin);
+    const PortDirection *dir = network_->direction(pin);
     return sta::format("{} ({})", pin_name, dir->name());
   }
   else {
@@ -1147,9 +1226,9 @@ ReportPath::reportJson(const PathEnd *end,
     result += sta::format("  \"slack\": {:.{}e}\n",
                  delayAsFloat(end->slack(this)), digits_);
   }
-  result += "}";
+  result += '}';
   if (!last)
-    result += ",";
+    result += ',';
   report_->reportLine(result);
 }
 
@@ -1717,7 +1796,7 @@ ReportPath::reportLimitVerbose(const ReportField *field,
   if (scene && multiScene()) {
     line += " (corner ";
     line += scene->name();
-    line += ")";
+    line += ')';
   }
   report_->reportLine(line);
 
@@ -1908,7 +1987,7 @@ ReportPath::reportStartEndPoint(std::string_view pt,
 
     line += "  (";
     line += reason;
-    line += ")";
+    line += ')';
     report_->reportLine(line);
   }
   else {
@@ -1917,7 +1996,7 @@ ReportPath::reportStartEndPoint(std::string_view pt,
     line += pt;
     line += " (";
     line += reason;
-    line += ")";
+    line += ')';
     report_->reportLine(line);
   }
 }
@@ -2981,7 +3060,19 @@ ReportPath::nextArcAnnotated(const Path *next_path,
 {
   const TimingArc *arc = expanded.path(next_index)->prevArc(this);
   Edge *edge = next_path->prevEdge(this);
-  return graph_->arcDelayAnnotated(edge, arc, ap_index);
+  if (graph_->arcDelayAnnotated(edge, arc, ap_index))
+    return true;
+  if (edge->delayAnnotated()) {
+    const Scene *scene = next_path->scene(this);
+    const MinMax *min_max = next_path->minMax(this);
+    float delay;
+    bool exists;
+    scene->sdc()->annotatedDelay(edge->from(graph_)->pin(),
+                                edge->to(graph_)->pin(),
+                                arc, min_max, delay, exists);
+    return exists;
+  }
+  return false;
 }
 
 std::string
@@ -2995,7 +3086,7 @@ ReportPath::descriptionField(const Pin *pin) const
 {
   std::string name2;
   if (network_->isTopLevelPort(pin)) {
-    PortDirection *dir = network_->direction(pin);
+    const PortDirection *dir = network_->direction(pin);
     // Translate port direction.  Note that this is intentionally
     // inconsistent with the direction reported for top level ports as
     // startpoints.
@@ -3468,7 +3559,7 @@ ReportPath::reportField(float value,
   if (value == field_blank_)
     reportFieldBlank(field, line);
   else {
-    Unit *unit = field->unit();
+    const Unit *unit = field->unit();
     if (unit) {
       std::string value_str = unit->asString(value, digits_);
       reportField(value_str, field, line);

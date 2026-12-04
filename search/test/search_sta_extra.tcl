@@ -56,7 +56,7 @@ report_checks -path_delay max
 puts "--- find_timing_paths with recovery/removal/gating_setup/gating_hold ---"
 sta::set_recovery_removal_checks_enabled 1
 sta::set_gated_clk_checks_enabled 1
-set paths_all [find_timing_paths -path_delay max -endpoint_count 5 -group_path_count 5]
+set paths_all [find_timing_paths -path_delay max -endpoint_path_count 5 -group_path_count 5]
 puts "Paths: [llength $paths_all]"
 sta::set_recovery_removal_checks_enabled 0
 sta::set_gated_clk_checks_enabled 0
@@ -75,7 +75,7 @@ report_checks -path_delay min_fall -format end
 
 puts "--- report_checks with -corner ---"
 set corner [sta::cmd_scene]
-report_checks -path_delay max -corner $corner
+report_checks -path_delay max -scenes $corner
 
 puts "--- set_report_path_no_split ---"
 sta::set_report_path_no_split 1

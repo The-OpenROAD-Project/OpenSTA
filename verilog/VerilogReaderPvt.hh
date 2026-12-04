@@ -40,7 +40,7 @@ using VerilogConstantValue = std::vector<bool>;
 class VerilogStmt
 {
 public:
-  VerilogStmt(int line);
+  explicit VerilogStmt(int line);
   virtual ~VerilogStmt() = default;
   virtual bool isInstance() const { return false; }
   virtual bool isModuleInst() const { return false; }
@@ -91,11 +91,11 @@ private:
 class VerilogDcl : public VerilogStmt
 {
 public:
-  VerilogDcl(PortDirection *dir,
+  VerilogDcl(const PortDirection *dir,
              VerilogDclArgSeq *args,
              VerilogAttrStmtSeq *attr_stmts,
              int line);
-  VerilogDcl(PortDirection *dir,
+  VerilogDcl(const PortDirection *dir,
              VerilogDclArg *arg,
              VerilogAttrStmtSeq *attr_stmts,
              int line);
@@ -105,12 +105,12 @@ public:
   bool isDeclaration() const override { return true; }
   VerilogDclArgSeq *args() const { return args_; }
   void appendArg(VerilogDclArg *arg);
-  PortDirection *direction() const { return dir_; }
+  const PortDirection *direction() const { return dir_; }
   virtual int size() const { return 1; }
   void check();
 
 private:
-  PortDirection *dir_;
+  const PortDirection *dir_;
   VerilogDclArgSeq *args_;
   VerilogAttrStmtSeq *attr_stmts_;
 };
@@ -118,13 +118,13 @@ private:
 class VerilogDclBus : public VerilogDcl
 {
 public:
-  VerilogDclBus(PortDirection *dir,
+  VerilogDclBus(const PortDirection *dir,
                 int from_index,
                 int to_index,
                 VerilogDclArgSeq *args,
                 VerilogAttrStmtSeq *attr_stmts,
                 int line);
-  VerilogDclBus(PortDirection *dir,
+  VerilogDclBus(const PortDirection *dir,
                 int from_index,
                 int to_index,
                 VerilogDclArg *arg,
@@ -144,7 +144,7 @@ private:
 class VerilogDclArg
 {
 public:
-  VerilogDclArg(std::string_view net_name);
+  explicit VerilogDclArg(std::string_view net_name);
   VerilogDclArg(VerilogAssign *assign);
   ~VerilogDclArg();
   const std::string &netName();
@@ -257,7 +257,7 @@ private:
 class VerilogNetNamed : public VerilogNet
 {
 public:
-  VerilogNetNamed(std::string_view name);
+  explicit VerilogNetNamed(std::string_view name);
   bool isNamed() const override { return true; }
   virtual bool isScalar() const = 0;
   const std::string &name() const override { return name_; }
@@ -270,7 +270,7 @@ protected:
 class VerilogNetScalar : public VerilogNetNamed
 {
 public:
-  VerilogNetScalar(std::string_view name);
+  explicit VerilogNetScalar(std::string_view name);
   bool isScalar() const override { return true; }
   int size(VerilogModule *module) override;
   VerilogNetNameIterator *nameIterator(VerilogModule *module,
@@ -353,7 +353,7 @@ private:
 class VerilogNetPortRef : public VerilogNetScalar
 {
 public:
-  VerilogNetPortRef(std::string_view name);
+  explicit VerilogNetPortRef(std::string_view name);
   bool isNamedPortRef() override { return true; }
   virtual bool hasNet() = 0;
 };
@@ -365,7 +365,7 @@ public:
 class VerilogNetPortRefScalarNet : public VerilogNetPortRef
 {
 public:
-  VerilogNetPortRefScalarNet(std::string_view name);
+  explicit VerilogNetPortRefScalarNet(std::string_view name);
   VerilogNetPortRefScalarNet(std::string_view name,
                              std::string_view net_name);
   bool isScalar() const override { return true; }

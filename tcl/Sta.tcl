@@ -67,6 +67,9 @@ proc define_scene { args } {
   set liberty_min_files {}
   set liberty_max_files {}
   if { [info exists keys(-liberty)] } {
+    if { [info exists keys(-liberty_min)] || [info exists keys(-liberty_max)] } {
+      sta_error 485 "-liberty and -liberty_min/-liberty_max are mutually exclusive."
+    }
     set liberty_files $keys(-liberty)
     set liberty_min_files $liberty_files
     set liberty_max_files $liberty_files
@@ -82,6 +85,9 @@ proc define_scene { args } {
   set spef_min_file ""
   set spef_max_file ""
   if { [info exists keys(-spef)] } {
+    if { [info exists keys(-spef_min)] || [info exists keys(-spef_max)] } {
+      sta_error 488 "-spef and -spef_min/-spef_max are mutually exclusive."
+    }
     set spef_file $keys(-spef)
     set spef_min_file $spef_file
     set spef_max_file $spef_file
@@ -95,23 +101,6 @@ proc define_scene { args } {
   define_scene_cmd $name $mode_name \
     $liberty_min_files $liberty_max_files \
     $spef_min_file $spef_max_file
-}
-
-# deprecated 11/22/2025
-define_cmd_args "define_corners" { corner1 [corner2]... } \
-  -help {The `define_corners` command is deprecated. Use `define_scene` instead. It is supported for compatibility with older scripts that define analysis corners before `read_liberty`, but should not be used with MCMM flows.} \
-  -arg_help {
-    corner1 {Corner/scene name. Additional names may follow.}
-  }
-
-proc define_corners { args } {
-  if { [get_libs -quiet *] != {} } {
-    sta_error 482 "define_corners must be called before read_liberty."
-  }
-  if { [llength $args] == 0 } { 
-    sta_error 577 "define_corners must define at least one corner."
-  }
-  define_scenes_cmd $args
 }
 
 ################################################################
