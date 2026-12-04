@@ -26,6 +26,7 @@
 
 #include <algorithm>  // max
 #include <array>
+#include <atomic>
 #include <cmath>      // abs
 #include <cstddef>
 #include <cstdlib>
@@ -33,6 +34,7 @@
 #include <limits>
 #include <map>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
@@ -1742,26 +1744,43 @@ Power::findInstPowers()
   delete inst_iter;
 
   if (parallel) {
-    std::vector<PowerResult> results(insts.size());
-    const size_t workers = std::max<size_t>(1, dispatch_queue_->getThreadCount());
-    std::vector<std::unique_ptr<Bdd>> bdds(workers);
-    for (std::unique_ptr<Bdd> &bdd : bdds) {
-      bdd = std::make_unique<Bdd>(this);
-    }
     constexpr size_t kChunkSize = 256;
-    for (size_t from = 0; from < insts.size(); from += kChunkSize) {
-      const size_t to = std::min(from + kChunkSize, insts.size());
-      dispatch_queue_->dispatch([&, from, to](int thread_id) {
-        Bdd *worker_bdd = bdds[thread_id].get();
-        for (size_t i = from; i < to; ++i) {
-          results[i] = power(insts[i].first, insts[i].second, scene_,
-                             load_caps.data() + cap_offsets[i], worker_bdd);
-        }
-      });
-    }
-    dispatch_queue_->finishTasks();
-    for (size_t i = 0; i < insts.size(); ++i) {
-      instance_powers_[insts[i].first] = results[i];
+    const size_t num_chunks = (insts.size() + kChunkSize - 1) / kChunkSize;
+    if (num_chunks <= 1) {
+      for (size_t i = 0; i < insts.size(); ++i)
+        instance_powers_[insts[i].first] =
+            power(insts[i].first, insts[i].second, scene_,
+                  load_caps.data() + cap_offsets[i]);
+    } else {
+      std::vector<PowerResult> results(insts.size());
+      const size_t workers = std::min(
+          num_chunks, std::max<size_t>(1, dispatch_queue_->getThreadCount()));
+      std::atomic<size_t> next_chunk{0};
+      std::mutex bdd_init_mutex;
+      for (size_t w = 0; w < workers; ++w) {
+        dispatch_queue_->dispatch([&](int) {
+          std::unique_ptr<Bdd> worker_bdd;
+          while (true) {
+            const size_t chunk = next_chunk.fetch_add(1, std::memory_order_relaxed);
+            if (chunk >= num_chunks)
+              break;
+            if (!worker_bdd) {
+              // Cudd_Init writes CUDD's global MMoutOfMemory callback.
+              std::lock_guard<std::mutex> lock(bdd_init_mutex);
+              worker_bdd = std::make_unique<Bdd>(this);
+            }
+            const size_t from = chunk * kChunkSize;
+            const size_t to = std::min(from + kChunkSize, insts.size());
+            for (size_t i = from; i < to; ++i)
+              results[i] = power(insts[i].first, insts[i].second, scene_,
+                                 load_caps.data() + cap_offsets[i],
+                                 worker_bdd.get());
+          }
+        });
+      }
+      dispatch_queue_->finishTasks();
+      for (size_t i = 0; i < insts.size(); ++i)
+        instance_powers_[insts[i].first] = results[i];
     }
   }
   stats.report("Find power");

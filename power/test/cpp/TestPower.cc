@@ -654,6 +654,7 @@ TEST_F(PwrActivityTest, CheckViaSetDensity) {
 } // namespace sta
 
 // Power design-level tests to exercise Power internal methods
+#include <array>
 #include <tcl.h>
 #include "Sta.hh"
 #include "Network.hh"
@@ -1486,6 +1487,62 @@ TEST_F(PowerDesignTest, ReportActivityAnnotation) {
   pwr->reportActivityAnnotation(true, false);
   pwr->reportActivityAnnotation(false, true);
   pwr->reportActivityAnnotation(false, false);
+}
+
+class PowerParallelTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    interp_ = Tcl_CreateInterp();
+    initSta();
+    sta_ = new Sta;
+    Sta::setSta(sta_);
+    sta_->makeComponents();
+    if (ReportTcl *report = dynamic_cast<ReportTcl*>(sta_->report()))
+      report->setTclInterp(interp_);
+  }
+  void TearDown() override {
+    deleteAllMemory();
+    if (interp_)
+      Tcl_DeleteInterp(interp_);
+  }
+  Sta *sta_ = nullptr;
+  Tcl_Interp *interp_ = nullptr;
+};
+
+// Verify parallel findInstPowers matches 1-thread results for 1..4 threads.
+TEST_F(PowerParallelTest, Threads1To4Identical) {
+  ASSERT_NE(sta_->readLiberty("test/nangate45/Nangate45_typ.lib", false), nullptr);
+  ASSERT_TRUE(sta_->readVerilog("power/test/power_mult16.v"));
+  ASSERT_TRUE(sta_->linkDesign("mult", true));
+  sta_->ensureGraph();
+  Network *network = sta_->network();
+  Pin *clk_pin = network->findPin(network->topInstance(), "clk");
+  ASSERT_NE(clk_pin, nullptr);
+  PinSet clk_pins(network);
+  clk_pins.insert(clk_pin);
+  FloatSeq waveform{0.0f, 1.5e-9f};
+  sta_->makeClock("clk", clk_pins, false, 3.0e-9f, waveform, "", sta_->cmdMode());
+  sta_->power()->setInputActivity(0.1f, 0.5f);
+  Scene *scene = sta_->cmdScene();
+  std::array<PowerResult, 6> ref;
+  sta_->setThreadCount(1);
+  sta_->power(scene, ref[0], ref[1], ref[2], ref[3], ref[4], ref[5]);
+  ASSERT_GT(ref[0].total(), 0.0f);
+  ASSERT_GT(ref[0].internal(), 0.0f);
+  ASSERT_GT(ref[0].switching(), 0.0f);
+  ASSERT_GT(ref[0].leakage(), 0.0f);
+  for (int threads : {2, 3, 4}) {
+    sta_->setThreadCount(threads);
+    sta_->power()->activitiesInvalid();
+    std::array<PowerResult, 6> cur;
+    sta_->power(scene, cur[0], cur[1], cur[2], cur[3], cur[4], cur[5]);
+    for (int i = 0; i < 6; ++i) {
+      EXPECT_EQ(cur[i].internal(), ref[i].internal()) << "threads=" << threads << " grp=" << i;
+      EXPECT_EQ(cur[i].switching(), ref[i].switching()) << "threads=" << threads << " grp=" << i;
+      EXPECT_EQ(cur[i].leakage(), ref[i].leakage()) << "threads=" << threads << " grp=" << i;
+      EXPECT_EQ(cur[i].total(), ref[i].total()) << "threads=" << threads << " grp=" << i;
+    }
+  }
 }
 
 } // namespace sta
