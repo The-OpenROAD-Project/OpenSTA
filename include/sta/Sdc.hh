@@ -654,6 +654,10 @@ public:
                      const MinMax *min_max,
                      float wire_cap);
   bool hasNetWireCap(const Net *net) const;
+  void netWireCap(const Net *net,
+                  const MinMax *min_max,
+                  float &cap,
+                  bool &exists) const;
   // True if driver pin net has wire capacitance.
   bool drvrPinHasWireCap(const Pin *pin) const;
   // Net wire capacitance (set_load -wire net).

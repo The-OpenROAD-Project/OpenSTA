@@ -3551,6 +3551,21 @@ Sdc::hasNetWireCap(const Net *net) const
   return net_wire_cap_map_.contains(net);
 }
 
+void
+Sdc::netWireCap(const Net *net,
+                const MinMax *min_max,
+                float &cap,
+                bool &exists) const
+{
+  const auto *caps = findKeyValuePtr(net_wire_cap_map_, net);
+  if (caps)
+    caps->value(min_max, cap, exists);
+  else {
+    cap = 0.0F;
+    exists = false;
+  }
+}
+
 ////////////////////////////////////////////////////////////////
 
 void
