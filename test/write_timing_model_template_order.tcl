@@ -1,80 +1,56 @@
-# write_timing_model names its table templates by the outputs' names,
-# not by the order their pins were made. Two netlists that differ only
-# in the order of the output ports in the module header give the same
-# templates and the same timing on every pin. The outputs are driven by
-# cells with different load axes, so the first output visited decides
-# template_1's index_1.
+# write_timing_model names its table templates and gives them their
+# load axis in the order of the outputs' names, not the order of their
+# pins' addresses.
+#
+# The outputs a, b and c are driven by cells with the same driver
+# template and different load axes, so the first output visited gives
+# template_1 its index_1. That must be a, the first by name. The
+# netlist makes a's pin between b's and c's, so if pin addresses follow
+# the order the pins are made, upwards or downwards, a's is not the
+# lowest and visiting outputs in address order gives template_1 the
+# axis of b or c.
 #
 # Passes by exit status.
 source helpers.tcl
 
 read_liberty ../examples/nangate45_typ.lib.gz
+read_verilog write_timing_model_template_order.v
+link_design write_timing_model_template_order
+set lib [make_result_file write_timing_model_template_order.lib]
+write_timing_model -library_name top -cell_name top $lib
 
-proc write_netlist { file module outputs } {
-  set f [open $file w]
-  puts $f "module $module (a, [join $outputs {, }]);"
-  puts $f "  input a;"
-  puts $f "  output y, z;"
-  puts $f "  BUF_X4 u1 (.A(a), .Z(y));"
-  puts $f "  BUF_X1 u2 (.A(a), .Z(z));"
-  puts $f "endmodule"
-  close $f
-}
+set f [open $lib]
+set text [read $f]
+close $f
 
-# The model's text outside the pin groups, and each pin group by name.
-proc model_parts { lib_file } {
-  set f [open $lib_file]
-  set text [read $f]
-  close $f
-  set outside ""
-  set pins [dict create]
-  set pin ""
-  foreach line [split $text "\n"] {
-    if { $pin eq "" && [regexp {^    pin\("([^"]+)"\) \{$} $line ignore name] } {
-      set pin $name
-      dict set pins $pin ""
-    }
-    if { $pin eq "" } {
-      append outside "$line\n"
-    } else {
-      dict append pins $pin "$line\n"
-      if { $line eq "    \}" } {
-        set pin ""
-      }
-    }
+# The first index_1 of a template, or of a pin's first table.
+proc first_index_1 { text start } {
+  set i [string first $start $text]
+  if { $i < 0 } {
+    return ""
   }
-  return [list $outside $pins]
+  if { [regexp -start $i {index_1\("([^"]*)"\)} $text ignore axis] } {
+    return $axis
+  }
+  return ""
 }
 
-set parts {}
-foreach {name outputs} {yz {y z} zy {z y}} {
-  set verilog [make_result_file write_timing_model_template_order_$name.v]
-  write_netlist $verilog top_$name $outputs
-  read_verilog $verilog
-  link_design top_$name
-  set lib [make_result_file write_timing_model_template_order_$name.lib]
-  write_timing_model -library_name top -cell_name top $lib
-  lappend parts [model_parts $lib]
-}
-
-lassign $parts yz zy
-lassign $yz yz_outside yz_pins
-lassign $zy zy_outside zy_pins
+set template_axis [first_index_1 $text "lu_table_template(template_1)"]
 set failed 0
-if { [dict size $yz_pins] != 3 } {
-  puts "FAIL: expected pins a, y and z, got [dict keys $yz_pins]"
+if { [regexp {template_2} $text] } {
+  puts "FAIL: expected one table template"
   set failed 1
 }
-if { $yz_outside ne $zy_outside } {
-  puts "FAIL: the models differ outside their pins:\n$yz_outside---\n$zy_outside"
-  set failed 1
-}
-foreach pin [lsort [dict keys $yz_pins]] {
-  if { ![dict exists $zy_pins $pin]
-       || [dict get $yz_pins $pin] ne [dict get $zy_pins $pin] } {
-    puts "FAIL: pin $pin differs between the two port orders"
+foreach pin {a b c} {
+  set axis($pin) [first_index_1 $text "pin(\"$pin\")"]
+  if { $axis($pin) eq "" } {
+    puts "FAIL: no index_1 for pin $pin"
     set failed 1
   }
+}
+if { $template_axis ne $axis(a) } {
+  puts "FAIL: template_1 index_1 is \"$template_axis\", expected pin a's \"$axis(a)\""
+  set failed 1
 }
 if { !$failed } {
   puts "pass"
