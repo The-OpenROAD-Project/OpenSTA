@@ -176,7 +176,7 @@ struct BernoulliSpec
 static BernoulliSpec
 makeBernoulliSpec(float prob)
 {
-  if (prob <= 0.0F)
+  if (std::isnan(prob) || prob <= 0.0F)
     return {};
   if (prob >= 1.0F)
     return {.all_ones = true};
@@ -949,6 +949,7 @@ ActivitySim::allocateLanes()
   toggles_.assign(signal_count, 0);
   ones_.assign(signal_count, 0);
   active_sources_.clear();
+  active_sources_.reserve(sources_.size());
   uint64_t rng_offset = 0;
   for (const SimSource &source : sources_) {
     Word *value = sig(source.signal);
