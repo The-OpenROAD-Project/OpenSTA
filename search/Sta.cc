@@ -1372,6 +1372,57 @@ Sta::clockSlewChanged(Clock *clk)
   search_->arrivalsInvalid();
 }
 
+static bool
+hasGeneratedClocks(const StaState *sta)
+{
+  bool found = false;
+  for (const Mode *mode : sta->modes()) {
+    for (const Clock *clk : mode->sdc()->clocks()) {
+      if (clk->isGenerated())
+        found = true;
+    }
+  }
+  return found;
+}
+
+static void
+clockLatencyChanged(const Pin *pin,
+                    const Sdc *sdc,
+                    bool was_propagated_pin,
+                    const StaState *sta)
+{
+  Graph *graph = sta->graph();
+  const Network *network = sta->network();
+  Search *search = sta->search();
+  Vertex *leaf_reg_clk = nullptr;
+  if (pin != nullptr
+      && !was_propagated_pin
+      && graph != nullptr
+      && !network->isHierarchical(pin)
+      && !sdc->isLeafPinClock(pin)) {
+    Vertex *vertex = graph->pinLoadVertex(pin);
+    if (vertex != nullptr
+        && vertex->isRegClk()
+        && !hasGeneratedClocks(sta)) {
+      bool leaf_reg_clk_only = true;
+      VertexOutEdgeIterator edge_iter(vertex, graph);
+      while (edge_iter.hasNext() && leaf_reg_clk_only) {
+        const TimingRole *role = edge_iter.next()->role();
+        if (role != TimingRole::regClkToQ() && !role->isTimingCheck())
+          leaf_reg_clk_only = false;
+      }
+      if (leaf_reg_clk_only)
+        leaf_reg_clk = vertex;
+    }
+  }
+  if (leaf_reg_clk != nullptr) {
+    search->deletePathGroups();
+    search->arrivalInvalid(leaf_reg_clk);
+  }
+  else
+    search->arrivalsInvalid();
+}
+
 void
 Sta::setClockLatency(Clock *clk,
                      Pin *pin,
@@ -1380,8 +1431,9 @@ Sta::setClockLatency(Clock *clk,
                      float delay,
                      Sdc *sdc)
 {
+  const bool was_propagated_pin = pin && sdc->isPropagatedClock(pin);
   sdc->setClockLatency(clk, pin, rf, min_max, delay);
-  search_->arrivalsInvalid();
+  clockLatencyChanged(pin, sdc, was_propagated_pin, this);
 }
 
 void
@@ -1390,7 +1442,7 @@ Sta::removeClockLatency(const Clock *clk,
                         Sdc *sdc)
 {
   sdc->removeClockLatency(clk, pin);
-  search_->arrivalsInvalid();
+  clockLatencyChanged(pin, sdc, false, this);
 }
 
 void
