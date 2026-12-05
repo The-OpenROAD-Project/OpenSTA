@@ -62,23 +62,23 @@ public:
                                                   double elmore);
   double ceff() { return ceff_; }
 
-  virtual void
-  evalDmpEqns(Eigen::Vector3d &x,
-              Eigen::Vector3d &fvec,
-              Eigen::Matrix3d &fjac) = 0;
+  virtual const char *evalDmpEqns(Eigen::Vector3d &x,
+                                  Eigen::Vector3d &fvec,
+                                  Eigen::Matrix3d &fjac) = 0;
   // Output response to vs(t) ramp driving pi model load (vo, dvo_dt).
   std::pair<double, double> Vo(double t);
   // Load response to driver waveform (vl, dvl/dt).
   std::pair<double, double> Vl(double t);
 
 protected:
-  void newtonRaphson(Eigen::Vector3d &x);
+  const char *newtonRaphson(Eigen::Vector3d &x);
   // Solves J * p = -f using a fast analytical solver with singularity checks.
   // Can be easily swapped to LU with partial pivoting if needed.
-  Eigen::Vector3d solveNewtonStep(const Eigen::Matrix3d &fjac,
-                                  const Eigen::Vector3d &fvec);
+  const char *solveNewtonStep(const Eigen::Matrix3d &fjac,
+                              const Eigen::Vector3d &fvec,
+                              Eigen::Vector3d &p);
   // Find driver parameters t0, delta_t, Ceff.
-  void findDriverParams(double ceff);
+  const char *findDriverParams(double ceff);
   std::pair<double, double> gateCapDelaySlew(double ceff);
   std::tuple<double, double, double> gateDelays(double ceff);
   // Partial derivatives of y(t) jacobian (dydt0, dyddt, dydcl).
@@ -93,14 +93,17 @@ protected:
   void showX(const Eigen::Vector3d &x);
   void showFvec(const Eigen::Vector3d &fvec);
   void showJacobian(const Eigen::Matrix3d &fjac);
-  std::pair<double, double> findDriverDelaySlew();
-  double findVoCrossing(double vth,
-                        double t_lower,
-                        double t_upper);
+  const char *findDriverDelaySlew(double &delay,
+                                  double &slew);
+  const char *findVoCrossing(double vth,
+                             double t_lower,
+                             double t_upper,
+                             double &t_vth);
   void showVo();
-  double findVlCrossing(double vth,
-                        double t_lower,
-                        double t_upper);
+  const char *findVlCrossing(double vth,
+                             double t_lower,
+                             double t_upper,
+                             double &t_vth);
   void showVl();
   void fail(std::string_view reason);
 
@@ -195,10 +198,9 @@ public:
   std::pair<double, double> gateDelaySlew() override;
   std::pair<double, double> loadDelaySlew(const Pin *,
                                            double elmore) override;
-  void
-  evalDmpEqns(Eigen::Vector3d &x,
-              Eigen::Vector3d &fvec,
-              Eigen::Matrix3d &fjac) override;
+  const char *evalDmpEqns(Eigen::Vector3d &x,
+                          Eigen::Vector3d &fvec,
+                          Eigen::Matrix3d &fjac) override;
 
 protected:
   double voCrossingUpperBound() override;
@@ -223,10 +225,9 @@ public:
             double rpi,
             double c1) override;
   std::pair<double, double> gateDelaySlew() override;
-  void
-  evalDmpEqns(Eigen::Vector3d &x,
-              Eigen::Vector3d &fvec,
-              Eigen::Matrix3d &fjac) override;
+  const char *evalDmpEqns(Eigen::Vector3d &x,
+                          Eigen::Vector3d &fvec,
+                          Eigen::Matrix3d &fjac) override;
 
 protected:
   double voCrossingUpperBound() override;
@@ -234,7 +235,7 @@ protected:
   std::pair<double, double> Vl0(double t) override;
 
 private:
-  void findDriverParamsPi();
+  const char *findDriverParamsPi();
   double ipiIceff(double t0,
                   double dt,
                   double ceff_time,
@@ -262,10 +263,9 @@ class DmpOnePole : public DmpAlg
 {
 public:
   DmpOnePole(StaState *sta);
-  void
-  evalDmpEqns(Eigen::Vector3d &x,
-              Eigen::Vector3d &fvec,
-              Eigen::Matrix3d &fjac) override;
+  const char *evalDmpEqns(Eigen::Vector3d &x,
+                          Eigen::Vector3d &fvec,
+                          Eigen::Matrix3d &fjac) override;
 
 protected:
   double voCrossingUpperBound() override;
