@@ -25,6 +25,8 @@
 
 #include "Bfs.hh"
 
+#include <cstddef>
+
 #include "Debug.hh"
 #include "DispatchQueue.hh"
 #include "Graph.hh"
@@ -155,7 +157,8 @@ int
 BfsIterator::visitParallel(Level to_level,
                            VertexVisitor *visitor)
 {
-  size_t thread_count = thread_count_;
+  size_t thread_count =
+      dispatch_queue_ ? dispatch_queue_->getThreadCount() : thread_count_;
   int visit_count = 0;
   if (!empty()) {
     if (thread_count <= 1)
