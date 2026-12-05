@@ -55,6 +55,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -163,39 +164,72 @@ struct SimSource
   float fall;  // P(1 -> 0) per cycle
 };
 
+struct BernoulliSpec
+{
+  uint64_t bits = 0;
+  uint8_t start = 0;
+  uint8_t end = 0;
+  bool all_ones = false;
+  int steps() const { return end - start; }
+};
+
+static BernoulliSpec
+makeBernoulliSpec(float prob)
+{
+  if (std::isnan(prob) || prob <= 0.0F)
+    return {};
+  if (prob >= 1.0F)
+    return {.all_ones = true};
+  uint8_t res = prob < 1.0F / 256.0F ? 32 : 16;
+  uint64_t bits = static_cast<uint64_t>(std::round(
+    static_cast<double>(prob) * (static_cast<uint64_t>(1) << res)));
+  if (bits == 0)
+    return {};
+  if (bits >= (static_cast<uint64_t>(1) << res))
+    return {.all_ones = true};
+  return {.bits = bits,
+          .start = static_cast<uint8_t>(std::countr_zero(bits)),
+          .end = res,
+          .all_ones = false};
+}
+
+struct ActiveSource
+{
+  int signal;
+  BernoulliSpec rise;
+  BernoulliSpec fall;
+  uint64_t rng_offset;
+};
+
 class SimRng
 {
 public:
+  static constexpr uint64_t kStep = 0x9e3779b97f4a7c15ULL;
+
   explicit SimRng(uint64_t seed) : state_(seed) {}
   Word
   next()
   {
     // splitmix64
-    uint64_t z = (state_ += 0x9e3779b97f4a7c15ULL);
+    uint64_t z = (state_ += kStep);
     z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
     z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
     return z ^ (z >> 31);
   }
+  void advance(uint64_t steps) { state_ += steps * kStep; }
+  SimRng advanced(uint64_t steps) const { return SimRng(state_ + steps * kStep); }
   // Each bit is 1 with probability prob: 16 bit resolution, 32 bits below
   // 1/256 so that rare sources (resets, mode bits) are not rounded away.
+  Word bernoulli(float prob) { return bernoulli(makeBernoulliSpec(prob)); }
   Word
-  bernoulli(float prob)
+  bernoulli(const BernoulliSpec &spec)
   {
-    if (prob <= 0.0)
-      return 0;
-    if (prob >= 1.0)
-      return ~Word(0);
-    int resolution = prob < 1.0F / 256.0F ? 32 : 16;
-    uint64_t bits = static_cast<uint64_t>(std::round(
-      static_cast<double>(prob) * (uint64_t(1) << resolution)));
-    if (bits == 0)
-      return 0;
-    if (bits >= (uint64_t(1) << resolution))
-      return ~Word(0);
+    if (spec.start == spec.end)
+      return spec.all_ones ? ~static_cast<Word>(0) : static_cast<Word>(0);
     // Bits below the lowest set bit only AND into zero.
     Word word = 0;
-    for (int i = std::countr_zero(bits); i < resolution; i++)
-      word = ((bits >> i) & 1) ? (word | next()) : (word & next());
+    for (uint8_t i = spec.start; i < spec.end; i++)
+      word = ((spec.bits >> i) & 1) ? (word | next()) : (word & next());
     return word;
   }
 
@@ -317,6 +351,8 @@ private:
   std::vector<SimNode> nodes_;
   std::vector<int> order_;
   std::vector<SimSource> sources_;
+  std::vector<ActiveSource> active_sources_;
+  uint64_t rng_steps_per_cycle_ = 0;
   // Full mode: signals that follow the clock phases, and whether they
   // rise in the second phase.
   std::vector<int> clock_signals_;
@@ -912,13 +948,30 @@ ActivitySim::allocateLanes()
   stack_.assign((max_stack_ + 2) * words_, 0);
   toggles_.assign(signal_count, 0);
   ones_.assign(signal_count, 0);
+  active_sources_.clear();
+  active_sources_.reserve(sources_.size());
+  uint64_t rng_offset = 0;
   for (const SimSource &source : sources_) {
     Word *value = sig(source.signal);
     int8_t forced = forced_[source.signal];
     for (int w = 0; w < words_; w++)
       value[w] = forced >= 0 ? (forced ? ~Word(0) : Word(0))
                              : rng_.bernoulli(source.duty);
+    if (forced < 0 && (source.rise > 0.0F || source.fall > 0.0F)) {
+      BernoulliSpec rise = makeBernoulliSpec(source.rise);
+      BernoulliSpec fall = makeBernoulliSpec(source.fall);
+      if (rise.steps() > 0 || fall.steps() > 0 || rise.all_ones
+          || fall.all_ones) {
+        active_sources_.push_back({.signal = source.signal,
+                                   .rise = rise,
+                                   .fall = fall,
+                                   .rng_offset = rng_offset});
+        rng_offset += static_cast<uint64_t>(words_)
+          * (rise.steps() + fall.steps());
+      }
+    }
   }
+  rng_steps_per_cycle_ = rng_offset;
 }
 
 void
@@ -1460,15 +1513,12 @@ ActivitySim::runCycles(int settle_cycles,
       // Flops capture the next_state of the settled previous phase.
       runTape<W>(next_tape_);
       if (high) {
-        for (const SimSource &source : sources_) {
-          if (forced_[source.signal] < 0
-              && (source.rise > 0.0 || source.fall > 0.0)) {
-            Word *value = sig(source.signal);
-            for (int w = 0; w < W; w++) {
-              Word rise = rng_.bernoulli(source.rise);
-              Word fall = rng_.bernoulli(source.fall);
-              value[w] = (value[w] & ~fall) | (~value[w] & rise);
-            }
+        for (const ActiveSource &source : active_sources_) {
+          Word *value = sig(source.signal);
+          for (int w = 0; w < W; w++) {
+            Word rise = rng_.bernoulli(source.rise);
+            Word fall = rng_.bernoulli(source.fall);
+            value[w] = (value[w] & ~fall) | (~value[w] & rise);
           }
         }
       }
@@ -1524,6 +1574,7 @@ ActivitySim::run(int settle_cycles,
   stack_ = {};
   eval_tape_ = {};
   next_tape_ = {};
+  active_sources_ = {};
 }
 
 void
