@@ -24,10 +24,13 @@
 
 #include "PathEnum.hh"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <set>
 #include <utility>
+#include <vector>
 
 #include "Debug.hh"
 #include "Delay.hh"
@@ -61,19 +64,27 @@ class Diversion
 {
 public:
   Diversion(PathEnd *path_end,
-            Path *after_div);
+            Path *after_div,
+            const StaState *sta);
   PathEnd *pathEnd() const { return path_end_; }
   Path *divPath() const { return after_div_; }
+  bool isUnconstrained() const { return is_unconstrained_; }
+  const Slack &slack() const { return slack_; }
 
 private:
   PathEnd *path_end_;
   Path *after_div_;
+  Slack slack_;
+  bool is_unconstrained_;
 };
 
 Diversion::Diversion(PathEnd *path_end,
-                     Path *after_div) :
+                     Path *after_div,
+                     const StaState *sta) :
   path_end_(path_end),
-  after_div_(after_div)
+  after_div_(after_div),
+  slack_(path_end->isUnconstrained() ? Slack(0.0f) : path_end->slack(sta)),
+  is_unconstrained_(path_end->isUnconstrained())
 {
 }
 
@@ -97,6 +108,12 @@ bool
 DiversionGreater::operator()(Diversion *div1,
                              Diversion *div2) const
 {
+  if (!div1->isUnconstrained() && !div2->isUnconstrained()) {
+    const Slack &slack1 = div1->slack();
+    const Slack &slack2 = div2->slack();
+    if (!delayEqual(slack1, slack2, sta_))
+      return !delayLess(slack1, slack2, sta_);
+  }
   PathEnd *path_end1 = div1->pathEnd();
   PathEnd *path_end2 = div2->pathEnd();
   return PathEnd::cmp(path_end1, path_end2, true, sta_) > 0;
@@ -126,7 +143,7 @@ PathEnum::PathEnum(size_t group_path_count,
   endpoint_path_count_(endpoint_path_count),
   unique_pins_(unique_pins),
   unique_edges_(unique_edges),
-  div_queue_(DiversionGreater(sta))
+  div_greater_(sta)
 {
 }
 
@@ -141,18 +158,17 @@ PathEnum::insert(PathEnd *path_end)
              delayAsString(cmp_slack_ ? path_end->slack(this)
                                       : path_end->dataArrivalTime(this),
                            this));
-  Diversion *div = new Diversion(path_end, path_end->path());
-  div_queue_.push(div);
+  Diversion *div = new Diversion(path_end, path_end->path(), this);
+  div_queue_.push_back(div);
+  std::ranges::push_heap(div_queue_, div_greater_);
   div_count_++;
 }
 
 PathEnum::~PathEnum()
 {
-  while (!div_queue_.empty()) {
-    Diversion *div = div_queue_.top();
+  for (Diversion *div : div_queue_)
     deleteDiversionPathEnd(div);
-    div_queue_.pop();
-  }
+  div_queue_.clear();
   // PathEnd on deck may not have been consumed.
   delete next_;
 }
@@ -183,8 +199,9 @@ PathEnum::findNext()
   next_ = nullptr;
   // Pop the next slowest path off the queue.
   while (!div_queue_.empty()) {
-    Diversion *div = div_queue_.top();
-    div_queue_.pop();
+    std::ranges::pop_heap(div_queue_, div_greater_);
+    Diversion *div = div_queue_.back();
+    div_queue_.pop_back();
     PathEnd *path_end = div->pathEnd();
     Path *path = path_end->path();
     Vertex *vertex = path_end->vertex(this);
@@ -401,6 +418,9 @@ PathEnumFaninVisitor::visitEdge(const Pin *from_pin,
                                 const Pin *to_pin,
                                 Vertex *to_vertex)
 {
+  const bool debug_pe3 = debug_->check("path_enum", 3);
+  if (unique_pins_ && from_vertex == prev_vertex_ && !debug_pe3)
+    return true;
   TagGroup *from_tag_group = search_->tagGroup(from_vertex);
   if (from_tag_group) {
     TimingArcSet *arc_set = edge->timingArcSet();
@@ -415,19 +435,26 @@ PathEnumFaninVisitor::visitEdge(const Pin *from_pin,
           // Fanin paths are broken by path delay internal pin startpoints.
           && !sdc->isPathDelayInternalFromBreak(to_pin)) {
         const RiseFall *from_rf = from_path->transition(this);
-        TimingArc *arc1, *arc2;
-        arc_set->arcsFrom(from_rf, arc1, arc2);
-        // Filter arcs by to edge.
-        if (arc1
-            && arc1->toEdge()->asRiseFall()->index() == before_div_rf_index_
-            && !visitArc(from_pin, from_vertex, from_rf, from_path, edge, arc1,
-                         to_pin, to_vertex, min_max_, mode))
-          return false;
-        if (arc2
-            && arc2->toEdge()->asRiseFall()->index() == before_div_rf_index_
-            && !visitArc(from_pin, from_vertex, from_rf, from_path, edge, arc2,
-                         to_pin, to_vertex, min_max_, mode))
-          return false;
+        if (debug_pe3
+            || !unique_edges_
+            || from_vertex != prev_vertex_
+            || from_rf != prev_arc_->fromEdge()->asRiseFall()) {
+          TimingArc *arc1, *arc2;
+          arc_set->arcsFrom(from_rf, arc1, arc2);
+          // Filter arcs by to edge.
+          if (arc1
+              && (arc1 != prev_arc_ || debug_pe3)
+              && arc1->toEdge()->asRiseFall()->index() == before_div_rf_index_
+              && !visitArc(from_pin, from_vertex, from_rf, from_path, edge, arc1,
+                           to_pin, to_vertex, min_max_, mode))
+            return false;
+          if (arc2
+              && (arc2 != prev_arc_ || debug_pe3)
+              && arc2->toEdge()->asRiseFall()->index() == before_div_rf_index_
+              && !visitArc(from_pin, from_vertex, from_rf, from_path, edge, arc2,
+                           to_pin, to_vertex, min_max_, mode))
+            return false;
+        }
       }
     }
   }
@@ -479,7 +506,7 @@ PathEnumFaninVisitor::visitFromToPath(const Pin *,
     // Make the diverted path end to check slack with from_path crpr.
     makeDivertedPathEnd(from_path, edge, arc, div_end, after_div_copy);
     reportDiversion(edge, arc, from_path);
-    Diversion *div = new Diversion(div_end, after_div_copy);
+    Diversion *div = new Diversion(div_end, after_div_copy, this);
     if (unique_edges_)
       insertUniqueEdgeDiv(div);
     else
@@ -568,7 +595,8 @@ PathEnumFaninVisitor::reportDiversion(const Edge *div_edge,
 void
 PathEnum::insert(Diversion *div)
 {
-  div_queue_.push(div);
+  div_queue_.push_back(div);
+  std::ranges::push_heap(div_queue_, div_greater_);
   div_count_++;
   if (div_queue_.size() > group_path_count_ * 2)
     // We have more potenial paths than we will need.
@@ -579,28 +607,33 @@ void
 PathEnum::pruneDiversionQueue()
 {
   debugPrint(debug_, "path_enum", 2, "prune queue");
-  VertexPathCountMap path_counts;
+  // Sort ascending (smallest slack / worst path first), matching pop order.
+  std::ranges::sort(div_queue_,
+                    [this](Diversion *a, Diversion *b) { return div_greater_(b, a); });
+  if (prune_counts_.size() < graph_->vertexCount())
+    prune_counts_.resize(graph_->vertexCount(), 0);
   size_t end_count = 0;
   // Collect endpoint_path_count diversions per vertex.
-  DiversionSeq divs;
-  while (!div_queue_.empty()) {
-    Diversion *div = div_queue_.top();
+  for (Diversion *div : div_queue_) {
     Vertex *vertex = div->pathEnd()->vertex(this);
+    const VertexId vid = graph_->id(vertex);
+    uint32_t &count = prune_counts_[vid];
     if (end_count < group_path_count_
-        && ((unique_pins_ && path_counts[vertex] == 0)
-            || (!unique_pins_ && path_counts[vertex] < endpoint_path_count_))) {
-      divs.push_back(div);
-      path_counts[vertex]++;
-      end_count++;
+        && ((unique_pins_ && count == 0)
+            || (!unique_pins_ && count < endpoint_path_count_))) {
+      if (count == 0)
+        prune_touched_.push_back(vid);
+      div_queue_[end_count++] = div;
+      count++;
     }
     else
       deleteDiversionPathEnd(div);
-    div_queue_.pop();
   }
-
-  // Add the top diversions back.
-  for (Diversion *div : divs)
-    div_queue_.push(div);
+  for (VertexId vid : prune_touched_)
+    prune_counts_[vid] = 0;
+  prune_touched_.clear();
+  div_queue_.resize(end_count);
+  std::ranges::make_heap(div_queue_, div_greater_);
 }
 
 Arrival
