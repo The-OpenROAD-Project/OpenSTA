@@ -93,7 +93,7 @@ private:
   void makeSetupHoldTimingArcs(const Pin *input_pin,
                                const ClockEdgeDelays &clk_margins);
   void makeInputOutputTimingArcs(const Pin *input_pin,
-                                 OutputPinDelays &output_pin_delays);
+                                 const OutputPinDelays &output_pin_delays);
   TimingModel *makeScalarCheckModel(float value,
                                     ScaleFactorType scale_factor_type,
                                     const RiseFall *rf);
