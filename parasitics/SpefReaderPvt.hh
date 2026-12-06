@@ -132,7 +132,7 @@ private:
   Instance *instance_{nullptr};
   bool pin_cap_included_{false};
   bool keep_coupling_caps_{false};
-  bool coupling_cap_factor_{false};
+  float coupling_cap_factor_{1.0};
   bool reduce_{false};
   bool replace_{false};
   const Scene *scene_{nullptr};

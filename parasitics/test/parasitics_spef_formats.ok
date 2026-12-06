@@ -157,23 +157,23 @@ Path Type: max
    0.00    0.00   clock clk (rise edge)
   11.30   11.30   clock network delay (propagated)
    0.00   11.30 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
-  64.33   75.63 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
-  43.21  118.83 ^ u1/Y (BUFx2_ASAP7_75t_R)
-  57.09  175.92 ^ u2/Y (AND2x2_ASAP7_75t_R)
-  12.82  188.74 ^ r3/D (DFFHQx4_ASAP7_75t_R)
-         188.74   data arrival time
+  62.48   73.78 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
+  39.67  113.44 ^ u1/Y (BUFx2_ASAP7_75t_R)
+  52.80  166.25 ^ u2/Y (AND2x2_ASAP7_75t_R)
+  12.57  178.82 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+         178.82   data arrival time
 
  500.00  500.00   clock clk (rise edge)
   11.10  511.10   clock network delay (propagated)
    0.00  511.10   clock reconvergence pessimism
          511.10 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
-  -7.95  503.15   library setup time
-         503.15   data required time
+  -7.64  503.46   library setup time
+         503.46   data required time
 ---------------------------------------------------------
-         503.15   data required time
-        -188.74   data arrival time
+         503.46   data required time
+        -178.82   data arrival time
 ---------------------------------------------------------
-         314.41   slack (MET)
+         324.64   slack (MET)
 
 
 Warning 1656: parasitics_coupling_spef.spef line 47, pin r1q not found.
@@ -193,23 +193,23 @@ Path Type: max
    0.00    0.00   clock clk (rise edge)
   11.30   11.30   clock network delay (propagated)
    0.00   11.30 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
-  64.33   75.63 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
-  43.21  118.83 ^ u1/Y (BUFx2_ASAP7_75t_R)
-  57.09  175.92 ^ u2/Y (AND2x2_ASAP7_75t_R)
-  12.82  188.74 ^ r3/D (DFFHQx4_ASAP7_75t_R)
-         188.74   data arrival time
+  63.71   75.00 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
+  42.02  117.02 ^ u1/Y (BUFx2_ASAP7_75t_R)
+  55.63  172.65 ^ u2/Y (AND2x2_ASAP7_75t_R)
+  12.73  185.39 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+         185.39   data arrival time
 
  500.00  500.00   clock clk (rise edge)
   11.10  511.10   clock network delay (propagated)
    0.00  511.10   clock reconvergence pessimism
          511.10 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
-  -7.95  503.15   library setup time
-         503.15   data required time
+  -7.84  503.26   library setup time
+         503.26   data required time
 ---------------------------------------------------------
-         503.15   data required time
-        -188.74   data arrival time
+         503.26   data required time
+        -185.39   data arrival time
 ---------------------------------------------------------
-         314.41   slack (MET)
+         317.87   slack (MET)
 
 
 Warning 1656: parasitics_coupling_spef.spef line 47, pin r1q not found.
