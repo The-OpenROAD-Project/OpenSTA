@@ -5193,14 +5193,16 @@ Sta::makePortPin(const char *port_name,
                  const PortDirection *dir)
 {
   ensureLinked();
-  NetworkReader *network = dynamic_cast<NetworkReader *>(network_);
-  Instance *top_inst = network->topInstance();
-  std::string escaped = escapeBrackets(port_name, network);
-  Cell *top_cell = network->cell(top_inst);
-  Port *port = network->makePort(top_cell, escaped);
-  network->setDirection(port, dir);
-  Pin *pin = network->makePin(top_inst, port, nullptr);
-  makePortPinAfter(pin);
+  NetworkReader *network = networkReader();
+  if (network) {
+    Instance *top_inst = network->topInstance();
+    std::string escaped = escapeBrackets(port_name, network);
+    Cell *top_cell = network->cell(top_inst);
+    Port *port = network->makePort(top_cell, escaped);
+    network->setDirection(port, dir);
+    Pin *pin = network->makePin(top_inst, port, nullptr);
+    makePortPinAfter(pin);
+  }
 }
 
 ////////////////////////////////////////////////////////////////

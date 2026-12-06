@@ -1534,10 +1534,12 @@ int
 ExceptionTo::compare(ExceptionPt *pt2,
                      const Network *network) const
 {
-  ExceptionTo *to2 = dynamic_cast<ExceptionTo*>(pt2);
   int cmp = ExceptionFromTo::compare(pt2, network);
-  if (cmp == 0)
+  if (cmp == 0) {
+    // Equal type priorities imply pt2 is also an ExceptionTo.
+    ExceptionTo *to2 = static_cast<ExceptionTo*>(pt2);
     return end_rf_->index() - to2->endTransition()->index();
+  }
   else
     return cmp;
 }
