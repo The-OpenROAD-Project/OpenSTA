@@ -4430,8 +4430,6 @@ Sta::setAnnotatedSlew(const Pin *pin,
   mode->sdc()->setAnnotatedSlew(pin, rf, min_max, slew);
   graph_->verticesApply(pin, [this, mode, min_max, rf, slew](Vertex *vertex) {
     vertex->setSlewAnnotated(true);
-    // Invalidating the driver instead recomputes the whole net per
-    // annotated load.
     for (const Scene *scene : mode->scenes()) {
       for (const MinMax *mm : min_max->range()) {
         DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(mm);
@@ -4439,7 +4437,7 @@ Sta::setAnnotatedSlew(const Pin *pin,
           graph_->setSlew(vertex, rf1, ap_index, slew);
       }
     }
-    graph_delay_calc_->delayInvalid(vertex);
+    delaysInvalidFrom(vertex);
   });
 }
 
