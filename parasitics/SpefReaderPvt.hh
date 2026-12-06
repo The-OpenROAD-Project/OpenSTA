@@ -125,6 +125,7 @@ private:
   std::string stripped(std::string_view spef_name) const;
   ParasiticNode *findParasiticNode(std::string_view name,
                                    bool local_only);
+  bool isConnected(const ParasiticNode *node) const;
   const Net *dspefNet(const Net *net);
 
   std::string_view filename_;

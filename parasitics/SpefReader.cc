@@ -537,6 +537,18 @@ SpefReader::makeCapacitor(uint32_t,
   delete cap;
 }
 
+bool
+SpefReader::isConnected(const ParasiticNode *node) const
+{
+  const Pin *pin = parasitics_->pin(node);
+  if (pin)
+    return network_->isConnected(net_, pin);
+  else {
+    const Net *net = parasitics_->net(node, network_);
+    return net && (net == net_ || network_->isConnected(net, net_));
+  }
+}
+
 void
 SpefReader::makeCapacitor(uint32_t id,
                           std::string_view node_name1,
@@ -551,9 +563,9 @@ SpefReader::makeCapacitor(uint32_t id,
       parasitics_->makeCapacitor(parasitic_, id, cap1, node1, node2);
     else {
       float scaled_cap = cap1 * coupling_cap_factor_;
-      if (node1 && parasitics_->net(node1, network_) == net_)
+      if (node1 && isConnected(node1))
         parasitics_->incrCap(node1, scaled_cap);
-      if (node2 && parasitics_->net(node2, network_) == net_)
+      if (node2 && isConnected(node2))
         parasitics_->incrCap(node2, scaled_cap);
     }
   }
