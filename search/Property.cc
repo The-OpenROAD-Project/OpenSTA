@@ -1558,8 +1558,9 @@ Properties::setProperty(const void *object,
   if (type_iter == prop_types_.end())
     sta_->report()->error(2211, "{} property '{}' is not defined.",
                           object_type, property);
-  prop_values_[PropertyKey(object, property)] =
-    coercePropertyValue(type_iter->second, value);
+  else
+    prop_values_[PropertyKey(object, property)] =
+      coercePropertyValue(type_iter->second, value);
 }
 
 std::string
