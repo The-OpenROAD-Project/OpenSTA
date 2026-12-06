@@ -1449,9 +1449,7 @@ PathEndOutputDelay::targetClkArrivalNoCrpr(const StaState *sta) const
                             outputDelayTgtClkDelay(output_delay_, path_,
                                                    tgt_clk_edge, check_role, sta),
                             sta);
-    return delaySum(delaySum(base,
-                             targetClkUncertainty(sta),
-                             sta),
+    return delaySum(delaySum(base, targetClkUncertainty(sta), sta),
                     checkMcpAdjustment(path_, tgt_clk_edge, sta),
                     sta);
   }
@@ -1986,11 +1984,11 @@ Required
 PathEndPathDelay::requiredTime(const StaState *sta) const
 {
   float delay = path_delay_->delay();
+  ArcDelay m = margin(sta);
   if (path_delay_->ignoreClkLatency()) {
     Delay with_delay = path_->isClock(sta)
       ? Delay(path_->clkEdge(sta)->time() + delay)
       : delaySum(src_clk_arrival_, delay, sta);
-    ArcDelay m = margin(sta);
     return (minMax(sta) == MinMax::max())
       ? delayDiff(with_delay, m, sta)
       : delaySum(with_delay, m, sta);
@@ -2000,17 +1998,18 @@ PathEndPathDelay::requiredTime(const StaState *sta) const
     float src_clk_offset = sourceClkOffset(sta);
     // Path delay includes target clk latency and timing check setup/hold 
     // margin or external departure at target.
-    Delay base = delaySum(tgt_clk_arrival,
-                          delay,
-                          sta);
-    Delay with_src = delayDiff(base,
-                               src_clk_offset,
-                               sta);
-    ArcDelay m = margin(sta);
+    Delay base = delaySum(tgt_clk_arrival, delay, sta);
+    Delay with_src = delayDiff(base, src_clk_offset, sta);
     return (minMax(sta) == MinMax::max())
       ? delayDiff(with_src, m, sta)
       : delaySum(with_src, m, sta);
   }
+}
+
+Required
+PathEndPathDelay::requiredTimeNoCrpr(const StaState *sta) const
+{
+  return requiredTime(sta);
 }
 
 bool
