@@ -732,10 +732,10 @@ VerilogModule::checkInstanceName(VerilogInst *inst,
     reader->warn(1396, filename_, inst->line(),
                  "instance name {} duplicated - renamed to {}.", inst_vname,
                  replacement_name);
-    inst_name = replacement_name;
+    inst_name = std::move(replacement_name);
     inst->setInstanceName(inst_name);
   }
-  inst_names.insert(inst_name);
+  inst_names.insert(std::move(inst_name));
 }
 
 VerilogDcl *

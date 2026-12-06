@@ -733,7 +733,7 @@ SdfWriter::sdfPathName(const Pin *pin)
   else {
     std::string inst_path = sdfPathName(inst);
     std::string port_name = sdfPortName(pin);
-    std::string sdf_name = inst_path;
+    std::string sdf_name = std::move(inst_path);
     sdf_name += sdf_divider_;
     sdf_name += port_name;
     return sdf_name;
