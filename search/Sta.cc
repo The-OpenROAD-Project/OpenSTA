@@ -1373,22 +1373,29 @@ Sta::clockSlewChanged(Clock *clk)
 }
 
 static bool
-hasGeneratedClocks(const StaState *sta)
+isLeafRegClkLatencySafe(const Pin *pin,
+                        const Sdc *sdc,
+                        const StaState *sta)
 {
-  bool found = false;
+  bool sdc_is_mode_primary = false;
+  bool unsafe = false;
   for (const Mode *mode : sta->modes()) {
-    for (const Clock *clk : mode->sdc()->clocks()) {
+    const Sdc *mode_sdc = mode->sdc();
+    if (mode_sdc == sdc)
+      sdc_is_mode_primary = true;
+    if (mode_sdc->isLeafPinClock(pin) || mode_sdc->isPropagatedClock(pin))
+      unsafe = true;
+    for (const Clock *clk : mode_sdc->clocks()) {
       if (clk->isGenerated())
-        found = true;
+        unsafe = true;
     }
   }
-  return found;
+  return sdc_is_mode_primary && !unsafe;
 }
 
 static void
 clockLatencyChanged(const Pin *pin,
-                    const Sdc *sdc,
-                    bool was_propagated_pin,
+                    bool safe_mode_sdc,
                     const StaState *sta)
 {
   Graph *graph = sta->graph();
@@ -1396,14 +1403,11 @@ clockLatencyChanged(const Pin *pin,
   Search *search = sta->search();
   Vertex *leaf_reg_clk = nullptr;
   if (pin != nullptr
-      && !was_propagated_pin
+      && safe_mode_sdc
       && graph != nullptr
-      && !network->isHierarchical(pin)
-      && !sdc->isLeafPinClock(pin)) {
+      && !network->isHierarchical(pin)) {
     Vertex *vertex = graph->pinLoadVertex(pin);
-    if (vertex != nullptr
-        && vertex->isRegClk()
-        && !hasGeneratedClocks(sta)) {
+    if (vertex != nullptr && vertex->isRegClk()) {
       bool leaf_reg_clk_only = true;
       VertexOutEdgeIterator edge_iter(vertex, graph);
       while (edge_iter.hasNext() && leaf_reg_clk_only) {
@@ -1431,9 +1435,9 @@ Sta::setClockLatency(Clock *clk,
                      float delay,
                      Sdc *sdc)
 {
-  const bool was_propagated_pin = pin && sdc->isPropagatedClock(pin);
+  const bool safe = pin != nullptr && isLeafRegClkLatencySafe(pin, sdc, this);
   sdc->setClockLatency(clk, pin, rf, min_max, delay);
-  clockLatencyChanged(pin, sdc, was_propagated_pin, this);
+  clockLatencyChanged(pin, safe, this);
 }
 
 void
@@ -1441,8 +1445,9 @@ Sta::removeClockLatency(const Clock *clk,
                         const Pin *pin,
                         Sdc *sdc)
 {
+  const bool safe = pin != nullptr && isLeafRegClkLatencySafe(pin, sdc, this);
   sdc->removeClockLatency(clk, pin);
-  clockLatencyChanged(pin, sdc, false, this);
+  clockLatencyChanged(pin, safe, this);
 }
 
 void

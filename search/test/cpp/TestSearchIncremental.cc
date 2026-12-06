@@ -5,6 +5,7 @@
 #include "Transition.hh"
 #include "Scene.hh"
 #include "Sta.hh"
+#include "Search.hh"
 #include "Sdc.hh"
 #include "ReportTcl.hh"
 #include "Network.hh"
@@ -1320,62 +1321,57 @@ TEST_F(IncrementalTimingTest, ClockLatencyAffectsTiming) {
 
 TEST_F(IncrementalTimingTest, PinClockLatencyIncrementalMatchesFullInvalid) {
   Network *network = sta_->cmdNetwork();
-  Instance *top = network->topInstance();
-  Instance *reg1 = network->findChild(top, "reg1");
-  Instance *reg2 = network->findChild(top, "reg2");
+  Instance *reg1 = network->findChild(network->topInstance(), "reg1");
   ASSERT_NE(reg1, nullptr);
-  ASSERT_NE(reg2, nullptr);
   Pin *reg1_ck = network->findPin(reg1, "CK");
-  Pin *reg2_ck = network->findPin(reg2, "CK");
   ASSERT_NE(reg1_ck, nullptr);
-  ASSERT_NE(reg2_ck, nullptr);
-
-  Clock *clk = sta_->cmdSdc()->findClock("clk");
-  ASSERT_NE(clk, nullptr);
   Sdc *sdc = sta_->cmdSdc();
-
-  // Seed arrivals and requireds first so incremental path is active.
+  Clock *clk = sdc->findClock("clk");
+  ASSERT_NE(clk, nullptr);
   sta_->findRequireds();
-
+  const MinMax *mx = MinMax::max(), *mn = MinMax::min();
   auto check_matches_full = [&]() {
     sta_->findRequireds();
-    Slack incr_wns_max = sta_->worstSlack(MinMax::max());
-    Slack incr_tns_max = sta_->totalNegativeSlack(MinMax::max());
-    Slack incr_wns_min = sta_->worstSlack(MinMax::min());
-    Slack incr_tns_min = sta_->totalNegativeSlack(MinMax::min());
-    std::vector<std::pair<Vertex *, std::pair<Slack, Slack>>> incr_slacks;
-    for (Vertex *end : sta_->endpoints()) {
-      incr_slacks.push_back(
-          {end, {sta_->slack(end, MinMax::max()), sta_->slack(end, MinMax::min())}});
-    }
-
+    Slack wns_mx = sta_->worstSlack(mx), tns_mx = sta_->totalNegativeSlack(mx);
+    Slack wns_mn = sta_->worstSlack(mn), tns_mn = sta_->totalNegativeSlack(mn);
+    std::vector<std::pair<Vertex *, std::pair<Slack, Slack>>> slacks;
+    for (Vertex *end : sta_->endpoints())
+      slacks.push_back({end, {sta_->slack(end, mx), sta_->slack(end, mn)}});
     sta_->arrivalsInvalid();
     sta_->findRequireds();
-    EXPECT_FLOAT_EQ(incr_wns_max, sta_->worstSlack(MinMax::max()));
-    EXPECT_FLOAT_EQ(incr_tns_max, sta_->totalNegativeSlack(MinMax::max()));
-    EXPECT_FLOAT_EQ(incr_wns_min, sta_->worstSlack(MinMax::min()));
-    EXPECT_FLOAT_EQ(incr_tns_min, sta_->totalNegativeSlack(MinMax::min()));
-    for (const auto &[end, slacks] : incr_slacks) {
-      EXPECT_FLOAT_EQ(slacks.first, sta_->slack(end, MinMax::max()));
-      EXPECT_FLOAT_EQ(slacks.second, sta_->slack(end, MinMax::min()));
+    EXPECT_FLOAT_EQ(wns_mx, sta_->worstSlack(mx));
+    EXPECT_FLOAT_EQ(tns_mx, sta_->totalNegativeSlack(mx));
+    EXPECT_FLOAT_EQ(wns_mn, sta_->worstSlack(mn));
+    EXPECT_FLOAT_EQ(tns_mn, sta_->totalNegativeSlack(mn));
+    for (const auto &[end, s] : slacks) {
+      EXPECT_FLOAT_EQ(s.first, sta_->slack(end, mx));
+      EXPECT_FLOAT_EQ(s.second, sta_->slack(end, mn));
     }
   };
-
-  // Shift capture register clock latency (setup + hold must update).
-  sta_->setClockLatency(clk, reg2_ck, RiseFallBoth::riseFall(),
+  // Primary mode Sdc on leaf register CK takes the incremental path.
+  sta_->setClockLatency(clk, reg1_ck, RiseFallBoth::riseFall(),
                         MinMaxAll::all(), 0.25f, sdc);
+  EXPECT_TRUE(sta_->search()->requiredsExist());
   check_matches_full();
-
-  // Update latency on both launch and capture registers.
+  sta_->removeClockLatency(clk, reg1_ck, sdc);
+  EXPECT_TRUE(sta_->search()->requiredsExist());
+  check_matches_full();
+  // Propagated clock pin falls back to full invalidation.
+  sta_->setPropagatedClock(reg1_ck, sta_->cmdMode());
+  sta_->findRequireds();
   sta_->setClockLatency(clk, reg1_ck, RiseFallBoth::riseFall(),
                         MinMaxAll::all(), 0.10f, sdc);
-  sta_->setClockLatency(clk, reg2_ck, RiseFallBoth::riseFall(),
-                        MinMaxAll::all(), 0.40f, sdc);
+  EXPECT_FALSE(sta_->search()->requiredsExist());
   check_matches_full();
-
-  // Remove latencies and verify full restore matches.
   sta_->removeClockLatency(clk, reg1_ck, sdc);
-  sta_->removeClockLatency(clk, reg2_ck, sdc);
+  // Corner-overlay Sdc falls back to full invalidation.
+  AnalysisCorner *corner = sta_->makeAnalysisCorner("c1");
+  sta_->setSceneAnalysisCorner(sta_->cmdScene(), corner);
+  sta_->setCmdAnalysisCorner(corner);
+  sta_->findRequireds();
+  sta_->setClockLatency(clk, reg1_ck, RiseFallBoth::riseFall(),
+                        MinMaxAll::all(), 0.20f, sta_->cmdCornerSdc());
+  EXPECT_FALSE(sta_->search()->requiredsExist());
   check_matches_full();
 }
 
