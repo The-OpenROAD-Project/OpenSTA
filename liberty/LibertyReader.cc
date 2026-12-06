@@ -1122,7 +1122,7 @@ LibertyReader::makeBusPort(LibertyCell *cell,
       }
     }
     else
-      warn(1236, bus_type_attr, "bus_type not found.");
+      warn(1236, bus_group, "bus_type not found.");
   }
 }
 
