@@ -310,21 +310,21 @@ private:
                        const TimingArc *div_arc,
                        Path *after_div);
 
-  PathEnd *path_end_;
-  Path *before_div_;
-  bool unique_pins_;
-  bool unique_edges_;
-  PathEnum *path_enum_;
+  PathEnd *path_end_{nullptr};
+  Path *before_div_{nullptr};
+  bool unique_pins_{false};
+  bool unique_edges_{false};
+  PathEnum *path_enum_{nullptr};
 
   Slack path_end_slack_;
-  Tag *before_div_tag_;
-  size_t before_div_rf_index_;
-  Scene *scene_;
-  const MinMax *min_max_;
+  Tag *before_div_tag_{nullptr};
+  size_t before_div_rf_index_{0};
+  Scene *scene_{nullptr};
+  const MinMax *min_max_{nullptr};
   Arrival before_div_arrival_;
-  TimingArc *prev_arc_;
-  Vertex *prev_vertex_;
-  bool crpr_active_;
+  TimingArc *prev_arc_{nullptr};
+  Vertex *prev_vertex_{nullptr};
+  bool crpr_active_{false};
   VisitedFanins visited_fanins_;
   std::map<VertexEdge, Diversion *> unique_edge_divs_;
 };

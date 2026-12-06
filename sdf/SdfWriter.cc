@@ -113,18 +113,18 @@ protected:
   std::string sdfName(const Instance *inst);
 
 private:
-  char sdf_divider_;
-  bool include_typ_;
-  float timescale_;
+  char sdf_divider_{0};
+  bool include_typ_{false};
+  float timescale_{0.0};
 
   char sdf_escape_{'\\'};
-  char network_escape_;
-  int digits_;
+  char network_escape_{0};
+  int digits_{0};
 
-  gzFile stream_;
-  const Scene *scene_;
-  int arc_delay_min_index_;
-  int arc_delay_max_index_;
+  gzFile stream_{nullptr};
+  const Scene *scene_{nullptr};
+  int arc_delay_min_index_{0};
+  int arc_delay_max_index_{0};
 };
 
 void

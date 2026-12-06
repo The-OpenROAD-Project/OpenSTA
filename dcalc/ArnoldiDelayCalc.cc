@@ -239,12 +239,12 @@ private:
                  double *c_y1);
 
   rcmodel *rcmodel_{nullptr};
-  int _pinNmax;
-  double *_delayV;
-  double *_slewV;
-  int pin_n_;
-  ArnoldiReduce *reduce_;
-  delay_work *delay_work_;
+  int _pinNmax{0};
+  double *_delayV{nullptr};
+  double *_slewV{nullptr};
+  int pin_n_{0};
+  ArnoldiReduce *reduce_{nullptr};
+  delay_work *delay_work_{nullptr};
 };
 
 ArcDelayCalc *

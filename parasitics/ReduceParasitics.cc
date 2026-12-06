@@ -80,8 +80,8 @@ protected:
   bool isLoopResistor(ParasiticResistor *resistor);
   void markLoopResistor(ParasiticResistor *resistor);
 
-  Parasitics *parasitics_;
-  bool includes_pin_caps_;
+  Parasitics *parasitics_{nullptr};
+  bool includes_pin_caps_{false};
   float coupling_cap_multiplier_ {1.0};
   const RiseFall *rf_ {nullptr};
   const Scene *scene_ {nullptr};

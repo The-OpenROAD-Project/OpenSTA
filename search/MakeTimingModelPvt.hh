@@ -117,18 +117,18 @@ private:
   std::string lib_name_;
   std::string cell_name_;
   std::string filename_;
-  const Scene *scene_;
+  const Scene *scene_{nullptr};
   SceneSet scenes_;
-  LibertyLibrary *library_;
+  LibertyLibrary *library_{nullptr};
   LibertyCell *cell_{nullptr};
-  const MinMax *min_max_;
-  LibertyBuilder *lib_builder_;
+  const MinMax *min_max_{nullptr};
+  LibertyBuilder *lib_builder_{nullptr};
   // Output driver table model template to model template.
   std::map<const TableTemplate*, TableTemplate*> template_map_;
   int tbl_template_index_{1};
-  Sdc *sdc_;
+  Sdc *sdc_{nullptr};
   Sdc *sdc_backup_{nullptr};
-  Sta *sta_;
+  Sta *sta_{nullptr};
 };
 
 } // namespace sta

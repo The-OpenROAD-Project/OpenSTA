@@ -314,9 +314,9 @@ protected:
                               VerilogNetSeq *pins);
 
   std::string filename_;
-  Report *report_;
-  Debug *debug_;
-  NetworkReader *network_;
+  Report *report_{nullptr};
+  Debug *debug_{nullptr};
+  NetworkReader *network_{nullptr};
 
   Library *library_{nullptr};
   int black_box_index_{0};
@@ -325,7 +325,7 @@ protected:
   const std::string zero_net_name_;
   const std::string one_net_name_;
   std::string constant10_max_;
-  ViewType *view_type_;
+  ViewType *view_type_{nullptr};
   // Set when a wand/wor declaration is seen. Empty if none.
   std::string unsupported_net_type_;
   int unsupported_net_line_{0};
