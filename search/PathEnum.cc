@@ -111,7 +111,8 @@ DiversionGreater::operator()(Diversion *div1,
   if (!div1->isUnconstrained() && !div2->isUnconstrained()) {
     const Slack &slack1 = div1->slack();
     const Slack &slack2 = div2->slack();
-    if (!delayEqual(slack1, slack2, sta_))
+    if (!(delayZero(slack1, sta_) && delayZero(slack2, sta_))
+        && !delayEqual(slack1, slack2, sta_))
       return !delayLess(slack1, slack2, sta_);
   }
   PathEnd *path_end1 = div1->pathEnd();
