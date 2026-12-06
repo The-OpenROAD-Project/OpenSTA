@@ -1383,14 +1383,34 @@ isLeafRegClkLatencySafe(const Pin *pin,
     const Sdc *mode_sdc = mode->sdc();
     if (mode_sdc == sdc)
       sdc_is_mode_primary = true;
-    if (mode_sdc->isLeafPinClock(pin) || mode_sdc->isPropagatedClock(pin))
+    if (mode_sdc->isLeafPinClock(pin)
+        || mode_sdc->isPropagatedClock(pin)
+        || mode_sdc->haveOutputDelayRefPins())
       unsafe = true;
+    for (const auto &entry : mode->cornerSdcs()) {
+      if (entry.second->haveOutputDelayRefPins())
+        unsafe = true;
+    }
     for (const Clock *clk : mode_sdc->clocks()) {
       if (clk->isGenerated())
         unsafe = true;
     }
   }
   return sdc_is_mode_primary && !unsafe;
+}
+
+static bool
+hasPropagatedClkPath(Vertex *vertex,
+                     const StaState *sta)
+{
+  bool propagated = false;
+  VertexPathIterator path_iter(vertex, sta);
+  while (path_iter.hasNext() && !propagated) {
+    const ClkInfo *clk_info = path_iter.next()->clkInfo(sta);
+    if (clk_info && clk_info->isPropagated())
+      propagated = true;
+  }
+  return propagated;
 }
 
 static void
@@ -1422,6 +1442,11 @@ clockLatencyChanged(const Pin *pin,
   if (leaf_reg_clk != nullptr) {
     search->deletePathGroups();
     search->arrivalInvalid(leaf_reg_clk);
+    if (hasPropagatedClkPath(leaf_reg_clk, sta)) {
+      VertexInEdgeIterator in_iter(leaf_reg_clk, graph);
+      while (in_iter.hasNext())
+        search->requiredInvalid(in_iter.next()->from(graph));
+    }
   }
   else
     search->arrivalsInvalid();
