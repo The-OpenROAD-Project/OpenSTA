@@ -610,13 +610,15 @@ PathEnum::pruneDiversionQueue()
   // Sort ascending (smallest slack / worst path first), matching pop order.
   std::ranges::sort(div_queue_,
                     [this](Diversion *a, Diversion *b) { return div_greater_(b, a); });
-  if (prune_counts_.size() < graph_->vertexCount())
-    prune_counts_.resize(graph_->vertexCount(), 0);
+  if (prune_counts_.size() <= graph_->vertexCount())
+    prune_counts_.resize(graph_->vertexCount() + 1, 0);
   size_t end_count = 0;
   // Collect endpoint_path_count diversions per vertex.
   for (Diversion *div : div_queue_) {
     Vertex *vertex = div->pathEnd()->vertex(this);
     const VertexId vid = graph_->id(vertex);
+    if (vid >= prune_counts_.size())
+      prune_counts_.resize(vid + 1, 0);
     uint32_t &count = prune_counts_[vid];
     if (end_count < group_path_count_
         && ((unique_pins_ && count == 0)
