@@ -53,18 +53,21 @@
 // copies driver activity to the loads.
 
 #include <algorithm>
+#include <atomic>
 #include <bit>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
 
 #include "ClkNetwork.hh"
 #include "Clock.hh"
+#include "DispatchQueue.hh"
 #include "Error.hh"
 #include "FuncExpr.hh"
 #include "Liberty.hh"
@@ -241,6 +244,49 @@ public:
 
 private:
   uint64_t state_;
+};
+
+// Reusable sense-reversing barrier with spin/yield/wait backoff for persistent
+// DispatchQueue workers (avoids per-level dispatch and futex overhead).
+class SimBarrier
+{
+public:
+  explicit SimBarrier(int count) : count_(count) {}
+  void wait()
+  {
+    uint32_t gen = generation_.load(std::memory_order_relaxed);
+    if (arrived_.fetch_add(1, std::memory_order_acq_rel) + 1 == count_) {
+      arrived_.store(0, std::memory_order_relaxed);
+      generation_.store(gen + 1U, std::memory_order_seq_cst);
+      if (sleepers_.load(std::memory_order_seq_cst) > 0)
+        generation_.notify_all();
+    }
+    else {
+      for (int spins = 0; generation_.load(std::memory_order_acquire) == gen;
+           spins++) {
+        if (spins < 1024) {
+#if defined(__x86_64__) || defined(_M_X64)
+          __builtin_ia32_pause();
+#elif defined(__aarch64__)
+          asm volatile("yield");
+#endif
+        }
+        else if (spins < 2048)
+          std::this_thread::yield();
+        else {
+          sleepers_.fetch_add(1, std::memory_order_seq_cst);
+          if (generation_.load(std::memory_order_seq_cst) == gen)
+            generation_.wait(gen, std::memory_order_acquire);
+          sleepers_.fetch_sub(1, std::memory_order_relaxed);
+        }
+      }
+    }
+  }
+private:
+  int count_;
+  alignas(64) std::atomic<int> arrived_{0};
+  alignas(64) std::atomic<uint32_t> generation_{0};
+  alignas(64) std::atomic<int> sleepers_{0};
 };
 
 }  // namespace
@@ -1508,54 +1554,115 @@ ActivitySim::runCycles(int settle_cycles,
 {
   size_t signal_count = signal_drvr_.size();
   int phases = full_ ? 2 : 1;
-  // Settle before the first edge with the clock low.
-  runTape<W>(eval_tape_);
-  if (settle_cycles == 0)
-    prev_signals_ = signals_;
-  for (int cycle = 0; cycle < settle_cycles + cycles; cycle++) {
-    bool count = cycle >= settle_cycles;
-    for (int phase = 0; phase < phases; phase++) {
-      bool high = phase == 0;
-      // Flops capture the next_state of the settled previous phase.
-      runTape<W>(next_tape_);
-      if (high) {
-        for (const ActiveSource &source : active_sources_) {
-          Word *value = sig(source.signal);
-          for (int w = 0; w < W; w++) {
-            Word rise = rng_.bernoulli(source.rise);
-            Word fall = rng_.bernoulli(source.fall);
-            value[w] = (value[w] & ~fall) | (~value[w] & rise);
-          }
-        }
-      }
-      for (size_t c = 0; c < clock_signals_.size(); c++) {
-        Word *value = sig(clock_signals_[c]);
-        Word clk = high != clock_inverted_[c] ? ~Word(0) : Word(0);
-        for (int w = 0; w < W; w++)
-          value[w] = clk;
-      }
-      runTape<W>(eval_tape_);
-      Word *value = signals_.data() + W;
-      Word *prev = prev_signals_.data() + W;
-      if (count) {
-        for (size_t s = 1; s < signal_count; s++) {
-          uint64_t tog = 0, one = 0;
-          for (int w = 0; w < W; w++) {
-            tog += wordOnes(value[w] ^ prev[w]);
-            one += wordOnes(value[w]);
-            prev[w] = value[w];
-          }
-          toggles_[s] += tog;
-          ones_[s] += one;
-          value += W;
-          prev += W;
-        }
-      }
-      else if (cycle == settle_cycles - 1 && phase == phases - 1)
-        // Counting starts from the last settle phase.
-        prev_signals_ = signals_;
+  // Cap workers at 32 so barrier latency stays low on large sockets.
+  DispatchQueue *queue = power_->dispatch_queue_;
+  size_t num_threads = 1;
+  if (queue && power_->thread_count_ > 1 && queue->getThreadCount() > 0
+      && (active_sources_.size() >= 64 || signal_count >= 512))
+    num_threads = std::min<size_t>({power_->thread_count_,
+                                    queue->getThreadCount() + 1, 32});
+  const bool parallel = num_threads > 1;
+  std::vector<size_t> src_splits(num_threads + 1, 0);
+  src_splits[num_threads] = active_sources_.size();
+  for (size_t t = 1; t < num_threads; t++) {
+    if (rng_steps_per_cycle_ > 0) {
+      auto it = std::ranges::lower_bound(
+        active_sources_, (rng_steps_per_cycle_ * t) / num_threads, {},
+        &ActiveSource::rng_offset);
+      src_splits[t] = static_cast<size_t>(it - active_sources_.begin());
     }
+    else
+      src_splits[t] = (active_sources_.size() * t) / num_threads;
   }
+  size_t first_sig = std::min<size_t>(1, signal_count);
+  std::vector<size_t> cnt_splits(num_threads + 1, first_sig);
+  cnt_splits[num_threads] = signal_count;
+  for (size_t t = 1; t < num_threads; t++) {
+    size_t pos = first_sig + ((signal_count - first_sig) * t) / num_threads;
+    pos = std::min(signal_count, (pos + 7) & ~static_cast<size_t>(7));
+    cnt_splits[t] = std::max(cnt_splits[t - 1], pos);
+  }
+  const SimRng init_rng = rng_;
+  SimBarrier barrier(static_cast<int>(num_threads));
+  auto sync = [&] { if (parallel) barrier.wait(); };
+  auto copyPrev = [&](size_t lo, size_t hi) {
+    if (lo < hi)
+      std::copy(signals_.data() + lo * W, signals_.data() + hi * W,
+                prev_signals_.data() + lo * W);
+  };
+  auto worker = [&](size_t tid) {
+    SimRng cycle_rng = init_rng;
+    const size_t src_lo = src_splits[tid], src_hi = src_splits[tid + 1];
+    const size_t s_lo = cnt_splits[tid], s_hi = cnt_splits[tid + 1];
+    if (tid == 0)
+      runTape<W>(eval_tape_);
+    sync();
+    if (settle_cycles == 0)
+      copyPrev(s_lo, s_hi);
+    for (int cycle = 0; cycle < settle_cycles + cycles; cycle++) {
+      bool count = cycle >= settle_cycles;
+      for (int phase = 0; phase < phases; phase++) {
+        bool high = phase == 0;
+        if (tid == 0)
+          runTape<W>(next_tape_);
+        sync();
+        if (high) {
+          if (src_lo < src_hi) {
+            SimRng local_rng = cycle_rng.advanced(
+              active_sources_[src_lo].rng_offset);
+            for (size_t i = src_lo; i < src_hi; i++) {
+              const ActiveSource &source = active_sources_[i];
+              Word *value = sig(source.signal);
+              for (int w = 0; w < W; w++) {
+                Word rise = local_rng.bernoulli(source.rise);
+                Word fall = local_rng.bernoulli(source.fall);
+                value[w] = (value[w] & ~fall) | (~value[w] & rise);
+              }
+            }
+          }
+          cycle_rng.advance(rng_steps_per_cycle_);
+        }
+        if (tid == 0) {
+          for (size_t c = 0; c < clock_signals_.size(); c++) {
+            Word *value = sig(clock_signals_[c]);
+            Word clk = high != clock_inverted_[c] ? ~Word{0} : Word{0};
+            for (int w = 0; w < W; w++)
+              value[w] = clk;
+          }
+        }
+        if ((high && !active_sources_.empty()) || !clock_signals_.empty())
+          sync();
+        if (tid == 0)
+          runTape<W>(eval_tape_);
+        sync();
+        if (count && s_lo < s_hi) {
+          Word *value = signals_.data() + s_lo * W;
+          Word *prev = prev_signals_.data() + s_lo * W;
+          for (size_t s = s_lo; s < s_hi; s++) {
+            uint64_t tog = 0, one = 0;
+            for (int w = 0; w < W; w++) {
+              tog += wordOnes(value[w] ^ prev[w]);
+              one += wordOnes(value[w]);
+              prev[w] = value[w];
+            }
+            toggles_[s] += tog;
+            ones_[s] += one;
+            value += W;
+            prev += W;
+          }
+        }
+        else if (cycle == settle_cycles - 1 && phase == phases - 1)
+          copyPrev(s_lo, s_hi);
+      }
+    }
+    if (tid == 0)
+      rng_ = cycle_rng;
+  };
+  for (size_t tid = 1; tid < num_threads; tid++)
+    queue->dispatch([&worker, tid](int) { worker(tid); });
+  worker(0);
+  if (parallel)
+    queue->finishTasks();
 }
 
 void
