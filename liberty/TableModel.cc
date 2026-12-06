@@ -1629,10 +1629,10 @@ findValueIndex(float value,
     // Return max_index-1 for value too large so interpolation pts are index,index+1.
     return size - 2;
   else {
-    int lower = -1;
-    int upper = size;
+    size_t lower = 0;
+    size_t upper = size - 1;
     while (upper - lower > 1) {
-      int mid = (upper + lower) >> 1;
+      size_t mid = (upper + lower) >> 1;
       if (value >= (*values)[mid])
         lower = mid;
       else
@@ -1677,10 +1677,10 @@ TableAxis::findAxisClosestIndex(float value) const
   else if (value >= values_[size - 1])
     return size - 1;
   else {
-    int lower = -1;
-    int upper = size;
+    size_t lower = 0;
+    size_t upper = size - 1;
     while (upper - lower > 1) {
-      int mid = (upper + lower) >> 1;
+      size_t mid = (upper + lower) >> 1;
       if (value >= values_[mid])
         lower = mid;
       else
