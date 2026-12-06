@@ -547,8 +547,7 @@ Search::deleteFilteredArrivals()
         arrivalInvalid(vertex);
         requiredInvalid(vertex);
       }
-      bool check_filter_arrivals = false;
-      if (check_filter_arrivals) {
+      if (debug_->check("filter_arrivals", 1)) {
         VertexIterator vertex_iter(graph_);
         while (vertex_iter.hasNext()) {
           Vertex *vertex = vertex_iter.next();

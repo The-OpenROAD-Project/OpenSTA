@@ -1169,7 +1169,7 @@ Properties::getProperty(TimingArcSet *arc_set,
   if (property == "name"
       || property == "full_name") {
     if (arc_set->isWire())
-      return PropertyValue("wire");
+      return PropertyValue(std::string("wire"));
     else {
       std::string name = sta::format("{} {} -> {} {}",
                                      arc_set->libertyCell()->name(),
