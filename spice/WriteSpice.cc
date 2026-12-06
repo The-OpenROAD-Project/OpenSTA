@@ -139,7 +139,8 @@ WriteSpice::replaceFileExt(std::string_view filename,
                            std::string_view ext)
 {
   size_t dot = filename.rfind('.');
-  std::string ext_filename(filename.substr(0, dot + 1));
+  std::string ext_filename(filename.substr(0, dot));
+  ext_filename += '.';
   ext_filename += ext;
   return ext_filename;
 }

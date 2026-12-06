@@ -130,7 +130,7 @@ ReduceToPi::reduceToPi(const Parasitic *parasitic_network,
   reducePiDfs(drvr_pin, drvr_node, nullptr, 0.0,
               y1, y2, y3, dcap, max_resistance);
 
-  if (y2 == 0.0 && y3 == 0.0) {
+  if (y2 == 0.0 || y3 == 0.0) {
     // Capacitive load.
     c1 = y1;
     c2 = 0.0;

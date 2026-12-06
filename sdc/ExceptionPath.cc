@@ -210,7 +210,7 @@ size_t
 ExceptionPath::hash(ExceptionPt *missing_pt) const
 {
   size_t hash = typePriority();
-  int pot = 32;
+  size_t pot = 32;
   ExceptionPtIterator pt_iter(this);
   while (pt_iter.hasNext()) {
     ExceptionPt *pt = pt_iter.next();

@@ -1262,8 +1262,12 @@ VerilogNetConstant::parseConstant(std::string_view constant,
   value_ = new VerilogConstantValue(size);
 
   // Read the constant base.
-  size_t base_idx = csize_end + 1;
-  char base = constant.at(base_idx);
+  size_t base_idx = 0;
+  char base = '\0';
+  if (csize_end != std::string_view::npos) {
+    base_idx = csize_end + 1;
+    base = constant.at(base_idx);
+  }
   switch (base) {
     case 'b':
     case 'B':

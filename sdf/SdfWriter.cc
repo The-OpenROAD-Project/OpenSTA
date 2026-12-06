@@ -115,7 +115,7 @@ protected:
 private:
   char sdf_divider_{0};
   bool include_typ_{false};
-  float timescale_{0.0};
+  float timescale_{1.0};
 
   char sdf_escape_{'\\'};
   char network_escape_{0};
