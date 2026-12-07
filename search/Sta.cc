@@ -1387,6 +1387,7 @@ isLeafRegClkLatencySafe(const Pin *pin,
         || mode_sdc->isPropagatedClock(pin)
         || mode_sdc->haveOutputDelayRefPins())
       unsafe = true;
+    // OpenROAD fork: analysis_corner support (corner overlay SDCs).
     for (const auto &entry : mode->cornerSdcs()) {
       if (entry.second->haveOutputDelayRefPins())
         unsafe = true;
@@ -1399,6 +1400,7 @@ isLeafRegClkLatencySafe(const Pin *pin,
   return sdc_is_mode_primary && !unsafe;
 }
 
+// OpenROAD fork: helper for clockLatencyChanged fanin invalidation.
 static bool
 hasPropagatedClkPath(Vertex *vertex,
                      const StaState *sta)
@@ -1440,8 +1442,12 @@ clockLatencyChanged(const Pin *pin,
     }
   }
   if (leaf_reg_clk != nullptr) {
+    // Cached path groups hold pre-latency slacks and arrivals.
     search->deletePathGroups();
     search->arrivalInvalid(leaf_reg_clk);
+    // OpenROAD fork: ideal reg clk pins stop required propagation
+    // (isIdealRegClkPath), so switching propagated -> ideal must
+    // invalidate upstream clock-network fanins to drop stale requireds.
     if (hasPropagatedClkPath(leaf_reg_clk, sta)) {
       VertexInEdgeIterator in_iter(leaf_reg_clk, graph);
       while (in_iter.hasNext())
@@ -1460,6 +1466,8 @@ Sta::setClockLatency(Clock *clk,
                      float delay,
                      Sdc *sdc)
 {
+  // Must run before sdc->setClockLatency(), which clears
+  // set_propagated_clock on pin.
   const bool safe = pin != nullptr && isLeafRegClkLatencySafe(pin, sdc, this);
   sdc->setClockLatency(clk, pin, rf, min_max, delay);
   clockLatencyChanged(pin, safe, this);
@@ -1470,6 +1478,7 @@ Sta::removeClockLatency(const Clock *clk,
                         const Pin *pin,
                         Sdc *sdc)
 {
+  // Evaluate before mutating sdc, matching setClockLatency().
   const bool safe = pin != nullptr && isLeafRegClkLatencySafe(pin, sdc, this);
   sdc->removeClockLatency(clk, pin);
   clockLatencyChanged(pin, safe, this);

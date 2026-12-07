@@ -1,0 +1,60 @@
+--- ideal clock ---
+PASS: ideal set reg1/CK 0.25
+PASS: ideal set reg2/CK -min 0.10
+PASS: ideal set reg2/CK -max 0.35
+PASS: ideal unset reg1/CK
+PASS: ideal unset reg2/CK
+--- propagated clock with CRPR ---
+before ckbuf1/Z max=7.357368 min=-0.232726
+before ckbuf2/Z max=7.357368 min=1.823296
+before reg2/D max=9.378688 min=-0.232726
+before out1 max=7.357368 min=1.823296
+PASS: prop set reg2/CK 0.25
+after_reg2 ckbuf1/Z max=9.577113 min=-0.431085
+after_reg2 ckbuf2/Z max=INF min=INF
+after_reg2 reg2/D max=9.577113 min=-0.431085
+after_reg2 out1 max=7.161556 min=2.024268
+PASS: prop set reg1/CK -min 0.10
+PASS: prop set reg1/CK -max 0.35
+after_both ckbuf1/Z max=INF min=INF
+after_both ckbuf2/Z max=INF min=INF
+after_both reg2/D max=9.253864 min=-0.355288
+after_both out1 max=7.161556 min=2.024268
+PASS: prop unset reg1/CK
+PASS: prop unset reg2/CK
+restored ckbuf1/Z max=7.357368 min=-0.232726
+restored ckbuf2/Z max=7.357368 min=1.823296
+restored reg2/D max=9.378688 min=-0.232726
+restored out1 max=7.357368 min=1.823296
+--- data check ---
+PASS: datacheck set reg1/CK 0.20
+PASS: datacheck unset reg1/CK
+--- fallback: set_input_delay -reference_pin ---
+search: arrivals invalid
+search: delete paths
+PASS: refpin set reg1/CK 0.30
+search: arrivals invalid
+search: delete paths
+PASS: refpin unset reg1/CK
+--- fallback: generated clock ---
+search: arrivals invalid
+search: delete paths
+PASS: genclk set reg2/CK 0.25
+search: arrivals invalid
+search: delete paths
+PASS: genclk unset reg2/CK
+--- multi-mode ---
+PASS: multimode safe set m1 reg2/CK
+PASS: multimode safe unset m1 reg2/CK
+search: arrivals invalid
+search: delete paths
+PASS: multimode m2 genclk fallback
+search: arrivals invalid
+search: delete paths
+PASS: multimode m2 genclk unset
+search: arrivals invalid
+search: delete paths
+PASS: multimode m2 prop pin fallback
+search: arrivals invalid
+search: delete paths
+PASS: multimode m2 prop pin unset
