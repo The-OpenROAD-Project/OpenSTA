@@ -25,7 +25,9 @@
 #include "SpefReader.hh"
 
 #include <algorithm>
-#include <sstream>
+#include <filesystem>
+#include <istream>
+#include <streambuf>
 #include <string>
 #include <string_view>
 #include <unordered_set>
@@ -128,7 +130,9 @@ SpefReader::SpefReader(const SpefReader *reader,
 {
 }
 
-static constexpr size_t spef_chunk_size = 1 << 20;
+static constexpr size_t spef_chunk_size_min = 1 << 12;
+static constexpr size_t spef_chunk_size_max = 1 << 20;
+static constexpr size_t spef_block_size = 1 << 20;
 
 bool
 SpefReader::read()
@@ -137,8 +141,8 @@ SpefReader::read()
   gzstream::igzstream stream(std::string(filename_).c_str());
   if (stream.is_open()) {
     Stats stats(debug_, report_);
-    if (thread_count_ > 1
-        && dispatch_queue_
+    if (dispatch_queue_
+        && dispatch_queue_->getThreadCount() > 1
         && !debug_->check("spef_lookup", 1))
       success = readThreaded(stream);
     else {
@@ -171,121 +175,254 @@ isNetStart(std::string_view text,
     || line.starts_with("*R_PNET\t");
 }
 
-static size_t
-findNetStart(std::string_view text,
-             size_t pos)
+class SpefTextBuf : public std::streambuf
 {
-  size_t start = std::string_view::npos;
-  while (start == std::string_view::npos && pos < text.size()) {
-    size_t line = text.find("\n*", pos);
-    if (line == std::string_view::npos)
-      pos = text.size();
-    else if (isNetStart(text, line + 1))
-      start = line + 1;
-    else
-      pos = line + 1;
+public:
+  SpefTextBuf(std::string_view text,
+              std::istream *stream);
+
+protected:
+  int_type underflow() override;
+
+private:
+  std::istream *stream_;
+  std::vector<char> buffer_;
+};
+
+SpefTextBuf::SpefTextBuf(std::string_view text,
+                         std::istream *stream) :
+  stream_(stream)
+{
+  char *begin = const_cast<char*>(text.data());
+  setg(begin, begin, begin + text.size());
+}
+
+SpefTextBuf::int_type
+SpefTextBuf::underflow()
+{
+  int_type ch = traits_type::eof();
+  if (gptr() < egptr())
+    ch = traits_type::to_int_type(*gptr());
+  else if (stream_ && *stream_) {
+    buffer_.resize(spef_block_size);
+    stream_->read(buffer_.data(), buffer_.size());
+    size_t count = stream_->gcount();
+    if (count > 0) {
+      setg(buffer_.data(), buffer_.data(), buffer_.data() + count);
+      ch = traits_type::to_int_type(*gptr());
+    }
+  }
+  return ch;
+}
+
+class SpefTextReader
+{
+public:
+  SpefTextReader(std::istream &stream,
+                 size_t chunk_size);
+  std::string prefix();
+  SpefChunkSeq readChunks(size_t count);
+  std::string rest();
+  std::string pending();
+
+private:
+  size_t findNetStart(size_t pos);
+  void readBlock();
+
+  std::istream &stream_;
+  size_t chunk_size_;
+  std::string pending_;
+  bool eof_{false};
+};
+
+SpefTextReader::SpefTextReader(std::istream &stream,
+                               size_t chunk_size) :
+  stream_(stream),
+  chunk_size_(chunk_size)
+{
+}
+
+void
+SpefTextReader::readBlock()
+{
+  size_t size = pending_.size();
+  pending_.resize(size + spef_block_size);
+  stream_.read(pending_.data() + size, spef_block_size);
+  pending_.resize(size + stream_.gcount());
+  if (!stream_)
+    eof_ = true;
+}
+
+size_t
+SpefTextReader::findNetStart(size_t pos)
+{
+  size_t start = std::string::npos;
+  bool done = false;
+  while (!done) {
+    size_t line = pending_.find("\n*", pos);
+    if (line != std::string::npos
+        && (eof_ || line + 9 <= pending_.size())) {
+      if (isNetStart(pending_, line + 1)) {
+        start = line + 1;
+        done = true;
+      }
+      else
+        pos = line + 1;
+    }
+    else if (eof_)
+      done = true;
+    else {
+      if (line != std::string::npos)
+        pos = line;
+      else if (pending_.size() > pos)
+        pos = pending_.size() - 1;
+      readBlock();
+    }
   }
   return start;
 }
 
-static std::string
-readStream(gzstream::igzstream &stream)
+std::string
+SpefTextReader::prefix()
 {
+  size_t first_net = findNetStart(0);
+  size_t end = std::string::npos;
+  if (first_net != std::string::npos)
+    end = findNetStart(first_net + 1);
   std::string text;
-  std::vector<char> buffer(spef_chunk_size);
-  while (stream) {
-    stream.read(buffer.data(), buffer.size());
-    text.append(buffer.data(), stream.gcount());
+  if (end == std::string::npos)
+    text = rest();
+  else {
+    text = pending_.substr(0, end);
+    pending_.erase(0, end);
   }
   return text;
+}
+
+SpefChunkSeq
+SpefTextReader::readChunks(size_t count)
+{
+  SpefChunkSeq chunks;
+  while (chunks.size() < count && !(eof_ && pending_.empty())) {
+    size_t end = findNetStart(chunk_size_);
+    if (end == std::string::npos) {
+      std::string text = rest();
+      if (!text.empty())
+        chunks.emplace_back(std::move(text));
+    }
+    else {
+      chunks.emplace_back(pending_.substr(0, end));
+      pending_.erase(0, end);
+    }
+  }
+  return chunks;
+}
+
+std::string
+SpefTextReader::rest()
+{
+  while (!eof_)
+    readBlock();
+  return std::move(pending_);
+}
+
+std::string
+SpefTextReader::pending()
+{
+  return std::move(pending_);
 }
 
 bool
 SpefReader::readThreaded(gzstream::igzstream &stream)
 {
-  std::string text = readStream(stream);
-  std::string_view text_view(text);
+  size_t thread_count = dispatch_queue_->getThreadCount();
+  std::error_code error;
+  size_t file_size = std::filesystem::file_size(filename_, error);
+  size_t chunk_size = spef_chunk_size_max;
+  if (!error && file_size > 0)
+    chunk_size = std::clamp(file_size / (thread_count * 16),
+                            spef_chunk_size_min, spef_chunk_size_max);
+  SpefTextReader text_reader(stream, chunk_size);
+  std::string prefix = text_reader.prefix();
+  bool success = parse(prefix, nullptr, false, 0);
+  int line = 1 + std::count(prefix.begin(), prefix.end(), '\n');
+  prefix = std::string();
+  size_t batch_size = thread_count * 2;
   SpefChunkSeq chunks;
-  size_t first_net = findNetStart(text_view, 0);
-  size_t begin = std::string_view::npos;
-  if (first_net != std::string_view::npos)
-    begin = findNetStart(text_view, first_net + 1);
-  while (begin != std::string_view::npos) {
-    size_t end = findNetStart(text_view, begin + spef_chunk_size);
-    if (end == std::string_view::npos)
-      chunks.emplace_back(begin, text.size());
-    else
-      chunks.emplace_back(begin, end);
-    begin = end;
+  if (success) {
+    chunks = text_reader.readChunks(batch_size);
+    dispatchChunks(chunks);
   }
-
-  size_t prefix_end = chunks.empty() ? text.size() : chunks[0].begin;
-  bool success = parse(text_view.substr(0, prefix_end), false, 0);
-  int line = 1 + std::count(text.begin(), text.begin() + prefix_end, '\n');
-  size_t batch_size = thread_count_ * 2;
-  size_t dispatched = 0;
-  size_t applied = 0;
-  bool failed = false;
-  if (success)
-    dispatched = dispatchChunks(text_view, chunks, dispatched, batch_size);
   dispatch_queue_->finishTasks();
-  while (success && !failed && applied < chunks.size()) {
-    size_t parsed = dispatched;
-    dispatched = dispatchChunks(text_view, chunks, dispatched, batch_size);
-    size_t ready = applied;
-    while (ready < parsed && !chunks[ready].failed)
+  bool failed = false;
+  std::string rest;
+  while (success && !failed && !chunks.empty()) {
+    size_t ready = 0;
+    while (ready < chunks.size() && !chunks[ready].failed)
       ready++;
-    failed = ready < parsed;
-    if (canApplyThreaded(chunks, applied, ready)) {
-      for (size_t i = applied; i < ready; i++) {
-        prepareChunk(chunks[i], line);
-        line += chunks[i].line_count;
-        SpefChunk *chunk = &chunks[i];
-        dispatch_queue_->dispatch([this, chunk] (int) {
-          applyElements(*chunk);
-        });
-      }
+    failed = ready < chunks.size();
+    SpefChunkSeq next;
+    if (!failed) {
+      next = text_reader.readChunks(batch_size);
+      dispatchChunks(next);
     }
-    else {
-      for (size_t i = applied; i < ready; i++) {
-        applyChunk(chunks[i], line);
-        line += chunks[i].line_count;
-      }
-    }
+    line = applyChunks(chunks, ready, line);
     dispatch_queue_->finishTasks();
-    for (size_t i = applied; i < ready; i++) {
-      chunks[i].commands = SpefCommandSeq();
-      chunks[i].warnings = SpefWarningSeq();
+    if (failed) {
+      for (size_t i = ready; i < chunks.size(); i++)
+        rest += chunks[i].text;
+      rest += text_reader.pending();
     }
-    applied = ready;
+    chunks = std::move(next);
   }
   if (success && failed)
-    success = parse(text_view.substr(chunks[applied].begin), true, line - 1);
+    success = parse(rest, &stream, true, line - 1);
   return success;
 }
 
-size_t
-SpefReader::dispatchChunks(std::string_view text,
-                           SpefChunkSeq &chunks,
-                           size_t first,
-                           size_t count) const
+int
+SpefReader::applyChunks(SpefChunkSeq &chunks,
+                        size_t count,
+                        int line)
 {
-  size_t last = std::min(first + count, chunks.size());
-  for (size_t i = first; i < last; i++) {
-    SpefChunk *chunk = &chunks[i];
-    dispatch_queue_->dispatch([this, text, chunk] (int) {
-      parseChunk(text, *chunk);
+  if (canApplyThreaded(chunks, 0, count)) {
+    for (size_t i = 0; i < count; i++) {
+      prepareChunk(chunks[i], line);
+      line += chunks[i].line_count;
+      SpefChunk *chunk = &chunks[i];
+      dispatch_queue_->dispatch([this, chunk] (int) {
+        applyElements(*chunk);
+      });
+    }
+  }
+  else {
+    for (size_t i = 0; i < count; i++) {
+      applyChunk(chunks[i], line);
+      line += chunks[i].line_count;
+    }
+  }
+  return line;
+}
+
+void
+SpefReader::dispatchChunks(SpefChunkSeq &chunks) const
+{
+  for (SpefChunk &chunk : chunks) {
+    SpefChunk *chunk_ptr = &chunk;
+    dispatch_queue_->dispatch([this, chunk_ptr] (int) {
+      parseChunk(*chunk_ptr);
     });
   }
-  return last;
 }
 
 bool
 SpefReader::parse(std::string_view text,
+                  std::istream *stream_rest,
                   bool nets_only,
                   int line_offset)
 {
-  std::istringstream stream{std::string(text)};
+  SpefTextBuf buffer(text, stream_rest);
+  std::istream stream(&buffer);
   SpefScanner scanner(&stream, filename_, nets_only, this, report_);
   scanner_ = &scanner;
   line_offset_ = line_offset;
@@ -296,14 +433,12 @@ SpefReader::parse(std::string_view text,
 }
 
 void
-SpefReader::parseChunk(std::string_view text,
-                       SpefChunk &chunk) const
+SpefReader::parseChunk(SpefChunk &chunk) const
 {
-  std::string_view chunk_text = text.substr(chunk.begin, chunk.end - chunk.begin);
-  chunk.line_count = std::count(chunk_text.begin(), chunk_text.end(), '\n');
+  chunk.line_count = std::count(chunk.text.begin(), chunk.text.end(), '\n');
   SpefReader reader(this, &chunk);
   try {
-    if (!reader.parse(chunk_text, true, 0))
+    if (!reader.parse(chunk.text, nullptr, true, 0))
       chunk.failed = true;
   }
   catch (...) {

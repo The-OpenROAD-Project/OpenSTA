@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <istream>
 #include <map>
 #include <string>
 #include <string_view>
@@ -92,11 +93,9 @@ using SpefCommandSeq = std::vector<SpefCommand>;
 using SpefWarningSeq = std::vector<SpefWarning>;
 
 struct SpefChunk {
-  SpefChunk(size_t begin,
-            size_t end) : begin(begin), end(end) {}
+  explicit SpefChunk(std::string text) : text(std::move(text)) {}
 
-  size_t begin;
-  size_t end;
+  std::string text;
   size_t line_count{0};
   bool failed{false};
   SpefCommandSeq commands;
@@ -187,15 +186,15 @@ public:
 
 private:
   bool parse(std::string_view text,
+             std::istream *stream_rest,
              bool nets_only,
              int line_offset);
   bool readThreaded(gzstream::igzstream &stream);
-  size_t dispatchChunks(std::string_view text,
-                        SpefChunkSeq &chunks,
-                        size_t first,
-                        size_t count) const;
-  void parseChunk(std::string_view text,
-                  SpefChunk &chunk) const;
+  void dispatchChunks(SpefChunkSeq &chunks) const;
+  void parseChunk(SpefChunk &chunk) const;
+  int applyChunks(SpefChunkSeq &chunks,
+                  size_t count,
+                  int line);
   void applyChunk(const SpefChunk &chunk,
                   int first_line);
   void execute(const SpefCommand &command);
