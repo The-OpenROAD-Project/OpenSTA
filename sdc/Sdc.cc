@@ -142,13 +142,6 @@ Sdc::Sdc(Mode *mode,
   clk_sense_map_(network_),
   cycle_acctings_(this),
 
-  input_delay_pin_map_(PinIdLess(network_)),
-  input_delay_leaf_pin_map_(PinIdLess(network_)),
-  input_delay_internal_pin_map_(PinIdLess(network_)),
-
-  output_delay_pin_map_(PinIdLess(network_)),
-  output_delay_leaf_pin_map_(PinIdLess(network_)),
-
   port_ext_cap_map_(network_),
   net_wire_cap_map_(network_),
   drvr_pin_wire_cap_map_(network_),
@@ -6311,12 +6304,22 @@ Sdc::deleteDataCheck(DataCheck *check)
 bool
 Sdc::deletePinExceptions(const Pin *pin)
 {
-  auto itr = pin_exceptions_.find(pin);
-  const ExceptionPathSet *pin_exceptions =
-    itr == pin_exceptions_.end() ? nullptr : &itr->second;
+  if (pin_exceptions_.empty() && first_from_pin_exceptions_.empty()
+      && first_thru_pin_exceptions_.empty() && first_to_pin_exceptions_.empty()
+      && to_pin_exceptions_.empty() && !have_thru_hpin_exceptions_) {
+    return false;
+  }
+  const ExceptionPathSet *pin_exceptions = nullptr;
+  if (!pin_exceptions_.empty()) {
+    auto itr = pin_exceptions_.find(pin);
+    if (itr != pin_exceptions_.end()) {
+      pin_exceptions = &itr->second;
+    }
+  }
   ExceptionPathSeq exceptions;
-  if (pin_exceptions)
+  if (pin_exceptions) {
     exceptions.assign(pin_exceptions->begin(), pin_exceptions->end());
+  }
   // Edges derived from -through nets, hierarchical pins and instances
   // reference leaf pins that are not in pin_exceptions_.
   if (have_thru_hpin_exceptions_ && !network_->isHierarchical(pin)) {
@@ -6328,18 +6331,32 @@ Sdc::deletePinExceptions(const Pin *pin)
                  return edge.first == pin || edge.second == pin;
                });
            })) {
-      if (pin_exceptions == nullptr || !pin_exceptions->contains(exception))
+      if (pin_exceptions == nullptr || !pin_exceptions->contains(exception)) {
         exceptions.push_back(exception);
+      }
     }
   }
-  bool deleted = deleteFromExceptions(exceptions, [this, pin](ExceptionPt *pt) {
-    pt->deletePinBefore(pin, network_);
-  });
-  first_from_pin_exceptions_.erase(pin);
-  first_thru_pin_exceptions_.erase(pin);
-  first_to_pin_exceptions_.erase(pin);
-  pin_exceptions_.erase(pin);
-  to_pin_exceptions_.erase(pin);
+  bool deleted = false;
+  if (!exceptions.empty()) {
+    deleted = deleteFromExceptions(exceptions, [this, pin](ExceptionPt *pt) {
+      pt->deletePinBefore(pin, network_);
+    });
+  }
+  if (!first_from_pin_exceptions_.empty()) {
+    first_from_pin_exceptions_.erase(pin);
+  }
+  if (!first_thru_pin_exceptions_.empty()) {
+    first_thru_pin_exceptions_.erase(pin);
+  }
+  if (!first_to_pin_exceptions_.empty()) {
+    first_to_pin_exceptions_.erase(pin);
+  }
+  if (pin_exceptions) {
+    pin_exceptions_.erase(pin);
+  }
+  if (!to_pin_exceptions_.empty()) {
+    to_pin_exceptions_.erase(pin);
+  }
   return deleted;
 }
 
@@ -6363,14 +6380,16 @@ Sdc::deletePinBefore(const Pin *pin)
   bool deleted = deletePinExceptions(pin);
   deleted |= deleteSrcPinClocks(pin);
   deletePortDelayReferences(pin);
-  ClockSet *leaf_pin_clks = findKey(clock_leaf_pin_map_, pin);
-  if (leaf_pin_clks) {
-    ClockSet clks = *leaf_pin_clks;
-    for (Clock *clk : clks) {
-      deleteClkPinMappings(clk);
-      clk->deletePin(pin);
-      clk->leafPins().erase(pin);
-      makeClkPinMappings(clk);
+  if (!clock_leaf_pin_map_.empty()) {
+    ClockSet *leaf_pin_clks = findKey(clock_leaf_pin_map_, pin);
+    if (leaf_pin_clks) {
+      ClockSet clks = *leaf_pin_clks;
+      for (Clock *clk : clks) {
+        deleteClkPinMappings(clk);
+        clk->deletePin(pin);
+        clk->leafPins().erase(pin);
+        makeClkPinMappings(clk);
+      }
     }
   }
   drvr_pin_wire_cap_map_.erase(pin);
@@ -6820,10 +6839,19 @@ Sdc::moveDataChecks(const Pin *from,
 bool
 Sdc::hasPortDelays(const Pin *pin)
 {
-  InputDelaySet *pin_input_delays = findKey(input_delay_pin_map_, pin);
-  OutputDelaySet *pin_output_delays = findKey(output_delay_pin_map_, pin);
-  return (pin_input_delays && !pin_input_delays->empty())
-    || (pin_output_delays && !pin_output_delays->empty());
+  if (!input_delay_pin_map_.empty()) {
+    InputDelaySet *pin_input_delays = findKey(input_delay_pin_map_, pin);
+    if (pin_input_delays && !pin_input_delays->empty()) {
+      return true;
+    }
+  }
+  if (!output_delay_pin_map_.empty()) {
+    OutputDelaySet *pin_output_delays = findKey(output_delay_pin_map_, pin);
+    if (pin_output_delays && !pin_output_delays->empty()) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void
@@ -6831,40 +6859,60 @@ Sdc::deletePortDelayReferences(const Pin *pin)
 {
   // Delays on a hierarchical pin that expands to this leaf pin survive
   // without it.
-  InputDelaySet *leaf_input_delays = inputDelaysLeafPin(pin);
-  if (leaf_input_delays) {
-    for (InputDelay *input_delay : *leaf_input_delays) {
-      if (input_delay->pin() != pin)
-        input_delay->leafPins().erase(pin);
+  if (!input_delay_leaf_pin_map_.empty()) {
+    InputDelaySet *leaf_input_delays = inputDelaysLeafPin(pin);
+    if (leaf_input_delays) {
+      for (InputDelay *input_delay : *leaf_input_delays) {
+        if (input_delay->pin() != pin) {
+          input_delay->leafPins().erase(pin);
+        }
+      }
     }
   }
   if (have_input_delay_ref_pins_) {
     for (InputDelay *input_delay : input_delays_) {
-      if (input_delay->refPin() == pin)
+      if (input_delay->refPin() == pin) {
         input_delay->setRefPin(nullptr);
+      }
     }
   }
-  while (InputDelaySet *pin_input_delays = findKey(input_delay_pin_map_, pin))
-    deleteInputDelay(*pin_input_delays->begin());
-  deletePinMapKey(input_delay_leaf_pin_map_, pin);
-  deletePinMapKey(input_delay_internal_pin_map_, pin);
+  if (!input_delay_pin_map_.empty()) {
+    while (InputDelaySet *pin_input_delays = findKey(input_delay_pin_map_, pin)) {
+      deleteInputDelay(*pin_input_delays->begin());
+    }
+  }
+  if (!input_delay_leaf_pin_map_.empty()) {
+    deletePinMapKey(input_delay_leaf_pin_map_, pin);
+  }
+  if (!input_delay_internal_pin_map_.empty()) {
+    deletePinMapKey(input_delay_internal_pin_map_, pin);
+  }
 
-  OutputDelaySet *leaf_output_delays = outputDelaysLeafPin(pin);
-  if (leaf_output_delays) {
-    for (OutputDelay *output_delay : *leaf_output_delays) {
-      if (output_delay->pin() != pin)
-        output_delay->leafPins().erase(pin);
+  if (!output_delay_leaf_pin_map_.empty()) {
+    OutputDelaySet *leaf_output_delays = outputDelaysLeafPin(pin);
+    if (leaf_output_delays) {
+      for (OutputDelay *output_delay : *leaf_output_delays) {
+        if (output_delay->pin() != pin) {
+          output_delay->leafPins().erase(pin);
+        }
+      }
     }
   }
   if (have_output_delay_ref_pins_) {
     for (OutputDelay *output_delay : output_delays_) {
-      if (output_delay->refPin() == pin)
+      if (output_delay->refPin() == pin) {
         output_delay->setRefPin(nullptr);
+      }
     }
   }
-  while (OutputDelaySet *pin_output_delays = findKey(output_delay_pin_map_, pin))
-    deleteOutputDelay(*pin_output_delays->begin());
-  deletePinMapKey(output_delay_leaf_pin_map_, pin);
+  if (!output_delay_pin_map_.empty()) {
+    while (OutputDelaySet *pin_output_delays = findKey(output_delay_pin_map_, pin)) {
+      deleteOutputDelay(*pin_output_delays->begin());
+    }
+  }
+  if (!output_delay_leaf_pin_map_.empty()) {
+    deletePinMapKey(output_delay_leaf_pin_map_, pin);
+  }
 }
 
 void
