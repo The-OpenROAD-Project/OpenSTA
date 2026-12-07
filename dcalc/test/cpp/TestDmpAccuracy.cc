@@ -22,7 +22,6 @@
 #include <utility>
 #include <vector>
 
-#include "dcalc/DmpCeff.hh"
 #include "ArcDelayCalc.hh"
 #include "Delay.hh"
 #include "DelayCalc.hh"
@@ -40,6 +39,7 @@
 #include "TimingModel.hh"
 #include "Transition.hh"
 #include "Variables.hh"
+#include "dcalc/DmpCeff.hh"
 
 namespace sta {
 namespace {
@@ -2066,63 +2066,61 @@ library (pocv_ceff) {
   EXPECT_NEAR(ds_skew.skewness(), 0.05 + 0.002 * ceff_ff, 1.0e-3);
 }
 
-TEST_F(DmpAccuracyTest, ErrorStatusFallbacks)
+TEST_F(DmpAccuracyTest, ErrorStatusAndCallerFallbacks)
 {
-  class ProbeDmpAlg : public DmpAlg
+  struct ProbeDmpAlg : DmpAlg
   {
-  public:
-    ProbeDmpAlg(int nr_order, StaState *sta, bool singular)
-        : DmpAlg(nr_order, sta), singular_(singular) {}
+    bool singular_;
+    ProbeDmpAlg(int o, StaState *s, bool sing) : DmpAlg(o, s), singular_(sing) {}
     std::string_view name() override { return "probe"; }
     std::pair<double, double> gateDelaySlew() override { return {0.0, 0.0}; }
-    const char *evalDmpEqns(Eigen::Vector3d &,
-                            Eigen::Vector3d &fvec,
-                            Eigen::Matrix3d &fjac) override
-    {
-      fvec.setOnes();
-      if (singular_)
-        fjac.setZero();
-      else
-        fjac.setIdentity();
-      return nullptr;
-    }
-    const char *runNr(Eigen::Vector3d &x) { return newtonRaphson(x); }
-
-  protected:
     double voCrossingUpperBound() override { return 0.0; }
     std::pair<double, double> V0(double) override { return {0.0, 0.0}; }
     std::pair<double, double> Vl0(double) override { return {0.0, 0.0}; }
-
-  private:
-    bool singular_;
+    const char *evalDmpEqns(Eigen::Vector3d &, Eigen::Vector3d &fv,
+                            Eigen::Matrix3d &fj) override
+    {
+      fv.setOnes();
+      singular_ ? fj.setZero() : fj.setIdentity();
+      return nullptr;
+    }
+    const char *runNr(Eigen::Vector3d &x) { return newtonRaphson(x); }
   };
 
   Eigen::Vector3d x(1.0, 1.0, 1.0);
   EXPECT_STREQ(ProbeDmpAlg(3, sta_, false).runNr(x),
                "Newton-Raphson max iterations exceeded");
-  EXPECT_STREQ(ProbeDmpAlg(2, sta_, true).runNr(x),
-               "Jacobian is singular (order 2)");
-  EXPECT_STREQ(ProbeDmpAlg(3, sta_, true).runNr(x),
-               "Jacobian is singular (order 3)");
+  EXPECT_STREQ(ProbeDmpAlg(2, sta_, true).runNr(x), "Jacobian is singular (order 2)");
+  EXPECT_STREQ(ProbeDmpAlg(3, sta_, true).runNr(x), "Jacobian is singular (order 3)");
 
+  // Zero table slew forces DmpPi::gateDelaySlew -> Ceff=c1+c2 + table slew
+  // and loadDelaySlew -> Elmore delay + driver slew.
   LibertyLibrary *lib = readLibertyText(
-      makeIdealRampDriverLib("probe_lib", 20.0, 80.0, {10.0, 50.0}),
-      "probe.lib");
+      makeLinearNldmLibText("fb_lib", "BUF", 50.0, 50.0, 20.0, 20.0, 80.0, 80.0, 1.0,
+                            4.0, {1.0, 100.0}, {1.0, 101.0}, {10.0, 110.0}, {0.0, 0.0}),
+      "fb.lib");
   ASSERT_NE(lib, nullptr);
+  loadVerilogAndLink("module top(in1, out1); input in1; output out1; wire n1;\n"
+                     "  BUF u1(.A(in1), .Y(n1)); BUF u2(.A(n1), .Y(out1));\nendmodule\n");
+  setInputTransition("in1", 10.0e-12);
+  sta_->setArcDelayCalc("dmp_ceff_elmore");
+  setPiElmoreModel(findPin("u1/Y"), findPin("u2/A"), 10e-15, 5000.0, 90e-15, 450e-12);
+  sta_->findDelays();
+  const StageMetrics m = measureStage(findPin("u1/A"), findPin("u1/Y"), findPin("u2/A"));
+  EXPECT_NEAR(m.gate_delay, 109.0e-12, 0.05e-12);
+  EXPECT_NEAR(m.drvr_slew, 0.0, 0.01e-12);
+  EXPECT_NEAR(m.wire_delay, 450.0e-12, 0.05e-12);
+  EXPECT_NEAR(m.load_slew, m.drvr_slew, 0.01e-12);
+
   DmpPi dmp_pi(sta_);
   dmp_pi.init(lib, nullptr, nullptr, nullptr, RiseFall::rise(),
-              100.0, 10.0e-12, 10.0e-15, 500.0, 90.0e-15);
-  Eigen::Vector3d fvec = Eigen::Vector3d::Zero();
-  Eigen::Matrix3d fjac = Eigen::Matrix3d::Zero();
-  Eigen::Vector3d x_neg(10.0e-12, 10.0e-12, -1.0e-15);
-  EXPECT_STREQ(dmp_pi.evalDmpEqns(x_neg, fvec, fjac),
-               "eqn eval failed: ceff < 0");
-  Eigen::Vector3d x_hi(10.0e-12, 10.0e-12, 200.0e-15);
-  EXPECT_STREQ(dmp_pi.evalDmpEqns(x_hi, fvec, fjac),
-               "eqn eval failed: ceff > c2 + c1");
-  Eigen::Vector3d x_dt(10.0e-12, 0.0, 50.0e-15);
-  EXPECT_STREQ(dmp_pi.evalDmpEqns(x_dt, fvec, fjac),
-               "eqn eval failed: dt < 0");
+              100.0, 10e-12, 10e-15, 500.0, 90e-15);
+  Eigen::Vector3d fv = Eigen::Vector3d::Zero(), xn(10e-12, 10e-12, -1e-15),
+                  xh(10e-12, 10e-12, 200e-15), xd(10e-12, 0.0, 50e-15);
+  Eigen::Matrix3d fj = Eigen::Matrix3d::Zero();
+  EXPECT_STREQ(dmp_pi.evalDmpEqns(xn, fv, fj), "eqn eval failed: ceff < 0");
+  EXPECT_STREQ(dmp_pi.evalDmpEqns(xh, fv, fj), "eqn eval failed: ceff > c2 + c1");
+  EXPECT_STREQ(dmp_pi.evalDmpEqns(xd, fv, fj), "eqn eval failed: dt < 0");
 }
 
 }  // namespace

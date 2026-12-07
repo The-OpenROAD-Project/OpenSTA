@@ -272,8 +272,8 @@ DmpAlg::findDriverDelaySlew(double &delay,
     err = findVoCrossing(vl_, t0_, delay, tl);
   if (!err)
     err = findVoCrossing(vh_, delay, t_upper, th);
+  // Convert measured slew to table slew.
   if (!err)
-    // Convert measured slew to table slew.
     slew = (th - tl) / slew_derate_;
   return err;
 }
@@ -923,28 +923,26 @@ DmpAlg::newtonRaphson(Eigen::Vector3d &x)
   Eigen::Matrix3d fjac = Eigen::Matrix3d::Zero();
   Eigen::Vector3d p = Eigen::Vector3d::Zero();
 
-  for (int k = 0; k < newton_raphson_max_iter_; k++) {
-    const char *err = evalDmpEqns(x, fvec, fjac);
-    if (err)
-      return err;
+  const char *err = nullptr;
+  for (int k = 0; k < newton_raphson_max_iter_ && !err; k++) {
+    err = evalDmpEqns(x, fvec, fjac);
+    if (!err)
+      err = solveNewtonStep(fjac, fvec, p);
+    if (!err) {
+      // Note: 'auto' on Eigen expressions captures the expression template
+      // and doesn't form a temporary vector/matrix, avoiding extra
+      // allocations.
+      auto p_abs = p.head(nr_order_).array().abs();
+      auto x_tol = x.head(nr_order_).array().abs() * driver_param_tol_;
+      bool all_under_x_tol = (p_abs <= x_tol).all();
+      x.head(nr_order_) += p.head(nr_order_);
 
-    err = solveNewtonStep(fjac, fvec, p);
-    if (err)
-      return err;
-
-    // Note: 'auto' on Eigen expressions captures the expression template
-    // and doesn't form a temporary vector/matrix, avoiding extra
-    // allocations.
-    auto p_abs = p.head(nr_order_).array().abs();
-    auto x_tol = x.head(nr_order_).array().abs() * driver_param_tol_;
-    bool all_under_x_tol = (p_abs <= x_tol).all();
-    x.head(nr_order_) += p.head(nr_order_);
-
-    if (all_under_x_tol) {
-      return nullptr;
+      if (all_under_x_tol) {
+        return nullptr;
+      }
     }
   }
-  return "Newton-Raphson max iterations exceeded";
+  return err ? err : "Newton-Raphson max iterations exceeded";
 }
 
 // Solves the linear system J * p = -f (Jacobian * step = -residuals) for the Newton step.
