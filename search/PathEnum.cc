@@ -90,7 +90,6 @@ Diversion::Diversion(PathEnd *path_end,
 
 ////////////////////////////////////////////////////////////////
 
-// Default constructor required for DiversionQueue template.
 DiversionGreater::DiversionGreater() :
   sta_(nullptr)
 {
@@ -420,41 +419,43 @@ PathEnumFaninVisitor::visitEdge(const Pin *from_pin,
                                 Vertex *to_vertex)
 {
   const bool debug_pe3 = debug_->check("path_enum", 3);
-  if (unique_pins_ && from_vertex == prev_vertex_ && !debug_pe3)
-    return true;
-  TagGroup *from_tag_group = search_->tagGroup(from_vertex);
-  if (from_tag_group) {
-    TimingArcSet *arc_set = edge->timingArcSet();
-    VertexPathIterator from_iter(from_vertex, scene_, min_max_, nullptr, search_);
-    while (from_iter.hasNext()) {
-      Path *from_path = from_iter.next();
-      const Mode *mode = from_path->mode(this);
-      const Sdc *sdc = mode->sdc();
-      if (pred_->searchFrom(from_vertex, mode)
-          && pred_->searchThru(edge, mode)
-          && pred_->searchTo(to_vertex, mode)
-          // Fanin paths are broken by path delay internal pin startpoints.
-          && !sdc->isPathDelayInternalFromBreak(to_pin)) {
-        const RiseFall *from_rf = from_path->transition(this);
-        if (debug_pe3
-            || !unique_edges_
-            || from_vertex != prev_vertex_
-            || from_rf != prev_arc_->fromEdge()->asRiseFall()) {
-          TimingArc *arc1, *arc2;
-          arc_set->arcsFrom(from_rf, arc1, arc2);
-          // Filter arcs by to edge.
-          if (arc1
-              && (arc1 != prev_arc_ || debug_pe3)
-              && arc1->toEdge()->asRiseFall()->index() == before_div_rf_index_
-              && !visitArc(from_pin, from_vertex, from_rf, from_path, edge, arc1,
-                           to_pin, to_vertex, min_max_, mode))
-            return false;
-          if (arc2
-              && (arc2 != prev_arc_ || debug_pe3)
-              && arc2->toEdge()->asRiseFall()->index() == before_div_rf_index_
-              && !visitArc(from_pin, from_vertex, from_rf, from_path, edge, arc2,
-                           to_pin, to_vertex, min_max_, mode))
-            return false;
+  if (!unique_pins_ || from_vertex != prev_vertex_ || debug_pe3) {
+    TagGroup *from_tag_group = search_->tagGroup(from_vertex);
+    if (from_tag_group) {
+      TimingArcSet *arc_set = edge->timingArcSet();
+      VertexPathIterator from_iter(from_vertex, scene_, min_max_, nullptr, search_);
+      while (from_iter.hasNext()) {
+        Path *from_path = from_iter.next();
+        const Mode *mode = from_path->mode(this);
+        const Sdc *sdc = mode->sdc();
+        if (pred_->searchFrom(from_vertex, mode)
+            && pred_->searchThru(edge, mode)
+            && pred_->searchTo(to_vertex, mode)
+            // Fanin paths are broken by path delay internal pin startpoints.
+            && !sdc->isPathDelayInternalFromBreak(to_pin)) {
+          const RiseFall *from_rf = from_path->transition(this);
+          // prev_arc_ is guaranteed non-null: visitFaninPathsThru is only called
+          // from PathEnum::makeDiversions while prev_path is non-null.
+          if (debug_pe3
+              || !unique_edges_
+              || from_vertex != prev_vertex_
+              || from_rf != prev_arc_->fromEdge()->asRiseFall()) {
+            TimingArc *arc1, *arc2;
+            arc_set->arcsFrom(from_rf, arc1, arc2);
+            // Filter arcs by to edge.
+            if (arc1
+                && (arc1 != prev_arc_ || debug_pe3)
+                && arc1->toEdge()->asRiseFall()->index() == before_div_rf_index_
+                && !visitArc(from_pin, from_vertex, from_rf, from_path, edge, arc1,
+                             to_pin, to_vertex, min_max_, mode))
+              return false;
+            if (arc2
+                && (arc2 != prev_arc_ || debug_pe3)
+                && arc2->toEdge()->asRiseFall()->index() == before_div_rf_index_
+                && !visitArc(from_pin, from_vertex, from_rf, from_path, edge, arc2,
+                             to_pin, to_vertex, min_max_, mode))
+              return false;
+          }
         }
       }
     }
@@ -608,35 +609,44 @@ void
 PathEnum::pruneDiversionQueue()
 {
   debugPrint(debug_, "path_enum", 2, "prune queue");
-  // Sort ascending (smallest slack / worst path first), matching pop order.
-  std::ranges::sort(div_queue_,
-                    [this](Diversion *a, Diversion *b) { return div_greater_(b, a); });
   if (prune_counts_.size() <= graph_->vertexCount())
     prune_counts_.resize(graph_->vertexCount() + 1, 0);
   size_t end_count = 0;
-  // Collect endpoint_path_count diversions per vertex.
-  for (Diversion *div : div_queue_) {
+  // Collect endpoint_path_count diversions per vertex in heap pop order.
+  DiversionSeq divs;
+  divs.reserve(group_path_count_);
+  while (!div_queue_.empty() && end_count < group_path_count_) {
+    std::ranges::pop_heap(div_queue_, div_greater_);
+    Diversion *div = div_queue_.back();
+    div_queue_.pop_back();
     Vertex *vertex = div->pathEnd()->vertex(this);
     const VertexId vid = graph_->id(vertex);
     if (vid >= prune_counts_.size())
       prune_counts_.resize(vid + 1, 0);
     uint32_t &count = prune_counts_[vid];
-    if (end_count < group_path_count_
-        && ((unique_pins_ && count == 0)
-            || (!unique_pins_ && count < endpoint_path_count_))) {
+    if ((unique_pins_ && count == 0)
+        || (!unique_pins_ && count < endpoint_path_count_)) {
       if (count == 0)
         prune_touched_.push_back(vid);
-      div_queue_[end_count++] = div;
+      divs.push_back(div);
       count++;
+      end_count++;
     }
     else
       deleteDiversionPathEnd(div);
   }
+  for (Diversion *div : div_queue_)
+    deleteDiversionPathEnd(div);
+  div_queue_.clear();
   for (VertexId vid : prune_touched_)
     prune_counts_[vid] = 0;
   prune_touched_.clear();
-  div_queue_.resize(end_count);
-  std::ranges::make_heap(div_queue_, div_greater_);
+
+  // Add the top diversions back.
+  for (Diversion *div : divs) {
+    div_queue_.push_back(div);
+    std::ranges::push_heap(div_queue_, div_greater_);
+  }
 }
 
 Arrival
