@@ -24,6 +24,8 @@
 
 #include "Sim.hh"
 
+#include <mutex>
+
 // https://davidkebo.com/cudd
 #include "cudd.h"
 
@@ -92,7 +94,7 @@ Sim::functionSense(const FuncExpr *expr,
   bool increasing, decreasing;
   {
     LockGuard lock(bdd_lock_);
-    DdNode *bdd = funcBddSim(expr, inst);
+    DdNode *bdd = funcBddSim(expr, inst, bdd_);
     DdManager *cudd_mgr = bdd_.cuddMgr();
     LibertyPort *input_port = network_->libertyPort(input_pin);
     DdNode *input_node = bdd_.ensureNode(input_port);
@@ -119,20 +121,25 @@ Sim::functionSense(const FuncExpr *expr,
 
 LogicValue
 Sim::evalExpr(const FuncExpr *expr,
-              const Instance *inst)
+              const Instance *inst,
+              Bdd *bdd_mgr)
 {
-  LockGuard lock(bdd_lock_);
-  DdNode *bdd = funcBddSim(expr, inst);
+  std::unique_lock<std::mutex> lock(bdd_lock_, std::defer_lock);
+  if (!bdd_mgr) {
+    lock.lock();
+  }
+  Bdd &mgr = bdd_mgr ? *bdd_mgr : bdd_;
+  DdNode *bdd = funcBddSim(expr, inst, mgr);
   LogicValue value = LogicValue::unknown;
-  DdManager *cudd_mgr = bdd_.cuddMgr();
+  DdManager *cudd_mgr = mgr.cuddMgr();
   if (bdd == Cudd_ReadLogicZero(cudd_mgr))
     value = LogicValue::zero;
   else if (bdd == Cudd_ReadOne(cudd_mgr))
     value = LogicValue::one;
 
   if (bdd) {
-    Cudd_RecursiveDeref(bdd_.cuddMgr(), bdd);
-    bdd_.clearVarMap();
+    Cudd_RecursiveDeref(cudd_mgr, bdd);
+    mgr.clearVarMap();
   }
   return value;
 }
@@ -140,12 +147,13 @@ Sim::evalExpr(const FuncExpr *expr,
 // BDD with instance pin values substituted.
 DdNode *
 Sim::funcBddSim(const FuncExpr *expr,
-                const Instance *inst)
+                const Instance *inst,
+                Bdd &bdd_mgr) const
 {
-  DdNode *bdd = bdd_.funcBdd(expr);
-  DdManager *cudd_mgr = bdd_.cuddMgr();
+  DdNode *bdd = bdd_mgr.funcBdd(expr);
+  DdManager *cudd_mgr = bdd_mgr.cuddMgr();
   for (const LibertyPort *port : expr->ports()) {
-    DdNode *port_node = bdd_.findNode(port);
+    DdNode *port_node = bdd_mgr.findNode(port);
     const Pin *pin = port_node ? network_->findPin(inst, port) : nullptr;
     if (pin) {
       LogicValue value = simValue(pin);
