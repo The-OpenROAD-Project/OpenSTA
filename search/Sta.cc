@@ -4428,12 +4428,16 @@ Sta::setAnnotatedSlew(const Pin *pin,
 {
   ensureGraph();
   mode->sdc()->setAnnotatedSlew(pin, rf, min_max, slew);
-  graph_->verticesApply(pin, [this](Vertex *vertex) {
+  graph_->verticesApply(pin, [this, mode, min_max, rf, slew](Vertex *vertex) {
     vertex->setSlewAnnotated(true);
-    if (vertex->isDriver(network_) || vertex->isRoot())
-      graph_delay_calc_->delayInvalid(vertex);
-    else
-      delaysInvalidFromFanin(vertex);
+    for (const Scene *scene : mode->scenes()) {
+      for (const MinMax *mm : min_max->range()) {
+        DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(mm);
+        for (const RiseFall *rf1 : rf->range())
+          graph_->setSlew(vertex, rf1, ap_index, slew);
+      }
+    }
+    delaysInvalidFrom(vertex);
   });
 }
 
@@ -4445,6 +4449,7 @@ Sta::unsetAnnotatedSlew(const Pin *pin,
 {
   ensureGraph();
   mode->sdc()->removeAnnotatedSlew(pin, rf, min_max);
+  // The driver has to be recomputed to restore the load's slew.
   bool annotated = false;
   for (Mode *check_mode : modes_) {
     if (check_mode->sdc()->hasAnnotatedSlew(pin))
