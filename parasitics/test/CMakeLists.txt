@@ -4,6 +4,7 @@ sta_module_tests("parasitics"
     corners
     coupling
     coupling_reduce
+    coupling_unknown_net
     delete_network
     detailed
     estimate_wirerc
