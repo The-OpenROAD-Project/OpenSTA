@@ -24,12 +24,16 @@
 
 #include "SpefReader.hh"
 
+#include <algorithm>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include "ArcDelayCalc.hh"
 #include "Debug.hh"
+#include "DispatchQueue.hh"
 #include "Liberty.hh"
 #include "Network.hh"
 #include "Parasitics.hh"
@@ -89,10 +93,41 @@ SpefReader::SpefReader(std::string_view filename,
   scene_(scene),
   min_max_(min_max),
   connected_nets_(network_),
+  lookup_name_map_(&name_map_),
   parasitics_(parasitics)
 {
   parasitics->setCouplingCapFactor(coupling_cap_factor);
 }
+
+SpefReader::SpefReader(const SpefReader *reader,
+                       SpefChunk *chunk) :
+  StaState(reader),
+  filename_(reader->filename_),
+  chunk_(chunk),
+  instance_(reader->instance_),
+  pin_cap_included_(reader->pin_cap_included_),
+  keep_coupling_caps_(reader->keep_coupling_caps_),
+  coupling_cap_factor_(reader->coupling_cap_factor_),
+  reduce_(reader->reduce_),
+  replace_(reader->replace_),
+  scene_(reader->scene_),
+  min_max_(reader->min_max_),
+  divider_(reader->divider_),
+  delimiter_(reader->delimiter_),
+  bus_brkt_left_(reader->bus_brkt_left_),
+  bus_brkt_right_(reader->bus_brkt_right_),
+  connected_nets_(network_),
+  triple_index_(reader->triple_index_),
+  time_scale_(reader->time_scale_),
+  cap_scale_(reader->cap_scale_),
+  res_scale_(reader->res_scale_),
+  induct_scale_(reader->induct_scale_),
+  lookup_name_map_(&reader->name_map_),
+  parasitics_(reader->parasitics_)
+{
+}
+
+static constexpr size_t spef_chunk_size = 1 << 20;
 
 bool
 SpefReader::read()
@@ -101,17 +136,206 @@ SpefReader::read()
   gzstream::igzstream stream(std::string(filename_).c_str());
   if (stream.is_open()) {
     Stats stats(debug_, report_);
-    SpefScanner scanner(&stream, filename_, this, report_);
-    scanner_ = &scanner;
-    SpefParse parser(&scanner, this);
-    // parser.set_debug_level(1);
-    //  yyparse returns 0 on success.
-    success = (parser.parse() == 0);
+    if (thread_count_ > 1
+        && dispatch_queue_
+        && !debug_->check("spef_lookup", 1))
+      success = readThreaded(stream);
+    else {
+      SpefScanner scanner(&stream, filename_, false, this, report_);
+      scanner_ = &scanner;
+      SpefParse parser(&scanner, this);
+      // parser.set_debug_level(1);
+      //  yyparse returns 0 on success.
+      success = (parser.parse() == 0);
+    }
     stats.report("Read spef");
   }
   else
     throw FileNotReadable(filename_);
   return success;
+}
+
+static bool
+isNetStart(std::string_view text,
+           size_t pos)
+{
+  std::string_view line = text.substr(pos, 8);
+  return line.starts_with("*D_NET ")
+    || line.starts_with("*R_NET ")
+    || line.starts_with("*D_NET\t")
+    || line.starts_with("*R_NET\t")
+    || line.starts_with("*D_PNET ")
+    || line.starts_with("*R_PNET ")
+    || line.starts_with("*D_PNET\t")
+    || line.starts_with("*R_PNET\t");
+}
+
+static size_t
+findNetStart(std::string_view text,
+             size_t pos)
+{
+  size_t start = std::string_view::npos;
+  while (start == std::string_view::npos && pos < text.size()) {
+    size_t line = text.find("\n*", pos);
+    if (line == std::string_view::npos)
+      pos = text.size();
+    else if (isNetStart(text, line + 1))
+      start = line + 1;
+    else
+      pos = line + 1;
+  }
+  return start;
+}
+
+static std::string
+readStream(gzstream::igzstream &stream)
+{
+  std::string text;
+  std::vector<char> buffer(spef_chunk_size);
+  while (stream) {
+    stream.read(buffer.data(), buffer.size());
+    text.append(buffer.data(), stream.gcount());
+  }
+  return text;
+}
+
+bool
+SpefReader::readThreaded(gzstream::igzstream &stream)
+{
+  std::string text = readStream(stream);
+  std::string_view text_view(text);
+  SpefChunkSeq chunks;
+  size_t first_net = findNetStart(text_view, 0);
+  size_t begin = std::string_view::npos;
+  if (first_net != std::string_view::npos)
+    begin = findNetStart(text_view, first_net + 1);
+  while (begin != std::string_view::npos) {
+    size_t end = findNetStart(text_view, begin + spef_chunk_size);
+    if (end == std::string_view::npos)
+      chunks.emplace_back(begin, text.size());
+    else
+      chunks.emplace_back(begin, end);
+    begin = end;
+  }
+
+  size_t prefix_end = chunks.empty() ? text.size() : chunks[0].begin;
+  bool success = parse(text_view.substr(0, prefix_end), false, 0);
+  int line = 1 + std::count(text.begin(), text.begin() + prefix_end, '\n');
+  size_t batch_size = thread_count_ * 2;
+  size_t dispatched = 0;
+  size_t applied = 0;
+  bool failed = false;
+  if (success)
+    dispatched = dispatchChunks(text_view, chunks, dispatched, batch_size);
+  dispatch_queue_->finishTasks();
+  while (success && !failed && applied < chunks.size()) {
+    size_t parsed = dispatched;
+    dispatched = dispatchChunks(text_view, chunks, dispatched, batch_size);
+    while (!failed && applied < parsed) {
+      SpefChunk &chunk = chunks[applied];
+      if (chunk.failed)
+        failed = true;
+      else {
+        applyChunk(chunk, line);
+        line += chunk.line_count;
+        chunk.commands = SpefCommandSeq();
+        chunk.warnings = SpefWarningSeq();
+        applied++;
+      }
+    }
+    dispatch_queue_->finishTasks();
+  }
+  if (success && failed)
+    success = parse(text_view.substr(chunks[applied].begin), true, line - 1);
+  return success;
+}
+
+size_t
+SpefReader::dispatchChunks(std::string_view text,
+                           SpefChunkSeq &chunks,
+                           size_t first,
+                           size_t count) const
+{
+  size_t last = std::min(first + count, chunks.size());
+  for (size_t i = first; i < last; i++) {
+    SpefChunk *chunk = &chunks[i];
+    dispatch_queue_->dispatch([this, text, chunk] (int) {
+      parseChunk(text, *chunk);
+    });
+  }
+  return last;
+}
+
+bool
+SpefReader::parse(std::string_view text,
+                  bool nets_only,
+                  int line_offset)
+{
+  std::istringstream stream{std::string(text)};
+  SpefScanner scanner(&stream, filename_, nets_only, this, report_);
+  scanner_ = &scanner;
+  line_offset_ = line_offset;
+  SpefParse parser(&scanner, this);
+  bool success = (parser.parse() == 0);
+  scanner_ = nullptr;
+  return success;
+}
+
+void
+SpefReader::parseChunk(std::string_view text,
+                       SpefChunk &chunk) const
+{
+  std::string_view chunk_text = text.substr(chunk.begin, chunk.end - chunk.begin);
+  chunk.line_count = std::count(chunk_text.begin(), chunk_text.end(), '\n');
+  SpefReader reader(this, &chunk);
+  try {
+    if (!reader.parse(chunk_text, true, 0))
+      chunk.failed = true;
+  }
+  catch (...) {
+    chunk.failed = true;
+  }
+  if (chunk.failed) {
+    chunk.commands = SpefCommandSeq();
+    chunk.warnings = SpefWarningSeq();
+  }
+}
+
+void
+SpefReader::applyChunk(const SpefChunk &chunk,
+                       int first_line)
+{
+  for (const SpefCommand &command : chunk.commands) {
+    if (command.type == SpefCommandType::warning) {
+      const SpefWarning &warning = chunk.warnings[command.id];
+      report_->fileWarn(warning.id, filename_, first_line + warning.line - 1,
+                        "{}", warning.msg);
+    }
+    else
+      apply(command);
+  }
+}
+
+void
+SpefReader::recordWarning(int id,
+                          std::string msg)
+{
+  SpefCommand command;
+  command.type = SpefCommandType::warning;
+  command.id = chunk_->warnings.size();
+  chunk_->warnings.push_back({id, warnLine(), std::move(msg)});
+  chunk_->commands.push_back(command);
+}
+
+void
+SpefReader::fileError(int id,
+                      int line,
+                      std::string_view msg)
+{
+  if (chunk_)
+    chunk_->failed = true;
+  else
+    report_->fileError(id, filename_, line + line_offset_, "{}", msg);
 }
 
 void
@@ -259,7 +483,7 @@ SpefReader::translated(std::string_view spef_name)
 int
 SpefReader::warnLine() const
 {
-  return scanner_->line();
+  return scanner_->line() + line_offset_;
 }
 
 
@@ -327,8 +551,8 @@ SpefReader::nameMapLookup(std::string_view name)
   if (!name.empty() && name[0] == '*') {
     std::string index_str(name.substr(1));
     int index = std::stoi(index_str);
-    const auto &itr = name_map_.find(index);
-    if (itr != name_map_.end())
+    const auto &itr = lookup_name_map_->find(index);
+    if (itr != lookup_name_map_->end())
       return itr->second;
     else {
       warn(1645, "no name map entry for {}.", index);
@@ -400,11 +624,68 @@ SpefReader::findNet(std::string_view name)
 }
 
 void
+SpefReader::execute(const SpefCommand &command)
+{
+  if (chunk_)
+    chunk_->commands.push_back(command);
+  else
+    apply(command);
+}
+
+void
+SpefReader::apply(const SpefCommand &command)
+{
+  switch (command.type) {
+  case SpefCommandType::dspf_begin:
+    applyDspfBegin(command.net);
+    break;
+  case SpefCommandType::dspf_finish:
+    applyDspfFinish();
+    break;
+  case SpefCommandType::capacitor:
+    parasitics_->incrCap(ensureNode(command.node1), command.values[0]);
+    break;
+  case SpefCommandType::coupling_capacitor:
+    applyCouplingCap(command);
+    break;
+  case SpefCommandType::resistor: {
+    ParasiticNode *node1 = ensureNode(command.node1);
+    ParasiticNode *node2 = ensureNode(command.node2);
+    if (node1 && node2)
+      parasitics_->makeResistor(parasitic_, command.id, command.values[0],
+                                node1, node2);
+    break;
+  }
+  case SpefCommandType::rspf_begin:
+    if (command.net)
+      parasitics_->deleteParasitics(command.net);
+    break;
+  case SpefCommandType::rspf_drvr_begin:
+    // Only one parasitic, save it under rise transition.
+    parasitic_ = parasitics_->makePiElmore(command.node1.pin, RiseFall::rise(),
+                                           MinMax::max(), command.values[0],
+                                           command.values[1], command.values[2]);
+    break;
+  case SpefCommandType::rspf_load:
+    if (parasitic_)
+      parasitics_->setElmore(parasitic_, command.node1.pin, command.values[0]);
+    break;
+  case SpefCommandType::rspf_drvr_finish:
+    parasitic_ = nullptr;
+    break;
+  case SpefCommandType::warning:
+    break;
+  }
+}
+
+void
 SpefReader::rspfBegin(Net *net,
                       SpefTriple *total_cap)
 {
-  if (net)
-    parasitics_->deleteParasitics(net);
+  SpefCommand command;
+  command.type = SpefCommandType::rspf_begin;
+  command.net = net;
+  execute(command);
   // Net total capacitance is ignored.
   delete total_cap;
 }
@@ -419,12 +700,13 @@ SpefReader::rspfDrvrBegin(Pin *drvr_pin,
                           SpefRspfPi *pi)
 {
   if (drvr_pin) {
-    float c2 = pi->c2()->value(triple_index_) * cap_scale_;
-    float rpi = pi->r1()->value(triple_index_) * res_scale_;
-    float c1 = pi->c1()->value(triple_index_) * cap_scale_;
-    // Only one parasitic, save it under rise transition.
-    parasitic_ = parasitics_->makePiElmore(drvr_pin, RiseFall::rise(), MinMax::max(),
-                                           c2, rpi, c1);
+    SpefCommand command;
+    command.type = SpefCommandType::rspf_drvr_begin;
+    command.node1.pin = drvr_pin;
+    command.values[0] = pi->c2()->value(triple_index_) * cap_scale_;
+    command.values[1] = pi->r1()->value(triple_index_) * res_scale_;
+    command.values[2] = pi->c1()->value(triple_index_) * cap_scale_;
+    execute(command);
   }
   delete pi;
 }
@@ -433,9 +715,12 @@ void
 SpefReader::rspfLoad(Pin *load_pin,
                      SpefTriple *rc)
 {
-  if (parasitic_ && load_pin) {
-    float elmore = rc->value(triple_index_) * time_scale_;
-    parasitics_->setElmore(parasitic_, load_pin, elmore);
+  if (load_pin) {
+    SpefCommand command;
+    command.type = SpefCommandType::rspf_load;
+    command.node1.pin = load_pin;
+    command.values[0] = rc->value(triple_index_) * time_scale_;
+    execute(command);
   }
   delete rc;
 }
@@ -443,7 +728,9 @@ SpefReader::rspfLoad(Pin *load_pin,
 void
 SpefReader::rspfDrvrFinish()
 {
-  parasitic_ = nullptr;
+  SpefCommand command;
+  command.type = SpefCommandType::rspf_drvr_finish;
+  execute(command);
 }
 
 // Net cap (total_cap) is ignored.
@@ -451,7 +738,20 @@ void
 SpefReader::dspfBegin(Net *net,
                       SpefTriple *total_cap)
 {
+  net_ = net;
   connected_nets_.clear();
+  if (net && !keep_coupling_caps_)
+    network_->connectedNets(net, &connected_nets_);
+  SpefCommand command;
+  command.type = SpefCommandType::dspf_begin;
+  command.net = net;
+  execute(command);
+  delete total_cap;
+}
+
+void
+SpefReader::applyDspfBegin(Net *net)
+{
   if (net) {
     const Net *dspef_net = network_->isTopInstance(instance_) ? net : dspefNet(net);
     // Reduced models made from the network before this read are stale.
@@ -462,14 +762,11 @@ SpefReader::dspfBegin(Net *net,
     else if (replace_)
       parasitics_->clearParasiticNetwork(parasitic_, pin_cap_included_);
     net_ = net;
-    if (!keep_coupling_caps_)
-      network_->connectedNets(net_, &connected_nets_);
   }
   else {
     parasitic_ = nullptr;
     net_ = nullptr;
   }
-  delete total_cap;
 }
 
 const Net *
@@ -492,6 +789,16 @@ SpefReader::dspefNet(const Net *net)
 void
 SpefReader::dspfFinish()
 {
+  SpefCommand command;
+  command.type = SpefCommandType::dspf_finish;
+  execute(command);
+  net_ = nullptr;
+  connected_nets_.clear();
+}
+
+void
+SpefReader::applyDspfFinish()
+{
   if (parasitic_ && reduce_) {
     const Net *dspef_net = dspefNet(net_);
     arc_delay_calc_->reduceParasitic(parasitic_, dspef_net, scene_, min_max_);
@@ -499,14 +806,26 @@ SpefReader::dspfFinish()
   }
   parasitic_ = nullptr;
   net_ = nullptr;
-  connected_nets_.clear();
 }
 
 ParasiticNode *
-SpefReader::findParasiticNode(std::string_view name,
-                              bool local_only)
+SpefReader::ensureNode(const SpefNodeRef &node)
 {
-  if (!name.empty() && parasitic_) {
+  ParasiticNode *parasitic_node = nullptr;
+  if (node.pin)
+    parasitic_node = parasitics_->ensureParasiticNode(parasitic_, node.pin, network_);
+  else if (node.net)
+    parasitic_node = parasitics_->ensureParasiticNode(parasitic_, node.net, node.id,
+                                                      network_);
+  return parasitic_node;
+}
+
+SpefNodeRef
+SpefReader::findNode(std::string_view name,
+                     bool local_only)
+{
+  SpefNodeRef node;
+  if (!name.empty() && net_) {
     size_t delim = name.rfind(delimiter_);
     if (delim != std::string::npos) {
       std::string name1_mapped(name.substr(0, delim));
@@ -522,7 +841,7 @@ SpefReader::findParasiticNode(std::string_view name,
               warn(1651, "{} not connected to net {}.",
                    sdc_network_->pathName(pin),
                    sdc_network_->pathName(net_));
-            return parasitics_->ensureParasiticNode(parasitic_, pin, network_);
+            node.pin = pin;
           }
           else
             warn(1652, "pin {}{}{} not found.",
@@ -537,7 +856,8 @@ SpefReader::findParasiticNode(std::string_view name,
               if (local_only && !network_->isConnected(net, net_))
                 warn(1653, "{}{}{} not connected to net {}.",
                      name1, delimiter_, name2, network_->pathName(net_));
-              return parasitics_->ensureParasiticNode(parasitic_, net, id, network_);
+              node.net = net;
+              node.id = id;
             }
             else
               warn(1654, "node {}{}{} not a pin or net:number",
@@ -555,7 +875,7 @@ SpefReader::findParasiticNode(std::string_view name,
           if (local_only && !network_->isConnected(net_, pin))
             warn(1655, "{} not connected to net {}.", name1,
                  network_->pathName(net_));
-          return parasitics_->ensureParasiticNode(parasitic_, pin, network_);
+          node.pin = pin;
         }
         else
           warn(1656, "pin {} not found.", name1);
@@ -564,24 +884,21 @@ SpefReader::findParasiticNode(std::string_view name,
         warn(1657, "pin {} not found.", name);
     }
   }
-  return nullptr;
+  return node;
 }
 
 bool
-SpefReader::connectedToNet(const ParasiticNode *node) const
+SpefReader::connectedToNet(const SpefNodeRef &node) const
 {
-  const Net *net = nullptr;
-  const Pin *pin = parasitics_->pin(node);
-  if (pin) {
-    net = network_->net(pin);
+  const Net *net = node.net;
+  if (node.pin) {
+    net = network_->net(node.pin);
     if (net == nullptr) {
-      const Term *term = network_->term(pin);
+      const Term *term = network_->term(node.pin);
       if (term)
         net = network_->net(term);
     }
   }
-  else
-    net = parasitics_->net(node, network_);
   return net && (connected_nets_.contains(net)
                  || connected_nets_.contains(network_->highestNetAbove(net)));
 }
@@ -591,10 +908,13 @@ SpefReader::makeCapacitor(uint32_t,
                           std::string_view node_name,
                           SpefTriple *cap)
 {
-  ParasiticNode *node = findParasiticNode(node_name, true);
-  if (node) {
-    float cap1 = cap->value(triple_index_) * cap_scale_;
-    parasitics_->incrCap(node, cap1);
+  SpefNodeRef node = findNode(node_name, true);
+  if (node.exists()) {
+    SpefCommand command;
+    command.type = SpefCommandType::capacitor;
+    command.node1 = node;
+    command.values[0] = cap->value(triple_index_) * cap_scale_;
+    execute(command);
   }
   delete cap;
 }
@@ -605,21 +925,37 @@ SpefReader::makeCapacitor(uint32_t id,
                           std::string_view node_name2,
                           SpefTriple *cap)
 {
-  ParasiticNode *node1 = findParasiticNode(node_name1, false);
-  ParasiticNode *node2 = findParasiticNode(node_name2, false);
-  float cap1 = cap->value(triple_index_) * cap_scale_;
+  SpefCommand command;
+  command.type = SpefCommandType::coupling_capacitor;
+  command.id = id;
+  command.node1 = findNode(node_name1, false);
+  command.node2 = findNode(node_name2, false);
+  if (!keep_coupling_caps_) {
+    command.connected1 = connectedToNet(command.node1);
+    command.connected2 = connectedToNet(command.node2);
+  }
+  command.values[0] = cap->value(triple_index_) * cap_scale_;
+  execute(command);
+  delete cap;
+}
+
+void
+SpefReader::applyCouplingCap(const SpefCommand &command)
+{
+  ParasiticNode *node1 = ensureNode(command.node1);
+  ParasiticNode *node2 = ensureNode(command.node2);
+  float cap1 = command.values[0];
   if (parasitic_ && (node1 || node2) && cap1 > 0.0) {
     if (keep_coupling_caps_)
-      parasitics_->makeCapacitor(parasitic_, id, cap1, node1, node2);
+      parasitics_->makeCapacitor(parasitic_, command.id, cap1, node1, node2);
     else {
       float scaled_cap = cap1 * coupling_cap_factor_;
-      if (node1 && connectedToNet(node1))
+      if (node1 && command.connected1)
         parasitics_->incrCap(node1, scaled_cap);
-      if (node2 && connectedToNet(node2))
+      if (node2 && command.connected2)
         parasitics_->incrCap(node2, scaled_cap);
     }
   }
-  delete cap;
 }
 
 void
@@ -628,12 +964,13 @@ SpefReader::makeResistor(uint32_t id,
                          std::string_view node_name2,
                          SpefTriple *res)
 {
-  ParasiticNode *node1 = findParasiticNode(node_name1, true);
-  ParasiticNode *node2 = findParasiticNode(node_name2, true);
-  if (node1 && node2) {
-    float res1 = res->value(triple_index_) * res_scale_;
-    parasitics_->makeResistor(parasitic_, id, res1, node1, node2);
-  }
+  SpefCommand command;
+  command.type = SpefCommandType::resistor;
+  command.id = id;
+  command.node1 = findNode(node_name1, true);
+  command.node2 = findNode(node_name2, true);
+  command.values[0] = res->value(triple_index_) * res_scale_;
+  execute(command);
   delete res;
 }
 
@@ -686,10 +1023,12 @@ SpefTriple::value(int index) const
 
 SpefScanner::SpefScanner(std::istream *stream,
                          std::string_view filename,
+                         bool nets_only,
                          SpefReader *reader,
                          Report *report) :
   yyFlexLexer(stream),
   filename_(filename),
+  nets_only_(nets_only),
   reader_(reader),
   report_(report)
 {
@@ -698,7 +1037,7 @@ SpefScanner::SpefScanner(std::istream *stream,
 void
 SpefScanner::error(std::string_view msg)
 {
-  report_->fileError(1658, filename_, lineno(), "{}", msg);
+  reader_->fileError(1658, lineno(), msg);
 }
 
 }  // namespace sta
