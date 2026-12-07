@@ -1,0 +1,34 @@
+*SPEF "IEEE 1481-1998"
+*DESIGN "top"
+*DATE "Thu Feb 12 10:00:00 2026"
+*VENDOR "OpenSTA Test"
+*PROGRAM "OpenSTA"
+*VERSION "1.0"
+*DESIGN_FLOW "MISSING_NETS"
+*DIVIDER /
+*DELIMITER :
+*BUS_DELIMITER [ ]
+*T_UNIT 1.0 PS
+*C_UNIT 1.0 FF
+*R_UNIT 1.0 KOHM
+*L_UNIT 1.0 UH
+
+*D_NET missing_net 10.0
+*CAP
+1 missing_net:1 4.0
+2 missing_net:1 r1q:1 2.0
+*RES
+3 missing_net:1 missing_net:2 1.0
+*END
+
+*D_NET r1q 20.0
+*CONN
+*I r1:Q O
+*I u2:A I *L .0086
+*CAP
+1 r1:Q 5.0
+2 u2:A 5.0
+3 r1:Q r2:Q 3.0
+*RES
+4 r1:Q u2:A 2.0
+*END

@@ -546,7 +546,7 @@ SpefReader::makeCapacitor(uint32_t id,
   ParasiticNode *node1 = findParasiticNode(node_name1, false);
   ParasiticNode *node2 = findParasiticNode(node_name2, false);
   float cap1 = cap->value(triple_index_) * cap_scale_;
-  if (cap1 > 0.0) {
+  if (parasitic_ && (node1 || node2) && cap1 > 0.0) {
     if (keep_coupling_caps_)
       parasitics_->makeCapacitor(parasitic_, id, cap1, node1, node2);
     else {
