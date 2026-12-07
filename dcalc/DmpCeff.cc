@@ -129,19 +129,20 @@ DmpAlg::findDriverParams(double ceff)
   double t0 = t_vth + std::log(1.0 - vth_) * rd_ * ceff - vth_ * dt;
   x[DmpParam::dt] = dt;
   x[DmpParam::t0] = t0;
-  if (const char *err = newtonRaphson(x)) {
-    return err;
+  const char *err = newtonRaphson(x);
+  if (!err) {
+    t0_ = x[DmpParam::t0];
+    dt_ = x[DmpParam::dt];
+    if (nr_order_ == 3)
+      ceff_ = x[DmpParam::ceff];
+    debugPrint(debug_, "dmp_ceff", 3, "    t0 = {} dt = {} ceff = {}",
+               units_->timeUnit()->asString(t0_),
+               units_->timeUnit()->asString(dt_),
+               units_->capacitanceUnit()->asString(ceff_));
+    if (debug_->check("dmp_ceff", 4))
+      showVo();
   }
-  t0_ = x[DmpParam::t0];
-  dt_ = x[DmpParam::dt];
-  if (nr_order_ == 3)
-    ceff_ = x[DmpParam::ceff];
-  debugPrint(debug_, "dmp_ceff", 3, "    t0 = {} dt = {} ceff = {}",
-             units_->timeUnit()->asString(t0_), units_->timeUnit()->asString(dt_),
-             units_->capacitanceUnit()->asString(ceff_));
-  if (debug_->check("dmp_ceff", 4))
-    showVo();
-  return nullptr;
+  return err;
 }
 
 std::pair<double, double>
@@ -266,18 +267,15 @@ DmpAlg::findDriverDelaySlew(double &delay,
   double t_upper = voCrossingUpperBound();
   double tl = 0.0;
   double th = 0.0;
-  if (const char *err = findVoCrossing(vth_, t0_, t_upper, delay)) {
-    return err;
-  }
-  if (const char *err = findVoCrossing(vl_, t0_, delay, tl)) {
-    return err;
-  }
-  if (const char *err = findVoCrossing(vh_, delay, t_upper, th)) {
-    return err;
-  }
-  // Convert measured slew to table slew.
-  slew = (th - tl) / slew_derate_;
-  return nullptr;
+  const char *err = findVoCrossing(vth_, t0_, t_upper, delay);
+  if (!err)
+    err = findVoCrossing(vl_, t0_, delay, tl);
+  if (!err)
+    err = findVoCrossing(vh_, delay, t_upper, th);
+  if (!err)
+    // Convert measured slew to table slew.
+    slew = (th - tl) / slew_derate_;
+  return err;
 }
 
 // Find t such that vo(t)=v.
@@ -294,8 +292,10 @@ DmpAlg::findVoCrossing(double vth,
   };
   auto [root, failed] =
       findRoot(vo_func, t_lower, t_upper, vth_time_tol_, find_root_max_iter_);
-  if (failed)
+  if (failed) {
+    t_vth = 0.0;
     return "find Vo crossing failed";
+  }
   t_vth = root;
   return nullptr;
 }
@@ -355,42 +355,42 @@ DmpAlg::loadDelaySlew(const Pin *,
   // convert the delay and slew to the load's thresholds.
   elmore_ = elmore;
   p3_ = 1.0 / elmore;
-  if (debug_->check("dmp_ceff", 4)) {
+  if (debug_->check("dmp_ceff", 4))
     showVl();
-  }
   double t_lower = t0_;
   double t_upper = vlCrossingUpperBound();
   double load_delay = 0.0;
   double tl = 0.0;
   double th = 0.0;
   const char *err = findVlCrossing(vth_, t_lower, t_upper, load_delay);
-  if (!err) {
+  if (!err)
     err = findVlCrossing(vl_, t_lower, load_delay, tl);
-  }
-  if (!err) {
+  if (!err)
     err = findVlCrossing(vh_, load_delay, t_upper, th);
+  double delay = 0.0;
+  double slew = 0.0;
+  if (!err) {
+    // Measure delay from Vo, the load dependent source excitation.
+    delay = load_delay - vo_delay_;
+    // Convert measured slew to reported/table slew.
+    slew = (th - tl) / slew_derate_;
+    if (delay < 0.0) {
+      // Only report a problem if the difference is significant.
+      if (-delay > vth_time_tol_ * vo_delay_)
+        fail("load delay less than zero");
+      // Use elmore delay.
+      delay = elmore;
+    }
+    if (slew < drvr_slew_) {
+      // Only report a problem if the difference is significant.
+      if ((drvr_slew_ - slew) > vth_time_tol_ * drvr_slew_)
+        fail("load slew less than driver slew");
+      slew = drvr_slew_;
+    }
   }
-  if (err) {
+  else {
     fail(err);
-    return {elmore_, drvr_slew_};
-  }
-  // Measure delay from Vo, the load dependent source excitation.
-  double delay = load_delay - vo_delay_;
-  // Convert measured slew to reported/table slew.
-  double slew = (th - tl) / slew_derate_;
-  if (delay < 0.0) {
-    // Only report a problem if the difference is significant.
-    if (-delay > vth_time_tol_ * vo_delay_) {
-      fail("load delay less than zero");
-    }
-    // Use elmore delay.
-    delay = elmore;
-  }
-  if (slew < drvr_slew_) {
-    // Only report a problem if the difference is significant.
-    if ((drvr_slew_ - slew) > vth_time_tol_ * drvr_slew_) {
-      fail("load slew less than driver slew");
-    }
+    delay = elmore_;
     slew = drvr_slew_;
   }
   return {delay, slew};
@@ -410,8 +410,10 @@ DmpAlg::findVlCrossing(double vth,
   };
   auto [root, failed] =
       findRoot(vl_func, t_lower, t_upper, vth_time_tol_, find_root_max_iter_);
-  if (failed)
+  if (failed) {
+    t_vth = 0.0;
     return "find Vl crossing failed";
+  }
   t_vth = root;
   return nullptr;
 }
@@ -594,28 +596,32 @@ DmpPi::gateDelaySlew()
   driver_valid_ = false;
   double delay = 0.0;
   double slew = 0.0;
-  if (const char *err = findDriverParamsPi()) {
+  const char *err = findDriverParamsPi();
+  if (!err) {
+    auto [table_delay, table_slew] = gateCapDelaySlew(ceff_);
+    delay = table_delay;
+    // slew = table_slew;
+    double vo_delay = 0.0;
+    double vo_slew = 0.0;
+    const char *vo_err = findDriverDelaySlew(vo_delay, vo_slew);
+    if (!vo_err) {
+      driver_valid_ = true;
+      // Save Vo delay to measure load wire delay waveform.
+      vo_delay_ = vo_delay;
+      // delay = vo_delay;
+      slew = vo_slew;
+    }
+    else {
+      fail(vo_err);
+      // Fall back to table slew.
+      slew = table_slew;
+    }
+  }
+  else {
     fail(err);
     // Driver calculation failed - use Ceff=c1+c2.
     ceff_ = c1_ + c2_;
     std::tie(delay, slew) = gateCapDelaySlew(ceff_);
-  }
-  else {
-    auto [table_delay, table_slew] = gateCapDelaySlew(ceff_);
-    delay = table_delay;
-    double vo_delay = 0.0;
-    double vo_slew = 0.0;
-    if (const char *err = findDriverDelaySlew(vo_delay, vo_slew)) {
-      fail(err);
-      // Fall back to table slew.
-      slew = table_slew;
-    }
-    else {
-      driver_valid_ = true;
-      // Save Vo delay to measure load wire delay waveform.
-      vo_delay_ = vo_delay;
-      slew = vo_slew;
-    }
   }
   drvr_slew_ = slew;
   return {delay, slew};
@@ -624,10 +630,10 @@ DmpPi::gateDelaySlew()
 const char *
 DmpPi::findDriverParamsPi()
 {
-  if (findDriverParams(c2_ + c1_) == nullptr) {
-    return nullptr;
-  }
-  return findDriverParams(c2_);
+  const char *err = findDriverParams(c2_ + c1_);
+  if (err)
+    err = findDriverParams(c2_);
+  return err;
 }
 
 // Given x_ as a vector of input parameters, fill fvec_ with the
@@ -862,16 +868,16 @@ DmpZeroC2::gateDelaySlew()
     ceff_ = c1_;
     err = findDriverDelaySlew(delay, slew);
   }
-  if (err) {
+  if (!err) {
+    driver_valid_ = true;
+    vo_delay_ = delay;
+  }
+  else {
     fail(err);
     // Fall back to table slew.
     driver_valid_ = false;
     ceff_ = c1_;
     std::tie(delay, slew) = gateCapDelaySlew(ceff_);
-  }
-  else {
-    driver_valid_ = true;
-    vo_delay_ = delay;
   }
   drvr_slew_ = slew;
   return {delay, slew};
@@ -918,13 +924,13 @@ DmpAlg::newtonRaphson(Eigen::Vector3d &x)
   Eigen::Vector3d p = Eigen::Vector3d::Zero();
 
   for (int k = 0; k < newton_raphson_max_iter_; k++) {
-    if (const char *err = evalDmpEqns(x, fvec, fjac)) {
+    const char *err = evalDmpEqns(x, fvec, fjac);
+    if (err)
       return err;
-    }
 
-    if (const char *err = solveNewtonStep(fjac, fvec, p)) {
+    err = solveNewtonStep(fjac, fvec, p);
+    if (err)
       return err;
-    }
 
     // Note: 'auto' on Eigen expressions captures the expression template
     // and doesn't form a temporary vector/matrix, avoiding extra
@@ -945,7 +951,7 @@ DmpAlg::newtonRaphson(Eigen::Vector3d &x)
 //
 // This implementation uses a "Determinant Guarded" solver:
 // 1. Manually computes/checks the determinant of the Jacobian (safety guard).
-// 2. If the determinant is dangerously close to zero (< 1e-12), throws a DmpError.
+// 2. If the determinant is dangerously close to zero (< 1e-12), returns an error.
 // 3. Otherwise, uses Eigen's highly optimized analytical inverse (fast path).
 //
 // Performance Note:
@@ -959,21 +965,21 @@ DmpAlg::newtonRaphson(Eigen::Vector3d &x)
 // of precision), it can be TRIVIALLY swapped back to a robust LU decomposition
 // with partial pivoting by replacing the body of this function with:
 //
-//   Eigen::Vector3d p = Eigen::Vector3d::Zero();
+//   p.setZero();
 //   if (nr_order_ == 2) {
 //     auto lu = fjac.topLeftCorner<2, 2>().partialPivLu();
 //     if (std::abs(lu.matrixLU().diagonal().prod()) < 1e-12) {
-//       throw DmpError("Jacobian is singular (order 2)");
+//       return "Jacobian is singular (order 2)";
 //     }
 //     p.head<2>() = lu.solve(-fvec.head<2>());
-//     return p;
+//     return nullptr;
 //   }
 //   auto lu = fjac.partialPivLu();
 //   if (std::abs(lu.matrixLU().diagonal().prod()) < 1e-12) {
-//     throw DmpError("Jacobian is singular (order 3)");
+//     return "Jacobian is singular (order 3)";
 //   }
 //   p = lu.solve(-fvec);
-//   return p;
+//   return nullptr;
 //
 const char *
 DmpAlg::solveNewtonStep(const Eigen::Matrix3d &fjac,
