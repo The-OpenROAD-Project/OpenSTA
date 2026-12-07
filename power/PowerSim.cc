@@ -173,24 +173,28 @@ struct BernoulliSpec
   int steps() const { return end - start; }
 };
 
+// Each bit is 1 with probability prob: 16 bit resolution, 32 bits below
+// 1/256 so that rare sources (resets, mode bits) are not rounded away.
 static BernoulliSpec
 makeBernoulliSpec(float prob)
 {
-  if (std::isnan(prob) || prob <= 0.0F)
-    return {};
-  if (prob >= 1.0F)
-    return {.all_ones = true};
-  uint8_t res = prob < 1.0F / 256.0F ? 32 : 16;
-  uint64_t bits = static_cast<uint64_t>(std::round(
-    static_cast<double>(prob) * (static_cast<uint64_t>(1) << res)));
-  if (bits == 0)
-    return {};
-  if (bits >= (static_cast<uint64_t>(1) << res))
-    return {.all_ones = true};
-  return {.bits = bits,
-          .start = static_cast<uint8_t>(std::countr_zero(bits)),
-          .end = res,
-          .all_ones = false};
+  BernoulliSpec spec;
+  if (prob > 0.0F) {
+    uint8_t res = prob < 1.0F / 256.0F ? 32 : 16;
+    uint64_t scale = static_cast<uint64_t>(1) << res;
+    uint64_t bits = prob < 1.0F
+      ? static_cast<uint64_t>(
+          std::round(static_cast<double>(prob) * static_cast<double>(scale)))
+      : scale;
+    if (bits >= scale)
+      spec.all_ones = true;
+    else if (bits > 0) {
+      spec.bits = bits;
+      spec.start = static_cast<uint8_t>(std::countr_zero(bits));
+      spec.end = res;
+    }
+  }
+  return spec;
 }
 
 struct ActiveSource
@@ -198,6 +202,8 @@ struct ActiveSource
   int signal;
   BernoulliSpec rise;
   BernoulliSpec fall;
+  // RNG steps before this source in a cycle; word w uses offset
+  // rng_offset + w * (rise.steps() + fall.steps()), drawing rise then fall.
   uint64_t rng_offset;
 };
 
@@ -218,18 +224,18 @@ public:
   }
   void advance(uint64_t steps) { state_ += steps * kStep; }
   SimRng advanced(uint64_t steps) const { return SimRng(state_ + steps * kStep); }
-  // Each bit is 1 with probability prob: 16 bit resolution, 32 bits below
-  // 1/256 so that rare sources (resets, mode bits) are not rounded away.
   Word bernoulli(float prob) { return bernoulli(makeBernoulliSpec(prob)); }
   Word
   bernoulli(const BernoulliSpec &spec)
   {
-    if (spec.start == spec.end)
-      return spec.all_ones ? ~static_cast<Word>(0) : static_cast<Word>(0);
-    // Bits below the lowest set bit only AND into zero.
     Word word = 0;
-    for (uint8_t i = spec.start; i < spec.end; i++)
-      word = ((spec.bits >> i) & 1) ? (word | next()) : (word & next());
+    if (spec.start < spec.end) {
+      // Bits below the lowest set bit only AND into zero.
+      for (uint8_t i = spec.start; i < spec.end; i++)
+        word = ((spec.bits >> i) & 1) ? (word | next()) : (word & next());
+    }
+    else if (spec.all_ones)
+      word = ~static_cast<Word>(0);
     return word;
   }
 
@@ -957,7 +963,7 @@ ActivitySim::allocateLanes()
     for (int w = 0; w < words_; w++)
       value[w] = forced >= 0 ? (forced ? ~Word(0) : Word(0))
                              : rng_.bernoulli(source.duty);
-    if (forced < 0 && (source.rise > 0.0F || source.fall > 0.0F)) {
+    if (forced < 0) {
       BernoulliSpec rise = makeBernoulliSpec(source.rise);
       BernoulliSpec fall = makeBernoulliSpec(source.fall);
       if (rise.steps() > 0 || fall.steps() > 0 || rise.all_ones
