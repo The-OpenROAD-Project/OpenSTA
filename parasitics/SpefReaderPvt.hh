@@ -27,6 +27,7 @@
 #include <map>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 
 #include "NetworkClass.hh"
 #include "ParasiticsClass.hh"
@@ -44,6 +45,8 @@ class Scene;
 class SpefScanner;
 
 using SpefNameMap = std::map<int, std::string>;
+using SpefInstanceMap = std::unordered_map<std::string_view, Instance*>;
+using SpefNetMap = std::unordered_map<std::string_view, Net*>;
 
 class SpefReader : public StaState
 {
@@ -122,6 +125,10 @@ private:
   Pin *findPortPinRelative(std::string_view name);
   Net *findNetRelative(std::string_view name);
   Instance *findInstanceRelative(std::string_view name);
+  Instance *findInstanceMapped(std::string_view mapped_name,
+                               std::string_view name);
+  Net *findNetMapped(std::string_view mapped_name,
+                     std::string_view name);
   std::string stripped(std::string_view spef_name) const;
   ParasiticNode *findParasiticNode(std::string_view name,
                                    bool local_only);
@@ -152,6 +159,8 @@ private:
   float res_scale_{1.0};
   float induct_scale_{1.0};
   SpefNameMap name_map_;
+  SpefInstanceMap mapped_instances_;
+  SpefNetMap mapped_nets_;
   StringSeq design_flow_;
   Parasitics *parasitics_{nullptr};
   Parasitic *parasitic_{nullptr};

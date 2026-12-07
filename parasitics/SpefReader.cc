@@ -173,6 +173,51 @@ SpefReader::findInstanceRelative(std::string_view name)
   return inst;
 }
 
+Instance *
+SpefReader::findInstanceMapped(std::string_view mapped_name,
+                               std::string_view name)
+{
+  Instance *inst = nullptr;
+  if (!mapped_name.empty() && mapped_name[0] == '*') {
+    auto itr = mapped_instances_.find(name);
+    if (itr == mapped_instances_.end()) {
+      inst = findInstanceRelative(name);
+      mapped_instances_.emplace(name, inst);
+    }
+    else
+      inst = itr->second;
+  }
+  else
+    inst = findInstanceRelative(name);
+  return inst;
+}
+
+Net *
+SpefReader::findNetMapped(std::string_view mapped_name,
+                          std::string_view name)
+{
+  Net *net = nullptr;
+  std::string_view name1 = name;
+  if (!mapped_name.empty() && mapped_name[0] == '*'
+      && !name.empty() && name[0] != '*') {
+    auto itr = mapped_nets_.find(name);
+    if (itr == mapped_nets_.end()) {
+      net = findNetRelative(name);
+      mapped_nets_.emplace(name, net);
+    }
+    else
+      net = itr->second;
+  }
+  else {
+    name1 = nameMapLookup(name);
+    if (!name1.empty())
+      net = findNetRelative(name1);
+  }
+  if (net == nullptr && !name1.empty())
+    warn(1650, "net {} not found.", name1);
+  return net;
+}
+
 Net *
 SpefReader::findNetRelative(std::string_view name)
 {
@@ -326,7 +371,7 @@ SpefReader::findPin(std::string_view name)
       std::string inst_name_mapped(name.substr(0, delim));
       std::string_view inst_name = nameMapLookup(inst_name_mapped);
       if (!inst_name.empty()) {
-        Instance *inst = findInstanceRelative(inst_name);
+        Instance *inst = findInstanceMapped(inst_name_mapped, inst_name);
         std::string port_name(name.substr(delim + 1, std::string::npos));
         if (inst) {
           pin = network_->findPin(inst, port_name);
@@ -351,14 +396,7 @@ SpefReader::findPin(std::string_view name)
 Net *
 SpefReader::findNet(std::string_view name)
 {
-  Net *net = nullptr;
-  std::string_view name1 = nameMapLookup(name);
-  if (!name1.empty()) {
-    net = findNetRelative(name1);
-    if (net == nullptr)
-      warn(1650, "net {} not found.", name1);
-  }
-  return net;
+  return findNetMapped("", name);
 }
 
 void
@@ -475,7 +513,7 @@ SpefReader::findParasiticNode(std::string_view name,
       std::string name2(name.substr(delim + 1, std::string::npos));
       std::string_view name1 = nameMapLookup(name1_mapped);
       if (!name1.empty()) {
-        Instance *inst = findInstanceRelative(name1);
+        Instance *inst = findInstanceMapped(name1_mapped, name1);
         if (inst) {
           // <instance>:<port>
           Pin *pin = network_->findPin(inst, name2);
@@ -491,7 +529,7 @@ SpefReader::findParasiticNode(std::string_view name,
                  name1, delimiter_, name2);
         }
         else {
-          Net *net = findNet(name1);
+          Net *net = findNetMapped(name1_mapped, name1);
           if (net) {
             // <net>:<subnode_id>
             if (isDigits(name2)) {
