@@ -64,6 +64,9 @@
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+#include <immintrin.h>
+#endif
 
 #include "ClkNetwork.hh"
 #include "Clock.hh"
@@ -246,8 +249,7 @@ private:
   uint64_t state_;
 };
 
-// Reusable sense-reversing barrier with spin/yield/wait backoff for persistent
-// DispatchQueue workers (avoids per-level dispatch and futex overhead).
+// Reusable sense-reversing barrier for persistent DispatchQueue workers.
 class SimBarrier
 {
 public:
@@ -262,16 +264,10 @@ public:
         generation_.notify_all();
     }
     else {
-      for (int spins = 0; generation_.load(std::memory_order_acquire) == gen;
-           spins++) {
-        if (spins < 1024) {
-#if defined(__x86_64__) || defined(_M_X64)
-          __builtin_ia32_pause();
-#elif defined(__aarch64__)
-          asm volatile("yield");
-#endif
-        }
-        else if (spins < 2048)
+      for (int s = 0; generation_.load(std::memory_order_acquire) == gen; s++) {
+        if (s < 1024)
+          cpuRelax();
+        else if (s < 2048)
           std::this_thread::yield();
         else {
           sleepers_.fetch_add(1, std::memory_order_seq_cst);
@@ -283,6 +279,16 @@ public:
     }
   }
 private:
+  static void cpuRelax()
+  {
+#if defined(_MSC_VER) && (defined(_M_X64) || defined(_M_IX86))
+    _mm_pause();
+#elif defined(__x86_64__) || defined(__i386__)
+    __builtin_ia32_pause();
+#elif defined(__aarch64__)
+    __asm__ __volatile__("yield");
+#endif
+  }
   int count_;
   alignas(64) std::atomic<int> arrived_{0};
   alignas(64) std::atomic<uint32_t> generation_{0};
@@ -1566,9 +1572,8 @@ ActivitySim::runCycles(int settle_cycles,
   src_splits[num_threads] = active_sources_.size();
   for (size_t t = 1; t < num_threads; t++) {
     if (rng_steps_per_cycle_ > 0) {
-      auto it = std::ranges::lower_bound(
-        active_sources_, (rng_steps_per_cycle_ * t) / num_threads, {},
-        &ActiveSource::rng_offset);
+      auto it = std::ranges::lower_bound(active_sources_,
+        rng_steps_per_cycle_ * t / num_threads, {}, &ActiveSource::rng_offset);
       src_splits[t] = static_cast<size_t>(it - active_sources_.begin());
     }
     else
@@ -1586,9 +1591,8 @@ ActivitySim::runCycles(int settle_cycles,
   SimBarrier barrier(static_cast<int>(num_threads));
   auto sync = [&] { if (parallel) barrier.wait(); };
   auto copyPrev = [&](size_t lo, size_t hi) {
-    if (lo < hi)
-      std::copy(signals_.data() + lo * W, signals_.data() + hi * W,
-                prev_signals_.data() + lo * W);
+    std::copy(signals_.data() + lo * W, signals_.data() + hi * W,
+              prev_signals_.data() + lo * W);
   };
   auto worker = [&](size_t tid) {
     SimRng cycle_rng = init_rng;
@@ -1608,14 +1612,13 @@ ActivitySim::runCycles(int settle_cycles,
         sync();
         if (high) {
           if (src_lo < src_hi) {
-            SimRng local_rng = cycle_rng.advanced(
-              active_sources_[src_lo].rng_offset);
+            SimRng rng = cycle_rng.advanced(active_sources_[src_lo].rng_offset);
             for (size_t i = src_lo; i < src_hi; i++) {
               const ActiveSource &source = active_sources_[i];
               Word *value = sig(source.signal);
               for (int w = 0; w < W; w++) {
-                Word rise = local_rng.bernoulli(source.rise);
-                Word fall = local_rng.bernoulli(source.fall);
+                Word rise = rng.bernoulli(source.rise);
+                Word fall = rng.bernoulli(source.fall);
                 value[w] = (value[w] & ~fall) | (~value[w] & rise);
               }
             }
@@ -1638,7 +1641,7 @@ ActivitySim::runCycles(int settle_cycles,
         if (count && s_lo < s_hi) {
           Word *value = signals_.data() + s_lo * W;
           Word *prev = prev_signals_.data() + s_lo * W;
-          for (size_t s = s_lo; s < s_hi; s++) {
+          for (size_t s = s_lo; s < s_hi; s++, value += W, prev += W) {
             uint64_t tog = 0, one = 0;
             for (int w = 0; w < W; w++) {
               tog += wordOnes(value[w] ^ prev[w]);
@@ -1647,8 +1650,6 @@ ActivitySim::runCycles(int settle_cycles,
             }
             toggles_[s] += tog;
             ones_[s] += one;
-            value += W;
-            prev += W;
           }
         }
         else if (cycle == settle_cycles - 1 && phase == phases - 1)
