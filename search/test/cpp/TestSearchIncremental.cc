@@ -10,6 +10,7 @@
 #include "Network.hh"
 #include "Liberty.hh"
 #include "Graph.hh"
+#include "Search.hh"
 #include "TimingArc.hh"
 
 namespace sta {
@@ -1590,6 +1591,63 @@ TEST_F(IncrementalTimingTest, DriveResistanceAffectsTiming) {
   Slack fast_slack = sta_->worstSlack(MinMax::max());
   // Fast driver should give better timing
   EXPECT_GE(fast_slack, after_slack);
+}
+
+TEST_F(IncrementalTimingTest, BulkDeleteInvalidatedBuffersPreservesTiming) {
+  Network *network = sta_->cmdNetwork();
+  Search *search = sta_->search();
+  Instance *top = network->topInstance();
+  Net *n2 = network->findNet(top, "n2");
+  Instance *reg1 = network->findChild(top, "reg1");
+  Pin *reg1_d = network->findPin(reg1, "D");
+  LibertyCell *buf_x1 = network->findLibertyCell("BUF_X1");
+  ASSERT_TRUE(n2 && reg1_d && buf_x1);
+  LibertyPort *in_port = buf_x1->findLibertyPort("A");
+  LibertyPort *out_port = buf_x1->findLibertyPort("Z");
+  Slack base_wns = sta_->worstSlack(MinMax::max());
+  Slack base_tns = sta_->totalNegativeSlack(MinMax::max());
+
+  // Splice 40 buffers (> kLazyIndexThreshold) onto n2 -> reg1/D.
+  constexpr int kNumBufs = 40;
+  std::vector<Instance *> bufs;
+  std::vector<Net *> nets;
+  sta_->disconnectPin(reg1_d);
+  Net *prev_net = n2;
+  for (int i = 0; i < kNumBufs; ++i) {
+    Instance *buf = sta_->makeInstance(("del_buf_" + std::to_string(i)).c_str(),
+                                       buf_x1, top);
+    Net *next_net = sta_->makeNet(("del_net_" + std::to_string(i)).c_str(), top);
+    sta_->connectPin(buf, in_port, prev_net);
+    sta_->connectPin(buf, out_port, next_net);
+    bufs.push_back(buf);
+    nets.push_back(next_net);
+    prev_net = next_net;
+  }
+  sta_->connectPin(reg1, network->port(reg1_d), prev_net);
+  sta_->worstSlack(MinMax::max());
+  sta_->totalNegativeSlack(MinMax::max());
+  EXPECT_TRUE(search->arrivalsValid());
+
+  // Bulk-delete invalidated buffers (lazy index + tombstones) and push mid-batch.
+  for (Instance *buf : bufs) {
+    search->arrivalInvalid(buf);
+    search->requiredInvalid(buf);
+  }
+  EXPECT_FALSE(search->arrivalsValid());
+  sta_->disconnectPin(reg1_d);
+  for (int i = 0; i < kNumBufs; ++i) {
+    if (i == kNumBufs / 2) {
+      search->arrivalInvalid(reg1);
+      search->requiredInvalid(reg1);
+    }
+    sta_->deleteInstance(bufs[i]);
+    sta_->deleteNet(nets[i]);
+  }
+  sta_->connectPin(reg1, network->port(reg1_d), n2);
+  EXPECT_FALSE(search->arrivalsValid());
+  EXPECT_FLOAT_EQ(sta_->worstSlack(MinMax::max()), base_wns);
+  EXPECT_FLOAT_EQ(sta_->totalNegativeSlack(MinMax::max()), base_tns);
+  EXPECT_TRUE(search->arrivalsValid());
 }
 
 } // namespace sta

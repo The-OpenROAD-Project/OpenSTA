@@ -26,7 +26,9 @@
 
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <mutex>
+#include <unordered_map>
 #include <unordered_set>
 
 #include "Delay.hh"
@@ -423,7 +425,16 @@ protected:
   void deleteTags();
   void deleteTagsPrev();
   void deleteUnusedTagGroups();
-  void clearInvalidVertices(VertexSeq &vertices, BfsIndex flag);
+  void clearInvalidVertices(VertexSeq &vertices,
+                            std::unordered_map<const Vertex *, size_t> &index,
+                            size_t &indexed_size,
+                            size_t &count,
+                            BfsIndex flag);
+  void eraseInvalidVertex(VertexSeq &vertices,
+                          std::unordered_map<const Vertex *, size_t> &index,
+                          size_t &indexed_size,
+                          size_t &count,
+                          const Vertex *vertex);
   void seedInvalidArrivals();
   void seedArrivals();
   void findClockVertices(VertexSet &vertices);
@@ -604,6 +615,9 @@ protected:
   bool arrivals_seeded_{false};
   // Vertices with invalid arrival times to update and search from.
   VertexSeq invalid_arrivals_;
+  std::unordered_map<const Vertex *, size_t> invalid_arrivals_index_;
+  size_t invalid_arrivals_indexed_size_{0};
+  size_t invalid_arrivals_count_{0};
   std::mutex invalid_arrivals_lock_;
   BfsFwdIterator *arrival_iter_;
   ArrivalVisitor *arrival_visitor_;
@@ -614,6 +628,9 @@ protected:
   bool requireds_seeded_{false};
   // Vertices with invalid required times to update and search from.
   VertexSeq invalid_requireds_;
+  std::unordered_map<const Vertex *, size_t> invalid_requireds_index_;
+  size_t invalid_requireds_indexed_size_{0};
+  size_t invalid_requireds_count_{0};
   std::mutex invalid_requireds_lock_;
   BfsBkwdIterator *required_iter_;
 
