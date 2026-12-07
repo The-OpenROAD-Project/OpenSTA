@@ -28,6 +28,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -231,19 +232,32 @@ SpefReader::readThreaded(gzstream::igzstream &stream)
   while (success && !failed && applied < chunks.size()) {
     size_t parsed = dispatched;
     dispatched = dispatchChunks(text_view, chunks, dispatched, batch_size);
-    while (!failed && applied < parsed) {
-      SpefChunk &chunk = chunks[applied];
-      if (chunk.failed)
-        failed = true;
-      else {
-        applyChunk(chunk, line);
-        line += chunk.line_count;
-        chunk.commands = SpefCommandSeq();
-        chunk.warnings = SpefWarningSeq();
-        applied++;
+    size_t ready = applied;
+    while (ready < parsed && !chunks[ready].failed)
+      ready++;
+    failed = ready < parsed;
+    if (canApplyThreaded(chunks, applied, ready)) {
+      for (size_t i = applied; i < ready; i++) {
+        prepareChunk(chunks[i], line);
+        line += chunks[i].line_count;
+        SpefChunk *chunk = &chunks[i];
+        dispatch_queue_->dispatch([this, chunk] (int) {
+          applyElements(*chunk);
+        });
+      }
+    }
+    else {
+      for (size_t i = applied; i < ready; i++) {
+        applyChunk(chunks[i], line);
+        line += chunks[i].line_count;
       }
     }
     dispatch_queue_->finishTasks();
+    for (size_t i = applied; i < ready; i++) {
+      chunks[i].commands = SpefCommandSeq();
+      chunks[i].warnings = SpefWarningSeq();
+    }
+    applied = ready;
   }
   if (success && failed)
     success = parse(text_view.substr(chunks[applied].begin), true, line - 1);
@@ -313,6 +327,65 @@ SpefReader::applyChunk(const SpefChunk &chunk,
     }
     else
       apply(command);
+  }
+}
+
+bool
+SpefReader::canApplyThreaded(SpefChunkSeq &chunks,
+                             size_t first,
+                             size_t last)
+{
+  bool threaded = !reduce_;
+  std::unordered_set<const Net*> nets;
+  for (size_t i = first; threaded && i < last; i++) {
+    for (const SpefCommand &command : chunks[i].commands) {
+      if (command.type == SpefCommandType::rspf_begin
+          || command.type == SpefCommandType::rspf_drvr_begin
+          || command.type == SpefCommandType::rspf_load
+          || command.type == SpefCommandType::rspf_drvr_finish)
+        threaded = false;
+      else if (command.type == SpefCommandType::dspf_begin && command.net) {
+        const Net *dspef_net = network_->isTopInstance(instance_)
+          ? command.net
+          : dspefNet(command.net);
+        if (!nets.insert(dspef_net).second)
+          threaded = false;
+      }
+    }
+  }
+  return threaded;
+}
+
+void
+SpefReader::prepareChunk(SpefChunk &chunk,
+                         int first_line)
+{
+  for (SpefCommand &command : chunk.commands) {
+    if (command.type == SpefCommandType::warning) {
+      const SpefWarning &warning = chunk.warnings[command.id];
+      report_->fileWarn(warning.id, filename_, first_line + warning.line - 1,
+                        "{}", warning.msg);
+    }
+    else if (command.type == SpefCommandType::dspf_begin) {
+      applyDspfBegin(command.net);
+      command.parasitic = parasitic_;
+    }
+  }
+  parasitic_ = nullptr;
+  net_ = nullptr;
+}
+
+void
+SpefReader::applyElements(const SpefChunk &chunk) const
+{
+  Parasitic *parasitic = nullptr;
+  for (const SpefCommand &command : chunk.commands) {
+    if (command.type == SpefCommandType::dspf_begin)
+      parasitic = command.parasitic;
+    else if (command.type == SpefCommandType::dspf_finish)
+      parasitic = nullptr;
+    else
+      applyElement(command, parasitic);
   }
 }
 
@@ -643,19 +716,10 @@ SpefReader::apply(const SpefCommand &command)
     applyDspfFinish();
     break;
   case SpefCommandType::capacitor:
-    parasitics_->incrCap(ensureNode(command.node1), command.values[0]);
-    break;
   case SpefCommandType::coupling_capacitor:
-    applyCouplingCap(command);
+  case SpefCommandType::resistor:
+    applyElement(command, parasitic_);
     break;
-  case SpefCommandType::resistor: {
-    ParasiticNode *node1 = ensureNode(command.node1);
-    ParasiticNode *node2 = ensureNode(command.node2);
-    if (node1 && node2)
-      parasitics_->makeResistor(parasitic_, command.id, command.values[0],
-                                node1, node2);
-    break;
-  }
   case SpefCommandType::rspf_begin:
     if (command.net)
       parasitics_->deleteParasitics(command.net);
@@ -809,15 +873,40 @@ SpefReader::applyDspfFinish()
 }
 
 ParasiticNode *
-SpefReader::ensureNode(const SpefNodeRef &node)
+SpefReader::ensureNode(Parasitic *parasitic,
+                       const SpefNodeRef &node) const
 {
   ParasiticNode *parasitic_node = nullptr;
   if (node.pin)
-    parasitic_node = parasitics_->ensureParasiticNode(parasitic_, node.pin, network_);
+    parasitic_node = parasitics_->ensureParasiticNode(parasitic, node.pin, network_);
   else if (node.net)
-    parasitic_node = parasitics_->ensureParasiticNode(parasitic_, node.net, node.id,
+    parasitic_node = parasitics_->ensureParasiticNode(parasitic, node.net, node.id,
                                                       network_);
   return parasitic_node;
+}
+
+void
+SpefReader::applyElement(const SpefCommand &command,
+                         Parasitic *parasitic) const
+{
+  switch (command.type) {
+  case SpefCommandType::capacitor:
+    parasitics_->incrCap(ensureNode(parasitic, command.node1), command.values[0]);
+    break;
+  case SpefCommandType::coupling_capacitor:
+    applyCouplingCap(command, parasitic);
+    break;
+  case SpefCommandType::resistor: {
+    ParasiticNode *node1 = ensureNode(parasitic, command.node1);
+    ParasiticNode *node2 = ensureNode(parasitic, command.node2);
+    if (node1 && node2)
+      parasitics_->makeResistor(parasitic, command.id, command.values[0],
+                                node1, node2);
+    break;
+  }
+  default:
+    break;
+  }
 }
 
 SpefNodeRef
@@ -940,14 +1029,15 @@ SpefReader::makeCapacitor(uint32_t id,
 }
 
 void
-SpefReader::applyCouplingCap(const SpefCommand &command)
+SpefReader::applyCouplingCap(const SpefCommand &command,
+                             Parasitic *parasitic) const
 {
-  ParasiticNode *node1 = ensureNode(command.node1);
-  ParasiticNode *node2 = ensureNode(command.node2);
+  ParasiticNode *node1 = ensureNode(parasitic, command.node1);
+  ParasiticNode *node2 = ensureNode(parasitic, command.node2);
   float cap1 = command.values[0];
-  if (parasitic_ && (node1 || node2) && cap1 > 0.0) {
+  if (parasitic && (node1 || node2) && cap1 > 0.0) {
     if (keep_coupling_caps_)
-      parasitics_->makeCapacitor(parasitic_, command.id, cap1, node1, node2);
+      parasitics_->makeCapacitor(parasitic, command.id, cap1, node1, node2);
     else {
       float scaled_cap = cap1 * coupling_cap_factor_;
       if (node1 && command.connected1)

@@ -79,6 +79,7 @@ struct SpefCommand {
   bool connected1{false};
   bool connected2{false};
   float values[3]{0.0, 0.0, 0.0};
+  Parasitic *parasitic{nullptr};
 };
 
 struct SpefWarning {
@@ -201,8 +202,18 @@ private:
   void apply(const SpefCommand &command);
   void applyDspfBegin(Net *net);
   void applyDspfFinish();
-  void applyCouplingCap(const SpefCommand &command);
-  ParasiticNode *ensureNode(const SpefNodeRef &node);
+  bool canApplyThreaded(SpefChunkSeq &chunks,
+                        size_t first,
+                        size_t last);
+  void prepareChunk(SpefChunk &chunk,
+                    int first_line);
+  void applyElements(const SpefChunk &chunk) const;
+  void applyElement(const SpefCommand &command,
+                    Parasitic *parasitic) const;
+  void applyCouplingCap(const SpefCommand &command,
+                        Parasitic *parasitic) const;
+  ParasiticNode *ensureNode(Parasitic *parasitic,
+                            const SpefNodeRef &node) const;
   SpefNodeRef findNode(std::string_view name,
                        bool local_only);
   Pin *findPinRelative(std::string_view name);
