@@ -2125,7 +2125,7 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
         if (rare->has_related_output_pin) {
           related_output_port = cell->findLibertyPort(rare->related_output_pin);
           if (related_output_port == nullptr)
-            warn(1290, rare->related_output_pin_line, "port {} not found.",
+            warn(1296, rare->related_output_pin_line, "port {} not found.",
                  rare->related_output_pin);
         }
       }
