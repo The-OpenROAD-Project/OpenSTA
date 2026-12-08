@@ -69,6 +69,7 @@
 #include "LibertyClass.hh"
 #include "LibertyGenClk.hh"
 #include "LibertyWriter.hh"
+#include "liberty/LibertyBinaryWriter.hh"
 #include "Machine.hh"
 #include "MakeConcreteNetwork.hh"
 #include "MakeTimingModel.hh"
@@ -6780,7 +6781,10 @@ Sta::writeTimingModel(std::string_view lib_name,
   ensureGraph();
   LibertyLibrary *library = makeTimingModel(lib_name, cell_name,
                                             filename, scene, this);
-  writeLiberty(library, std::string(filename).c_str(), this);
+  if (filename.ends_with(".blib"))
+    writeLibertyBinary(library, std::string(filename).c_str(), this);
+  else
+    writeLiberty(library, std::string(filename).c_str(), this);
 }
 
 ////////////////////////////////////////////////////////////////
