@@ -167,6 +167,7 @@ public:
   PropertyKey(const void *object,
               std::string_view property);
   bool operator<(const PropertyKey &key) const;
+  const void *object() const { return object_; }
 
 private:
   const void *object_;
@@ -274,6 +275,10 @@ public:
   // Drop stored user property values (network objects are destroyed on
   // readNetlistBefore). Property definitions stay registered.
   void clearUserPropertyValues();
+  // Values are keyed by the object's address, so an object made later at
+  // the address of a deleted one would take the deleted object's values.
+  void deleteUserPropertyValues(const void *object);
+  bool hasUserPropertyValues() const { return !prop_values_.empty(); }
 
   // True if a user-defined property of this name was declared (via
   // defineProperty) on this object type.
