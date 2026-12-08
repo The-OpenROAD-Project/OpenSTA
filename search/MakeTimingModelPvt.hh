@@ -24,7 +24,9 @@
 
 #pragma once
 
+#include <array>
 #include <map>
+#include <memory>
 #include <unordered_map>
 #include <string>
 #include <string_view>
@@ -58,6 +60,19 @@ using ClockEdgeDelays = std::map<const ClockEdge*, RiseFallMinMax>;
 using OutputPinDelays = std::map<const Pin *, OutputDelays>;
 using InputMargins = std::unordered_map<const Pin *, ClockEdgeDelays>;
 using InputOutputDelays = std::unordered_map<const Pin *, OutputPinDelays>;
+class TableModels;
+
+// The part of an output's gate model table the input to output delay
+// does not change, made once per output pin and transition.
+struct OutputLoadTable
+{
+  TableAxisPtr load_axis;
+  TableTemplate *model_template{nullptr};
+  float drvr_self_delay{0.0};
+  FloatSeq gate_delays;
+  std::shared_ptr<TableModels> slew_models;
+  Slew slew{0.0};
+};
 
 class MakeTimingModel : public StaState
 {
@@ -105,6 +120,8 @@ private:
   TimingModel *makeGateModelTable(const Pin *output_pin,
                                   Delay delay,
                                   const RiseFall *rf);
+  const OutputLoadTable &outputLoadTable(const Pin *output_pin,
+                                         const RiseFall *rf);
   TableTemplate *ensureTableTemplate(const TableTemplate *drvr_template,
                                      const TableAxisPtr &load_axis);
   const TableAxis *loadCapacitanceAxis(const TableModel *table);
@@ -125,6 +142,8 @@ private:
   LibertyBuilder *lib_builder_;
   // Output driver table model template to model template.
   std::map<const TableTemplate*, TableTemplate*> template_map_;
+  std::unordered_map<const Pin *, std::array<std::unique_ptr<OutputLoadTable>, 2>>
+      output_load_tables_;
   int tbl_template_index_{1};
   Sdc *sdc_;
   Sdc *sdc_backup_{nullptr};
