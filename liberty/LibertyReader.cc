@@ -840,13 +840,13 @@ LibertyReader::readTableTemplates(const LibertyGroup *library_group,
       TableTemplate *tbl_template = library_->makeTableTemplate(name, type);
       TableAxisPtr axis1 = makeTableTemplateAxis(template_group, 1);
       if (axis1)
-        tbl_template->setAxis1(axis1);
+        tbl_template->setAxis1(std::move(axis1));
       TableAxisPtr axis2 = makeTableTemplateAxis(template_group, 2);
       if (axis2)
-        tbl_template->setAxis2(axis2);
+        tbl_template->setAxis2(std::move(axis2));
       TableAxisPtr axis3 = makeTableTemplateAxis(template_group, 3);
       if (axis3)
-        tbl_template->setAxis3(axis3);
+        tbl_template->setAxis3(std::move(axis3));
     }
     else
       warn(1175, template_group, "table template missing name.");
@@ -1395,7 +1395,7 @@ LibertyReader::makeBusPort(LibertyCell *cell,
       }
     }
     else
-      warn(1236, bus_type_attr, "bus_type not found.");
+      warn(1236, bus_group, "bus_type not found.");
   }
 }
 
@@ -2810,7 +2810,8 @@ LibertyReader::makeOutputWaveforms(const LibertyGroup *current_group,
               waveform.cap());
   }
   Table ref_time_tbl(std::move(ref_times), slew_axis);
-  OutputWaveforms *output_current = new OutputWaveforms(slew_axis, cap_axis, rf,
+  OutputWaveforms *output_current = new OutputWaveforms(std::move(slew_axis),
+                                                        std::move(cap_axis), rf,
                                                         current_waveforms,
                                                         std::move(ref_time_tbl));
   return output_current;
@@ -2831,7 +2832,7 @@ LibertyReader::readTableModel(const LibertyGroup *table_group,
     if (tbl_template) {
       TablePtr table = readTableModel(table_group, tbl_template, scale);
       if (table) {
-        TableModel *table_model = new TableModel(table, tbl_template,
+        TableModel *table_model = new TableModel(std::move(table), tbl_template,
                                                  scale_factor_type, rf);
         if (!check_axes(table_model)) {
           warn(1251, table_group, "unsupported model axis.");
@@ -3143,8 +3144,8 @@ LibertyReader::readInternalPowerGroups(LibertyCell *cell,
                                              energyScale(),
                                              ScaleFactorType::internal_power);
           std::shared_ptr<TableModel> table_model(model);
-          InternalPowerModel pwr_model(table_model);
-          models[rf->index()] = pwr_model;
+          InternalPowerModel pwr_model(std::move(table_model));
+          models[rf->index()] = std::move(pwr_model);
         }
       }
       // power group (rise/fall power are the same)
@@ -3157,7 +3158,7 @@ LibertyReader::readInternalPowerGroups(LibertyCell *cell,
         std::shared_ptr<TableModel> table_model(model);
         for (const RiseFall *rf : RiseFall::range()) {
           InternalPowerModel pwr_model(table_model);
-          models[rf->index()] = pwr_model;
+          models[rf->index()] = std::move(pwr_model);
         }
       }
       if (related_ports.empty())
@@ -3241,7 +3242,7 @@ LibertyReader::makeScalarCheckModel(LibertyCell *cell,
   TablePtr table = std::make_shared<Table>(value);
   TableTemplate *tbl_template =
     library_->findTableTemplate("scalar", TableTemplateType::delay);
-  TableModel *table_model = new TableModel(table, tbl_template,
+  TableModel *table_model = new TableModel(std::move(table), tbl_template,
                                            scale_factor_type, rf);
 
   TableModels *check_models = new TableModels(table_model);
@@ -4015,7 +4016,7 @@ PortNameBitIterator::init(std::string_view port_name)
                          bus_name);
       }
       else {
-        range_bus_name_ = bus_name;
+        range_bus_name_ = std::move(bus_name);
         range_from_ = from;
         range_to_ = to;
         range_bit_ = from;

@@ -96,10 +96,10 @@ WritePathGnuplot::WritePathGnuplot(const Path *path,
 void
 WritePathGnuplot::writeFiles()
 {
-  arc_dcalc_ = dynamic_cast<ArcDcalcWaveforms*>(arc_delay_calc_);
   prima_dcalc_ = dynamic_cast<PrimaDelayCalc*>(arc_delay_calc_);
   if (prima_dcalc_ == nullptr)
     report_->error(1830, "Delay calculator is not Prima.");
+  arc_dcalc_ = prima_dcalc_;
   
   Gnuplot plot;
   for (Stage stage : stages_) {

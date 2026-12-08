@@ -589,10 +589,10 @@ protected:
   }
 
   std::string_view filename_;
-  bool infer_latches_;
-  Report *report_;
-  Debug *debug_;
-  Network *network_;
+  bool infer_latches_{false};
+  Report *report_{nullptr};
+  Debug *debug_{nullptr};
+  Network *network_{nullptr};
   LibertyMessageBuffer *messages_{nullptr};
   LibertyBuilder builder_;
   LibertyVariableMap var_map_;
@@ -600,14 +600,14 @@ protected:
   LibraryGroupVisitorMap group_begin_map_;
   LibraryGroupVisitorMap group_end_map_;
 
-  float time_scale_;
-  float cap_scale_;
-  float res_scale_;
-  float volt_scale_;
-  float current_scale_;
-  float power_scale_;
-  float energy_scale_;
-  float distance_scale_;
+  float time_scale_{0.0};
+  float cap_scale_{0.0};
+  float res_scale_{0.0};
+  float volt_scale_{0.0};
+  float current_scale_{0.0};
+  float power_scale_{0.0};
+  float energy_scale_{0.0};
+  float distance_scale_{0.0};
 
   static constexpr char escape_ = '\\';
 

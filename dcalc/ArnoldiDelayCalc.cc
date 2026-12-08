@@ -239,12 +239,12 @@ private:
                  double *c_y1);
 
   rcmodel *rcmodel_{nullptr};
-  int _pinNmax;
-  double *_delayV;
-  double *_slewV;
-  int pin_n_;
-  ArnoldiReduce *reduce_;
-  delay_work *delay_work_;
+  int _pinNmax{0};
+  double *_delayV{nullptr};
+  double *_slewV{nullptr};
+  int pin_n_{0};
+  ArnoldiReduce *reduce_{nullptr};
+  delay_work *delay_work_{nullptr};
 };
 
 ArcDelayCalc *
@@ -462,18 +462,16 @@ ArnoldiDelayCalc::gateDelaySlew(const LibertyCell *drvr_cell,
     dcalc_result.setGateDelay(_delayV[0]);
     dcalc_result.setDrvrSlew(_slewV[0]);
 
-    if (rcmodel_) {
-      for (int i = 0; i < rcmodel_->n; i++) {
-        const Pin *load_pin = rcmodel_->pinV[i];
-        auto load_idx_itr = load_pin_index_map.find(load_pin);
-        if (load_idx_itr != load_pin_index_map.end()) {
-          size_t load_idx = load_idx_itr->second;
-          double wire_delay = _delayV[i] - _delayV[0];
-          double load_slew = _slewV[i];
-          thresholdAdjust(load_pin, drvr_library, rf, wire_delay, load_slew);
-          dcalc_result.setWireDelay(load_idx, wire_delay);
-          dcalc_result.setLoadSlew(load_idx, load_slew);
-        }
+    for (int i = 0; i < rcmodel_->n; i++) {
+      const Pin *load_pin = rcmodel_->pinV[i];
+      auto load_idx_itr = load_pin_index_map.find(load_pin);
+      if (load_idx_itr != load_pin_index_map.end()) {
+        size_t load_idx = load_idx_itr->second;
+        double wire_delay = _delayV[i] - _delayV[0];
+        double load_slew = _slewV[i];
+        thresholdAdjust(load_pin, drvr_library, rf, wire_delay, load_slew);
+        dcalc_result.setWireDelay(load_idx, wire_delay);
+        dcalc_result.setLoadSlew(load_idx, load_slew);
       }
     }
   }

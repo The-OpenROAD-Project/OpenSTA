@@ -1703,7 +1703,7 @@ PrimaDelayCalc::watchWaveform(const Pin *pin)
   FloatSeq &voltages = watch_pin_values_[pin];
   TableAxisPtr time_axis =
       std::make_shared<TableAxis>(TableAxisVariable::time, FloatSeq(times_));
-  Table waveform(new FloatSeq(voltages), time_axis);
+  Table waveform(new FloatSeq(voltages), std::move(time_axis));
   return waveform;
 }
 
