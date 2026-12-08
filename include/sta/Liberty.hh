@@ -146,6 +146,10 @@ using SupplyVoltageMap = std::map<std::string, float, std::less<>>;
 using DriverWaveformMap = std::map<std::string, DriverWaveform, std::less<>>;
 using SceneSeq = std::vector<Scene*>;
 
+// Combinational input to output timing arcs in one cell past which
+// write_timing_model and read_liberty warn.
+constexpr size_t liberty_cell_comb_arc_warn_count = 1000000;
+
 enum class ClockGateType { none, latch_posedge, latch_negedge, other };
 
 enum class DelayModelType { cmos_linear, cmos_pwl, cmos2, table, polynomial, dcm };

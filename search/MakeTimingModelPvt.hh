@@ -66,6 +66,7 @@ public:
                   std::string_view cell_name,
                   std::string_view filename,
                   const Scene *scene,
+                  bool compact,
                   Sta *sta);
   ~MakeTimingModel() override;
   LibertyLibrary *makeTimingModel();
@@ -109,6 +110,7 @@ private:
                                      const TableAxisPtr &load_axis);
   const TableAxis *loadCapacitanceAxis(const TableModel *table);
   LibertyPort *modelPort(const Pin *pin);
+  LibertyPort *compactInternalPort(const Pin *output_pin);
 
   void saveSdc();
   void restoreSdc();
@@ -118,6 +120,9 @@ private:
   std::string cell_name_;
   std::string filename_;
   const Scene *scene_;
+  bool compact_;
+  // Output pin to the internal port that drives it in a compact model.
+  std::map<const Pin *, LibertyPort *> compact_ports_;
   SceneSet scenes_;
   LibertyLibrary *library_;
   LibertyCell *cell_{nullptr};

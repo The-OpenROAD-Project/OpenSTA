@@ -1534,7 +1534,8 @@ public:
   void writeTimingModel(std::string_view lib_name,
                         std::string_view cell_name,
                         std::string_view filename,
-                        const Scene *scene);
+                        const Scene *scene,
+                        bool compact);
 
   // Find equivalent cells in equiv_libs.
   // Optionally add mappings for cells in map_libs.

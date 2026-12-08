@@ -1,10 +1,15 @@
 --- write_timing_model propagated clock ---
+write_timing_model clktree_cell: 0 combinational input-output arcs (3 inputs x 1 outputs), 2 setup, 2 hold, 1 clock-output arcs, estimated 5 KB liberty file.
 --- read back clktree model ---
 --- write_timing_model with latency + uncertainty ---
+write_timing_model clktree2_cell: 0 combinational input-output arcs (3 inputs x 1 outputs), 2 setup, 2 hold, 1 clock-output arcs, estimated 5 KB liberty file.
 --- read back clktree2 model ---
 --- write_timing_model latch with min/max ---
+write_timing_model search_latch: 0 combinational input-output arcs (3 inputs x 2 outputs), 2 setup, 2 hold, 2 clock-output arcs, estimated 6 KB liberty file.
 --- read back latch model ---
 --- write_timing_model multicorner propagated ---
+write_timing_model mc_prop: 0 combinational input-output arcs (4 inputs x 2 outputs), 3 setup, 3 hold, 2 clock-output arcs, estimated 7 KB liberty file.
 --- read back multicorner propagated model ---
 --- write_timing_model with clock transition ---
+write_timing_model ct_cell: 0 combinational input-output arcs (4 inputs x 3 outputs), 3 setup, 3 hold, 3 clock-output arcs, estimated 8 KB liberty file.
 --- read back clock transition model ---

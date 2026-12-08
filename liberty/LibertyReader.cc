@@ -24,8 +24,11 @@
 
 #include "LibertyReader.hh"
 
+#include <algorithm>
 #include <cctype>
+#include <cstdint>
 #include <cstdlib>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <set>
@@ -94,10 +97,35 @@ LibertyReader::LibertyReader(std::string_view filename,
   defineVisitors();
 }
 
+static constexpr uintmax_t liberty_large_file_bytes = 1000000000;
+static constexpr double liberty_read_bytes_per_file_byte = 9.0;
+
+static std::string
+bytesString(double bytes)
+{
+  if (bytes >= 1e9)
+    return sta::format("{:.1f} GB", bytes / 1e9);
+  if (bytes >= 1e6)
+    return sta::format("{:.0f} MB", bytes / 1e6);
+  return sta::format("{:.0f} KB", bytes / 1e3);
+}
+
 LibertyLibrary *
 LibertyReader::readLibertyFile(std::string_view filename)
 {
   //::LibertyParse_debug = 1;
+  std::error_code ec;
+  std::filesystem::path path(filename);
+  uintmax_t file_bytes = std::filesystem::file_size(path, ec);
+  if (!ec && path.extension() != ".gz") {
+    file_bytes_ = file_bytes;
+    if (file_bytes_ >= liberty_large_file_bytes) {
+      report_->warn(1181, "{} is {}; reading it needs about {} of memory.", filename,
+                    bytesString(file_bytes_),
+                    bytesString(file_bytes_ * liberty_read_bytes_per_file_byte));
+      report_->flush();
+    }
+  }
   parseLibertyFile(filename, this, report_);
   return library_;
 }
@@ -119,7 +147,9 @@ LibertyReader::defineVisitors()
 {
   defineGroupVisitor("library", &LibertyReader::beginLibrary,
                      &LibertyReader::endLibrary);
-  defineGroupVisitor("cell", nullptr, &LibertyReader::endCell);
+  defineGroupVisitor("cell", &LibertyReader::beginCell, &LibertyReader::endCell);
+  defineGroupVisitor("pin", nullptr, &LibertyReader::endPin);
+  defineGroupVisitor("timing", nullptr, &LibertyReader::endTiming);
   defineGroupVisitor("scaled_cell", nullptr, &LibertyReader::endScaledCell);
 }
 
@@ -170,6 +200,69 @@ LibertyReader::endLibrary(const LibertyGroup *library_group,
 }
 
 ////////////////////////////////////////////////////////////////
+
+void
+LibertyReader::beginCell(const LibertyGroup *cell_group,
+                         LibertyGroup *)
+{
+  cell_name_ = cell_group->hasFirstParam() ? cell_group->firstParam() : "";
+  cell_comb_arc_count_ = 0;
+  cell_input_count_ = 0;
+  cell_output_count_ = 0;
+}
+
+void
+LibertyReader::endPin(const LibertyGroup *pin_group,
+                      LibertyGroup *)
+{
+  const std::string &dir = pin_group->findAttrString("direction");
+  if (dir == "input")
+    cell_input_count_ += pin_group->params().size();
+  else if (dir == "output" || dir == "inout")
+    cell_output_count_ += pin_group->params().size();
+}
+
+// Counted as the cell is parsed so the warning is printed before the
+// memory to hold the cell is.
+void
+LibertyReader::endTiming(const LibertyGroup *timing_group,
+                         LibertyGroup *pin_group)
+{
+  if (pin_group == nullptr
+      || (pin_group->type() != "pin" && pin_group->type() != "bus"))
+    return;
+  const std::string &dir = pin_group->findAttrString("direction");
+  if (dir != "output" && dir != "inout")
+    return;
+  const std::string &timing_type = timing_group->findAttrString("timing_type");
+  if (!timing_type.empty() && !timing_type.starts_with("combinational"))
+    return;
+  size_t related_pins = 0;
+  bool in_token = false;
+  for (char ch : timing_group->findAttrString("related_pin")) {
+    bool space = std::isspace(static_cast<unsigned char>(ch));
+    if (!space && !in_token)
+      related_pins++;
+    in_token = !space;
+  }
+  size_t prev_count = cell_comb_arc_count_;
+  cell_comb_arc_count_ += std::max(related_pins, size_t(1));
+  if (prev_count <= liberty_cell_comb_arc_warn_count
+      && cell_comb_arc_count_ > liberty_cell_comb_arc_warn_count) {
+    std::string memory = file_bytes_
+        ? sta::format("; reading the file needs about {} of memory",
+                      bytesString(file_bytes_ * liberty_read_bytes_per_file_byte))
+        : "";
+    warn(1182, timing_group,
+         "cell {} has over {} combinational input to output timing arcs "
+         "({} inputs x {} outputs read so far){}. A model this size is "
+         "design-space-exploration scale, beyond any sign-off macro; "
+         "regenerate it with write_timing_model -compact.",
+         cell_name_, liberty_cell_comb_arc_warn_count, cell_input_count_,
+         cell_output_count_, memory);
+    report_->flush();
+  }
+}
 
 void
 LibertyReader::endCell(const LibertyGroup *cell_group,

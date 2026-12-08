@@ -6774,12 +6774,16 @@ void
 Sta::writeTimingModel(std::string_view lib_name,
                       std::string_view cell_name,
                       std::string_view filename,
-                      const Scene *scene)
+                      const Scene *scene,
+                      bool compact)
 {
   ensureLibLinked();
   ensureGraph();
-  LibertyLibrary *library = makeTimingModel(lib_name, cell_name,
-                                            filename, scene, this);
+  LibertyLibrary *library =
+      makeTimingModel(lib_name, cell_name, filename, scene, compact, this);
+  LibertyCellIterator cell_iter(library);
+  while (cell_iter.hasNext())
+    reportTimingModelStats(cell_iter.next(), compact, report_);
   writeLiberty(library, std::string(filename).c_str(), this);
 }
 

@@ -1,3 +1,4 @@
+write_timing_model io_cell: 4 combinational input-output arcs (5 inputs x 6 outputs), 1 setup, 1 hold, 1 clock-output arcs, estimated 9 KB liberty file.
 library (io_lib) {
   comment                        : "";
   delay_model                    : table_lookup;

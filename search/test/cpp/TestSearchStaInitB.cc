@@ -739,7 +739,8 @@ TEST_F(StaInitTest, GenclksExists2) {
 // === MakeTimingModel.cc: function exists ===
 
 TEST_F(StaInitTest, StaWriteTimingModelThrows) {
-  EXPECT_THROW(sta_->writeTimingModel("out.lib", "model", "cell", nullptr), Exception);
+  EXPECT_THROW(sta_->writeTimingModel("out.lib", "model", "cell", nullptr, false),
+               Exception);
 }
 
 // === Tag.cc: Tag function exists ===

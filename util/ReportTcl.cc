@@ -177,6 +177,7 @@ ReportTcl::flush()
     Tcl_Flush(tcl_encap_stdout_);
   if (tcl_encap_stderr_)
     Tcl_Flush(tcl_encap_stderr_);
+  Report::flush();
 }
 
 // Tcl_Main can eval multiple commands before the flushing the command

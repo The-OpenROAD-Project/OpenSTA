@@ -4885,6 +4885,7 @@ Write the delay calculation delays for the design in SDF format to `filename`. I
     [<a href="#opt-write_timing_model-scene">-scene</a> scene]
     [<a href="#opt-write_timing_model-library_name">-library_name</a> lib_name]
     [<a href="#opt-write_timing_model-cell_name">-cell_name</a> cell_name]
+    [<a href="#opt-write_timing_model-compact">-compact</a>]
     filename</code></pre>
 
 The `write_timing_model` command constructs a liberty timing model for the current design and writes it to filename. cell_name defaults to the cell name of the top level block in the design.
@@ -4912,6 +4913,10 @@ Resistance of long wires on inputs and outputs of the block cannot be modeled in
 
 The extracted timing model setup/hold checks are scalar (no input slew dependence). Delay timing arcs are load dependent but do not include input slew dependency.
 
+The command reports the model's combinational input to output, setup, hold and clock to output arc counts and its estimated file size. It warns when the model has more combinational arcs than a sign-off macro would.
+
+With `-compact` each output is driven by an internal pin with one load dependent timing arc to the output, and each input to output path is a scalar timing arc from the input to that internal pin. The two arcs sum to the delay of the full model, and the model is several times smaller to write and read.
+
 ### Options
 
 `-scene` {: #opt-write_timing_model-scene }
@@ -4922,6 +4927,9 @@ The extracted timing model setup/hold checks are scalar (no input slew dependenc
 
 `-cell_name` {: #opt-write_timing_model-cell_name }
 : The name to use for the liberty cell. Defaults to the top level module name.
+
+`-compact` {: #opt-write_timing_model-compact }
+: Time input to output paths through one internal pin per output.
 
 ## write_verilog
 

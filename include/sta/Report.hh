@@ -194,6 +194,8 @@ public:
   // public for use by ReportTcl encapsulated channel functions.
   virtual size_t printString(const char *buffer,
                              size_t length);
+  // Push buffered output to the console and log file.
+  virtual void flush();
   static Report *defaultReport() { return default_; }
 
   // Suppress message by id.

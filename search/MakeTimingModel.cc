@@ -27,6 +27,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cctype>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
@@ -90,22 +91,116 @@ makeTimingModel(std::string_view lib_name,
                 std::string_view cell_name,
                 std::string_view filename,
                 const Scene *scene,
+                bool compact,
                 Sta *sta)
 {
-  MakeTimingModel maker(lib_name, cell_name, filename, scene, sta);
+  MakeTimingModel maker(lib_name, cell_name, filename, scene, compact, sta);
   return maker.makeTimingModel();
+}
+
+static size_t
+tableBytes(const TableModel *table)
+{
+  if (table == nullptr)
+    return 0;
+  // Group header, values line and one formatted value per entry.
+  size_t bytes = 70;
+  size_t entries = 1;
+  for (const TableAxis *axis : {table->axis1(), table->axis2(), table->axis3()}) {
+    if (axis) {
+      bytes += 30 + axis->size() * 8;
+      entries *= axis->size();
+    }
+  }
+  return bytes + entries * 8;
+}
+
+static std::string
+bytesString(double bytes)
+{
+  if (bytes >= 1e9)
+    return sta::format("{:.1f} GB", bytes / 1e9);
+  if (bytes >= 1e6)
+    return sta::format("{:.0f} MB", bytes / 1e6);
+  return sta::format("{:.0f} KB", bytes / 1e3);
+}
+
+void
+reportTimingModelStats(const LibertyCell *cell,
+                       bool compact,
+                       Report *report)
+{
+  size_t inputs = 0, outputs = 0, internals = 0;
+  size_t comb_arcs = 0, setup_arcs = 0, hold_arcs = 0, clk_arcs = 0;
+  size_t bytes = 2000;
+  LibertyCellPortBitIterator port_iter(cell);
+  while (port_iter.hasNext()) {
+    const LibertyPort *port = port_iter.next();
+    const PortDirection *dir = port->direction();
+    if (dir->isInternal())
+      internals++;
+    else if (dir->isInput())
+      inputs++;
+    else if (dir->isAnyOutput())
+      outputs++;
+    bytes += 150 + port->name().size();
+  }
+  for (const TimingArcSet *arc_set : cell->timingArcSets()) {
+    const TimingRole *role = arc_set->role();
+    const LibertyPort *from = arc_set->from();
+    if (role == TimingRole::combinational()) {
+      if (!from->direction()->isInternal())
+        comb_arcs++;
+    }
+    else if (role == TimingRole::setup())
+      setup_arcs++;
+    else if (role == TimingRole::hold())
+      hold_arcs++;
+    else if (role == TimingRole::regClkToQ())
+      clk_arcs++;
+    bytes += 100 + (from ? from->name().size() : 0);
+    for (const RiseFall *rf : RiseFall::range()) {
+      const TimingModel *model = arc_set->model(rf);
+      if (const auto *gate = dynamic_cast<const GateTableModel *>(model))
+        bytes += tableBytes(gate->delayModel()) + tableBytes(gate->slewModel());
+      else if (const auto *check = dynamic_cast<const CheckTableModel *>(model))
+        bytes += tableBytes(check->checkModel());
+    }
+  }
+  std::string internal_msg =
+      compact ? sta::format(" through {} internal pins", internals) : "";
+  report->report(
+      "write_timing_model {}: {} combinational input-output arcs{} "
+      "({} inputs x {} outputs), {} setup, {} hold, "
+      "{} clock-output arcs, estimated {} liberty file.",
+      cell->name(), comb_arcs, internal_msg, inputs, outputs, setup_arcs, hold_arcs,
+      clk_arcs, bytesString(bytes));
+  if (comb_arcs > liberty_cell_comb_arc_warn_count) {
+    report->warn(
+        1383,
+        "{} has {} combinational input-output arcs, more than {}. "
+        "No sign-off macro has this many; a model this size is "
+        "design-space exploration, takes a long time to write and "
+        "much memory to read. Registered block boundaries remove "
+        "these arcs.{}",
+        cell->name(), comb_arcs, liberty_cell_comb_arc_warn_count,
+        compact ? "" : " write_timing_model -compact writes a smaller model.");
+    report->flush();
+  }
 }
 
 MakeTimingModel::MakeTimingModel(std::string_view lib_name,
                                  std::string_view cell_name,
                                  std::string_view filename,
                                  const Scene *scene,
+                                 bool compact,
                                  Sta *sta) :
   StaState(sta),
   lib_name_(lib_name),
   cell_name_(cell_name),
   filename_(filename),
   scene_(scene),
+  compact_(compact),
   min_max_(MinMax::max()),
   lib_builder_(new LibertyBuilder(debug_,
                                   report_)),
@@ -1513,20 +1608,53 @@ MakeTimingModel::makeInputOutputTimingArcs(const Pin *input_pin,
         debugPrint(debug_, "make_timing_model", 2, "{} -> {} {} delay {}",
                    network_->pathName(input_pin), network_->pathName(output_pin),
                    output_rf->shortName(), delayAsString(delay, sta_));
-        TimingModel *gate_model = makeGateModelTable(output_pin, delay, output_rf);
+        TimingModel *gate_model = compact_
+            ? makeGateModelScalar(delay, 0.0, output_rf)
+            : makeGateModelTable(output_pin, delay, output_rf);
         if (attrs == nullptr)
           attrs = std::make_shared<TimingArcAttrs>();
         attrs->setModel(output_rf, gate_model);
       }
     }
     if (attrs) {
-      LibertyPort *output_port = modelPort(output_pin);
+      LibertyPort *output_port =
+          compact_ ? compactInternalPort(output_pin) : modelPort(output_pin);
       LibertyPort *input_port = modelPort(input_pin);
       attrs->setTimingSense(output_delays.timingSense());
       lib_builder_->makeCombinationalArcs(cell_, input_port, output_port, true, true,
                                           attrs);
     }
   }
+}
+
+// A compact model times input -> output as a scalar input -> internal
+// port arc carrying the input's delay and one load dependent internal
+// port -> output arc. The input -> output table is the input's delay
+// plus the output driver's delay at each load, so the two arcs sum to it.
+LibertyPort *
+MakeTimingModel::compactInternalPort(const Pin *output_pin)
+{
+  LibertyPort *&internal_port = compact_ports_[output_pin];
+  if (internal_port == nullptr) {
+    LibertyPort *output_port = modelPort(output_pin);
+    std::string name;
+    for (char ch : output_port->name())
+      name += std::isalnum(static_cast<unsigned char>(ch)) ? ch : '_';
+    name += "_int";
+    std::string unique_name = name;
+    for (int i = 1; cell_->findLibertyPort(unique_name); i++)
+      unique_name = name + std::to_string(i);
+    internal_port = lib_builder_->makePort(cell_, unique_name);
+    internal_port->setDirection(PortDirection::internal());
+
+    TimingArcAttrsPtr attrs = std::make_shared<TimingArcAttrs>();
+    for (const RiseFall *rf : RiseFall::range())
+      attrs->setModel(rf, makeGateModelTable(output_pin, 0.0, rf));
+    attrs->setTimingSense(TimingSense::positive_unate);
+    lib_builder_->makeCombinationalArcs(cell_, internal_port, output_port, true,
+                                        true, attrs);
+  }
+  return internal_port;
 }
 
 ////////////////////////////////////////////////////////////////

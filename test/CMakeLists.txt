@@ -51,6 +51,9 @@ sta_tcl_test(check_setup_launch_edge_modes)
 sta_tcl_test(timing_model_clktree_macro)
 sta_tcl_test(timing_model_mixed_output)
 sta_tcl_test(write_timing_model_template_order)
+sta_tcl_test(write_timing_model_compact)
+sta_tcl_test(write_timing_model_large)
+sta_tcl_test(read_liberty_large)
 
 # Auto-detect example tests: register all *.tcl files in examples/
 file(GLOB example_tcl_files "${EXAMPLES_DIR}/*.tcl")

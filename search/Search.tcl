@@ -1054,6 +1054,7 @@ proc worst_clock_skew { args } {
 define_cmd_args "write_timing_model" {[-scene scene] \
                                         [-library_name lib_name]\
                                         [-cell_name cell_name]\
+                                        [-compact]\
                                         filename} \
   -help {The `write_timing_model` command constructs a liberty timing model for the current design and writes it to filename. cell_name defaults to the cell name of the top level block in the design.
 
@@ -1078,17 +1079,22 @@ clock to output timing paths
 
 Resistance of long wires on inputs and outputs of the block cannot be modeled in Liberty. To reduce inaccuracies from wire resistance in technologies with resistive wires place buffers on inputs and ouputs.
 
-The extracted timing model setup/hold checks are scalar (no input slew dependence). Delay timing arcs are load dependent but do not include input slew dependency.} \
+The extracted timing model setup/hold checks are scalar (no input slew dependence). Delay timing arcs are load dependent but do not include input slew dependency.
+
+The command reports the model's combinational input to output, setup, hold and clock to output arc counts and its estimated file size. It warns when the model has more combinational arcs than a sign-off macro would.
+
+With `-compact` each output is driven by an internal pin with one load dependent timing arc to the output, and each input to output path is a scalar timing arc from the input to that internal pin. The two arcs sum to the delay of the full model, and the model is several times smaller to write and read.} \
   -arg_help {
     -library_name {The name to use for the liberty library. Defaults to cell_name.}
     -cell_name {The name to use for the liberty cell. Defaults to the top level module name.}
     -scene {The scene to use for extracting the model.}
+    -compact {Time input to output paths through one internal pin per output.}
     filename {Filename for the liberty timing model.}
   }
 
 proc write_timing_model { args } {
   parse_key_args "write_timing_model" args \
-    keys {-library_name -cell_name -scene} flags {}
+    keys {-library_name -cell_name -scene} flags {-compact}
   check_argc_eq1 "write_timing_model" $args
 
   set filename [file_tilde_expand [lindex $args 0]]
@@ -1103,7 +1109,8 @@ proc write_timing_model { args } {
     set lib_name $cell_name
   }
   set scene [parse_scene keys]
-  write_timing_model_cmd $lib_name $cell_name $filename $scene
+  write_timing_model_cmd $lib_name $cell_name $filename $scene \
+    [info exists flags(-compact)]
     
 }
 

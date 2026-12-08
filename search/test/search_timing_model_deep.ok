@@ -1,7 +1,11 @@
 --- write_timing_model default ---
+write_timing_model search_path_end_types: 0 combinational input-output arcs (4 inputs x 3 outputs), 3 setup, 3 hold, 3 clock-output arcs, estimated 8 KB liberty file.
 --- write_timing_model -cell_name ---
+write_timing_model custom_cell: 0 combinational input-output arcs (4 inputs x 3 outputs), 3 setup, 3 hold, 3 clock-output arcs, estimated 8 KB liberty file.
 --- write_timing_model -library_name -cell_name ---
+write_timing_model custom_cell: 0 combinational input-output arcs (4 inputs x 3 outputs), 3 setup, 3 hold, 3 clock-output arcs, estimated 8 KB liberty file.
 --- write_timing_model -scene ---
+write_timing_model search_path_end_types: 0 combinational input-output arcs (4 inputs x 3 outputs), 3 setup, 3 hold, 3 clock-output arcs, estimated 8 KB liberty file.
 --- Read back generated model ---
 --- min_period_violations ---
 min_period_violations: skipped (API removed)

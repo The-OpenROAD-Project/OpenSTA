@@ -532,6 +532,18 @@ STA_TESTS = [
         "test/write_timing_model_template_order",
         False,
     ),
+    (
+        "test/write_timing_model_compact",
+        False,
+    ),
+    (
+        "test/write_timing_model_large",
+        False,
+    ),
+    (
+        "test/read_liberty_large",
+        False,
+    ),
 ] + [
     (
         ok.removesuffix(".ok"),

@@ -25,6 +25,7 @@
 #include "Report.hh"
 
 #include <algorithm>  // min
+#include <cstdio>
 #include <cstdlib>    // exit
 #include <cstring>    // strlen
 
@@ -73,6 +74,16 @@ Report::printString(const char *buffer,
       ret = std::min(ret, fwrite(buffer, sizeof(char), length, log_stream_));
   }
   return ret;
+}
+
+void
+Report::flush()
+{
+  fflush(stdout);
+  if (redirect_stream_)
+    fflush(redirect_stream_);
+  if (log_stream_)
+    fflush(log_stream_);
 }
 
 void

@@ -1,3 +1,4 @@
+write_timing_model wide_model: 16 combinational input-output arcs (25 inputs x 12 outputs), 23 setup, 24 hold, 6 clock-output arcs, estimated 41 KB liberty file.
 combinational 16
 hold_falling 1
 hold_rising 23

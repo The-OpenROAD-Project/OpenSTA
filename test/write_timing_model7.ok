@@ -1,3 +1,4 @@
+write_timing_model top: 0 combinational input-output arcs (2 inputs x 2 outputs), 1 setup, 1 hold, 2 clock-output arcs, estimated 5 KB liberty file.
 library (top) {
   comment                        : "";
   delay_model                    : table_lookup;

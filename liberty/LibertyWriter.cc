@@ -87,6 +87,7 @@ protected:
   const char *asString(bool value);
   const char *asString(const PortDirection *dir);
   const char *timingTypeString(const TimingArcSet *arc_set);
+  bool hasTimingArcs(const LibertyPort *port) const;
   bool isAutoWidthArc(const LibertyPort *port,
                       const TimingArcSet *arc_set);
 
@@ -339,7 +340,7 @@ LibertyWriter::writeCell(const LibertyCell *cell)
   LibertyCellPortIterator port_iter(cell);
   while (port_iter.hasNext()) {
     const LibertyPort *port = port_iter.next();
-    if (!port->direction()->isInternal()) {
+    if (!port->direction()->isInternal() || hasTimingArcs(port)) {
       if (port->isPwrGnd())
         writePwrGndPort(port);
       else if (port->isBus())
@@ -430,6 +431,16 @@ LibertyWriter::writePwrGndPort(const LibertyPort *port)
   sta::print(stream_, "      pg_type : \"{}\";\n", pwrGndTypeName(port->pwrGndType()));
   sta::print(stream_, "      voltage_name : \"{}\";\n", port->voltageName());
   sta::print(stream_, "    }}\n");
+}
+
+// A sequential's internal ports (IQ, IQN) have no timing arcs, and
+// sequentials are not written.
+bool
+LibertyWriter::hasTimingArcs(const LibertyPort *port) const
+{
+  const LibertyCell *cell = port->libertyCell();
+  return !cell->timingArcSetsTo(port).empty()
+      || !cell->timingArcSetsFrom(port).empty();
 }
 
 // Check if arc is added for port min_pulse_width_high/low attribute.

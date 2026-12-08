@@ -1,11 +1,17 @@
 --- write_timing_model for search_path_end_types ---
+write_timing_model model_pet: 0 combinational input-output arcs (4 inputs x 3 outputs), 3 setup, 3 hold, 3 clock-output arcs, estimated 8 KB liberty file.
 --- read back model ---
 --- write_timing_model for crpr design ---
+write_timing_model model_crpr: 0 combinational input-output arcs (3 inputs x 1 outputs), 2 setup, 2 hold, 1 clock-output arcs, estimated 5 KB liberty file.
 --- read back crpr model ---
 --- write_timing_model for latch design ---
+write_timing_model search_latch: 0 combinational input-output arcs (3 inputs x 2 outputs), 2 setup, 2 hold, 2 clock-output arcs, estimated 6 KB liberty file.
 --- read back latch model ---
 --- write_timing_model default ---
+write_timing_model search_test1: 0 combinational input-output arcs (3 inputs x 1 outputs), 2 setup, 2 hold, 1 clock-output arcs, estimated 5 KB liberty file.
 --- write_timing_model with scene ---
+write_timing_model search_test1: 0 combinational input-output arcs (3 inputs x 1 outputs), 2 setup, 2 hold, 1 clock-output arcs, estimated 5 KB liberty file.
 --- read back and use as block ---
 --- write_timing_model for multicorner analysis ---
+write_timing_model mc_cell: 0 combinational input-output arcs (4 inputs x 2 outputs), 3 setup, 3 hold, 2 clock-output arcs, estimated 7 KB liberty file.
 --- read back multicorner model ---

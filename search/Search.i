@@ -742,9 +742,10 @@ void
 write_timing_model_cmd(const char *lib_name,
                        const char *cell_name,
                        const char *filename,
-                       const Scene *scene)
+                       const Scene *scene,
+                       bool compact)
 {
-  Sta::sta()->writeTimingModel(lib_name, cell_name, filename, scene);
+  Sta::sta()->writeTimingModel(lib_name, cell_name, filename, scene, compact);
 }
 
 ////////////////////////////////////////////////////////////////

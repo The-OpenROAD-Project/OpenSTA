@@ -86,8 +86,14 @@ public:
   void end(const LibertyGroup *group,
            LibertyGroup *parent_group) override;
 
+  void beginCell(const LibertyGroup *group,
+                 LibertyGroup *library_group);
   void endCell(const LibertyGroup *group,
                LibertyGroup *library_group);
+  void endPin(const LibertyGroup *group,
+              LibertyGroup *parent_group);
+  void endTiming(const LibertyGroup *group,
+                 LibertyGroup *pin_group);
   void endScaledCell(const LibertyGroup *group,
                      LibertyGroup *library_group);
   void checkScaledCell(LibertyCell *scaled_cell,
@@ -530,6 +536,11 @@ protected:
   LibertyLibrary *library_{nullptr};
   LibraryGroupVisitorMap group_begin_map_;
   LibraryGroupVisitorMap group_end_map_;
+  uintmax_t file_bytes_{0};
+  std::string cell_name_;
+  size_t cell_comb_arc_count_{0};
+  size_t cell_input_count_{0};
+  size_t cell_output_count_{0};
 
   float time_scale_;
   float cap_scale_;

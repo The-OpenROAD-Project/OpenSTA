@@ -1,4 +1,5 @@
 Warning 1382: output zte is constant 0 only in this mode (set_case_analysis, set_logic_zero/one); the model has no arcs to it.
+write_timing_model blk_model: 0 combinational input-output arcs (3 inputs x 5 outputs), 1 setup, 1 hold, 1 clock-output arcs, estimated 5 KB liberty file.
 --- constant outputs ---
 u/z0 0
 u/z1 1

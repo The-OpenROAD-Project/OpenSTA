@@ -54,11 +54,11 @@ public:
   // This must be called after the Tcl interpreter has been constructed.
   // It makes the encapsulated channels.
   void setTclInterp(Tcl_Interp *interp) override;
+  void flush() override;
 
 protected:
   size_t printConsole(const char *buffer,
                       size_t length) override;
-  void flush();
 
 private:
   Tcl_ChannelType *makeEncapChannelType(Tcl_Channel channel,

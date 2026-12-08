@@ -1,3 +1,6 @@
 --- write_timing_model ---
+write_timing_model search_test1: 0 combinational input-output arcs (3 inputs x 1 outputs), 2 setup, 2 hold, 1 clock-output arcs, estimated 5 KB liberty file.
 --- write_timing_model with cell_name ---
+write_timing_model my_cell: 0 combinational input-output arcs (3 inputs x 1 outputs), 2 setup, 2 hold, 1 clock-output arcs, estimated 5 KB liberty file.
 --- write_timing_model with library_name ---
+write_timing_model my_cell: 0 combinational input-output arcs (3 inputs x 1 outputs), 2 setup, 2 hold, 1 clock-output arcs, estimated 5 KB liberty file.

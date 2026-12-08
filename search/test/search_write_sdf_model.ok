@@ -7,8 +7,11 @@ No differences found.
 --- write_sdf with include_typ ---
 No differences found.
 --- write_timing_model ---
+write_timing_model search_test1: 0 combinational input-output arcs (3 inputs x 1 outputs), 2 setup, 2 hold, 1 clock-output arcs, estimated 5 KB liberty file.
 --- write_timing_model with cell_name ---
+write_timing_model my_custom_cell: 0 combinational input-output arcs (3 inputs x 1 outputs), 2 setup, 2 hold, 1 clock-output arcs, estimated 5 KB liberty file.
 --- write_timing_model with library_name ---
+write_timing_model my_custom_cell2: 0 combinational input-output arcs (3 inputs x 1 outputs), 2 setup, 2 hold, 1 clock-output arcs, estimated 5 KB liberty file.
 --- Network edit: make_instance ---
 make_instance new_buf1 done
 --- Network edit: make_net ---
@@ -108,5 +111,6 @@ Path Type: min
 
 
 --- write_timing_model after edits ---
+write_timing_model edited_cell: 0 combinational input-output arcs (3 inputs x 1 outputs), 2 setup, 2 hold, 1 clock-output arcs, estimated 5 KB liberty file.
 --- write_sdf after edits ---
 No differences found.

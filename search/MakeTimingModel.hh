@@ -28,7 +28,9 @@
 
 namespace sta {
 
+class LibertyCell;
 class LibertyLibrary;
+class Report;
 class Scene;
 class Sta;
 
@@ -37,6 +39,14 @@ makeTimingModel(std::string_view lib_name,
                 std::string_view cell_name,
                 std::string_view filename,
                 const Scene *scene,
+                bool compact,
                 Sta *sta);
+
+// One line of model size statistics, and a warning when the model has
+// more combinational arcs than a sign-off macro.
+void
+reportTimingModelStats(const LibertyCell *cell,
+                       bool compact,
+                       Report *report);
 
 } // namespace sta
