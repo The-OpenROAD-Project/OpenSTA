@@ -119,6 +119,7 @@ corner-neutral commands:
   write_gate_gnuplot
   write_gate_spice
   write_liberty_binary
+  write_liberty_text
   write_path_spice
   write_sdc
   write_sdf
