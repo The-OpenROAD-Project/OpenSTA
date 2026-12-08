@@ -61,6 +61,11 @@ TagGroup::TagGroup(TagGroupBldr *tag_bldr,
   hash_(hash(path_index_map_,
              sta)),
   ref_count_(0),
+  index_(0),
+  has_clk_tag_(false),
+  has_genclk_src_tag_(false),
+  has_filter_tag_(false),
+  has_loop_tag_(false),
   own_path_map_(false)
 {
 }

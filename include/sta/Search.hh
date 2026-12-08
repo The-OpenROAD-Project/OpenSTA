@@ -829,21 +829,21 @@ protected:
                                    bool is_clk);
   bool hasPendingLoopPaths(Edge *edge) const;
 
-  bool always_to_endpoints_;
-  bool always_save_prev_paths_;
-  bool clks_only_;
-  TagGroupBldr *tag_bldr_;
-  TagGroupBldr *tag_bldr_no_crpr_;
+  bool always_to_endpoints_{false};
+  bool always_save_prev_paths_{false};
+  bool clks_only_{false};
+  TagGroupBldr *tag_bldr_{nullptr};
+  TagGroupBldr *tag_bldr_no_crpr_{nullptr};
   // Tag groups this thread has found, so that it takes tag_group_lock_
   // only for a group it has not seen. Copies made for a parallel visit
   // have one; tag groups are not deleted while they live.
-  TagGroupSet *tag_group_cache_;
+  TagGroupSet *tag_group_cache_{nullptr};
   // Vertices with a filter tag this thread set arrivals on, added to
   // Search's filtered arrivals when the copy is deleted, after the visit.
-  VertexSeq *filtered_arrivals_;
-  SearchPred *search_adj_;
-  bool crpr_active_;
-  bool has_fanin_one_;
+  VertexSeq *filtered_arrivals_{nullptr};
+  SearchPred *search_adj_{nullptr};
+  bool crpr_active_{false};
+  bool has_fanin_one_{false};
 };
 
 class RequiredCmp

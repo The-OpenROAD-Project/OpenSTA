@@ -83,7 +83,7 @@ GatedClk::isGatedClkEnable(Vertex *enable_vertex,
           && eval_pred->searchTo(gclk_vertex, mode)
           && eval_pred->searchThru(edge, mode)) {
         LibertyPort *gclk_port = network_->libertyPort(gclk_pin);
-        func = gclk_port->function();
+        func = gclk_port ? gclk_port->function() : nullptr;
         if (gclk_port
             && func
             && clk_network->isClock(gclk_vertex)) {

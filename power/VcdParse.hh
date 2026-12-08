@@ -85,9 +85,9 @@ private:
   std::vector<std::string> readStmtTokens();
 
   VcdReader *reader_ = nullptr;
-  gzFile stream_;
+  gzFile stream_ = nullptr;
   std::string token_;
-  const char *filename_;
+  const char *filename_{nullptr};
   int file_line_ = 0;
   int stmt_line_ = 0;
 
@@ -100,8 +100,8 @@ private:
 
   VcdScope scope_;
 
-  Report *report_;
-  Debug *debug_;
+  Report *report_{nullptr};
+  Debug *debug_{nullptr};
 };
 
 // Abstract class for VcdParse callbacks.
