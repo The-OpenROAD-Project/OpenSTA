@@ -343,25 +343,6 @@ Sta::setThreadCount(int thread_count)
   updateComponentsState();
 }
 
-size_t
-Sta::dispatchThreadCount() const
-{
-  return dispatch_queue_ ? dispatch_queue_->getThreadCount()
-                         : std::max<size_t>(1, thread_count_);
-}
-
-void
-Sta::setDispatchThreadCount(size_t thread_count)
-{
-  if (dispatch_queue_) {
-    size_t max_threads = std::max<size_t>(1, thread_count_);
-    size_t clamped = std::clamp<size_t>(thread_count, 1, max_threads);
-    if (clamped != dispatch_queue_->getThreadCount()) {
-      dispatch_queue_->setThreadCount(clamped);
-    }
-  }
-}
-
 void
 Sta::setThreadCount1(int thread_count)
 {

@@ -126,12 +126,6 @@ public:
   // Default number of threads to use.
   virtual int defaultThreadCount() const;
   void setThreadCount(int thread_count);
-  // Active DispatchQueue worker count used by parallel BFS.
-  [[nodiscard]] size_t dispatchThreadCount() const;
-  // Cap active BFS dispatch workers in [1, thread_count] without resizing
-  // per-worker STA buffers. Like setThreadCount(), must not be called
-  // while a search is in flight.
-  void setDispatchThreadCount(size_t thread_count);
 
   void makeScene(const std::string &name,
                  const std::string &mode_name,
