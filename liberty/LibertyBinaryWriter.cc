@@ -341,6 +341,7 @@ writeLibertyBinary(LibertyLibrary *lib,
   std::thread text_writer([&] {
     try {
       std::ostream text(&out_buf);
+      text.exceptions(std::ios_base::badbit);
       writeLiberty(lib, text_filename.c_str(), text, sta);
       text.flush();
     }
