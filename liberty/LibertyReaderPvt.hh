@@ -91,6 +91,32 @@ public:
                   const TablePtr &table2) const;
 };
 
+// A transition TableModel: its table, template, scale factor type and edge.
+struct SlewModelsKey
+{
+  const Table *table;
+  const TableTemplate *tbl_template;
+  int scale_factor_type;
+  int rf_index;
+  bool operator==(const SlewModelsKey &key) const = default;
+};
+
+class SlewModelsKeyHash
+{
+public:
+  size_t operator()(const SlewModelsKey &key) const
+  {
+    return std::hash<const void*>()(key.table)
+      ^ (std::hash<const void*>()(key.tbl_template) << 1)
+      ^ (static_cast<size_t>(key.scale_factor_type) << 3)
+      ^ static_cast<size_t>(key.rf_index);
+  }
+};
+
+using SlewModelsInternMap = std::unordered_map<SlewModelsKey,
+                                               std::shared_ptr<TableModels>,
+                                               SlewModelsKeyHash>;
+
 using TableAxisInternSet = std::unordered_set<TableAxisPtr, TableAxisValueHash,
                                               TableAxisValueEqual>;
 using TableInternSet = std::unordered_set<TablePtr, TableValueHash,
@@ -607,6 +633,7 @@ protected:
   std::unordered_map<const LibertyGroup*, PendingTimingSeq> pending_timings_;
   TableAxisInternSet axis_intern_;
   TableInternSet table_intern_;
+  SlewModelsInternMap slew_models_intern_;
 
   float time_scale_;
   float cap_scale_;

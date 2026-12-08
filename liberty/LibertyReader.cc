@@ -231,8 +231,8 @@ LibertyReader::end(const LibertyGroup *group,
                    LibertyGroup *parent_group)
 {
   const std::string &type = group->type();
-  // Identical tables are shared within one port group, where an output's
-  // transition tables repeat for every related pin.
+  // Identical tables and transition models are shared within one port
+  // group, where an output's transition tables repeat for every related pin.
   const bool ends_port_group = type == "pin" || type == "bus"
                                || type == "bundle" || type == "cell"
                                || type == "scaled_cell";
@@ -241,8 +241,10 @@ LibertyReader::end(const LibertyGroup *group,
   // endLibrary), so neither group nor type is used after it.
   if (visitor)
     (this->**visitor)(group, parent_group);
-  if (ends_port_group)
+  if (ends_port_group) {
     table_intern_.clear();
+    slew_models_intern_.clear();
+  }
   group_stack_.pop_back();
 }
 
@@ -2399,13 +2401,26 @@ LibertyReader::makeTableModels(LibertyCell *cell,
                     sta::format("ocv_skewness_cell_{}", rf->to_string()),
                     rf, delay_models, GateTableModel::checkAxes);
 
-      TableModels *slew_models = new TableModels(slew_model);
+      std::shared_ptr<TableModels> slew_models =
+        std::make_shared<TableModels>(slew_model);
       readLvfModels(timing_group,
                     sta::format("ocv_sigma_{}_transition", rf->to_string()),
                     sta::format("ocv_std_dev_{}_transition", rf->to_string()),
                     sta::format("ocv_mean_shift_{}_transition", rf->to_string()),
                     sta::format("ocv_skewness_{}_transition", rf->to_string()),
-                    rf, slew_models, GateTableModel::checkAxes);
+                    rf, slew_models.get(), GateTableModel::checkAxes);
+      // Scaled cells mark their models scaled, so only a cell's own
+      // models are shared.
+      if (cell == cell_ && slew_model && !slew_models->hasStatistics()) {
+        SlewModelsKey key{slew_model->table().get(), slew_model->tblTemplate(),
+                          static_cast<int>(slew_model->scaleFactorType()),
+                          slew_model->rfIndex()};
+        auto [itr, inserted] = slew_models_intern_.try_emplace(key, slew_models);
+        if (!inserted) {
+          slew_models = itr->second;
+          slew_model = slew_models->model();
+        }
+      }
 
       ReceiverModelPtr receiver_model = readReceiverCapacitance(timing_group, rf);
       OutputWaveforms *output_waveforms = readOutputWaveforms(timing_group, rf);

@@ -106,15 +106,15 @@ public:
   void setTimingSense(TimingSense sense);
   FuncExpr *cond() const { return cond_; }
   void setCond(FuncExpr *cond);
-  const std::string &sdfCond() const { return sdf_cond_; }
+  const std::string &sdfCond() const;
   void setSdfCond(std::string_view cond);
-  const std::string &sdfCondStart() const { return sdf_cond_start_; }
+  const std::string &sdfCondStart() const;
   void setSdfCondStart(std::string_view cond);
-  const std::string &sdfCondEnd() const { return sdf_cond_end_; }
+  const std::string &sdfCondEnd() const;
   void setSdfCondEnd(std::string_view cond);
-  const std::string &modeName() const { return mode_name_; }
+  const std::string &modeName() const;
   void setModeName(std::string_view name);
-  const std::string &modeValue() const { return mode_value_; }
+  const std::string &modeValue() const;
   void setModeValue(std::string_view value);
   TimingModel *model(const RiseFall *rf) const;
   void setModel(const RiseFall *rf,
@@ -127,14 +127,21 @@ public:
   void setOcvArcDepth(float depth);
 
 protected:
+  // Most timing groups have none of these, so they are allocated on use.
+  struct Strings
+  {
+    std::string sdf_cond_;
+    std::string sdf_cond_start_;
+    std::string sdf_cond_end_;
+    std::string mode_name_;
+    std::string mode_value_;
+  };
+  Strings &strings();
+
   TimingType timing_type_;
   TimingSense timing_sense_;
   FuncExpr *cond_;
-  std::string sdf_cond_;
-  std::string sdf_cond_start_;
-  std::string sdf_cond_end_;
-  std::string mode_name_;
-  std::string mode_value_;
+  std::unique_ptr<Strings> strings_;
   float ocv_arc_depth_;
   TimingModel *models_[RiseFall::index_count];
   TimingModel *retain_models_[RiseFall::index_count];
@@ -294,8 +301,13 @@ protected:
   const Transition *to_rf_;
   unsigned index_;
   TimingModel *model_;
-  ScaledTimingModelMap *scaled_models_{nullptr};
-  ScaledTimingModelMap *scaled_retain_models_{nullptr};
+  // Scaled cells' models, only for arcs of a cell with scaled cells.
+  struct ScaledModels
+  {
+    ScaledTimingModelMap models_;
+    ScaledTimingModelMap retain_models_;
+  };
+  std::unique_ptr<ScaledModels> scaled_models_;
   std::vector<TimingArc*> scene_arcs_;
 
 private:
