@@ -673,9 +673,9 @@ TimingArc::model(const Scene *scene,
   const TimingArc *scene_arc = sceneArc(scene->libertyIndex(min_max));
   const OperatingConditions *op_cond =
     scene->sdc()->operatingConditions(min_max);
+  const ScaledModels *scaled = scene_arc->scaled_models_.get();
   // Liberty retaining_* tables are contamination delay (min).
   if (min_max == MinMax::min()) {
-    const ScaledModels *scaled = scene_arc->scaled_models_.get();
     if (scaled) {
       TimingModel *scaled_model = findKey(scaled->retain_models_, op_cond);
       if (scaled_model)
@@ -685,7 +685,6 @@ TimingArc::model(const Scene *scene,
     if (retain_model)
       return retain_model;
   }
-  const ScaledModels *scaled = scene_arc->scaled_models_.get();
   if (scaled) {
     TimingModel *scaled_model = findKey(scaled->models_, op_cond);
     if (scaled_model)
