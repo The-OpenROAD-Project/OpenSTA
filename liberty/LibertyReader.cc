@@ -110,6 +110,9 @@ size_t
 TableValueHash::operator()(const TablePtr &table) const
 {
   size_t hash = table->order();
+  hash = hash * 31 + std::hash<const TableAxis*>{}(table->axis1());
+  hash = hash * 31 + std::hash<const TableAxis*>{}(table->axis2());
+  hash = hash * 31 + std::hash<const TableAxis*>{}(table->axis3());
   if (table->order() == 0)
     hash = hash * 31 + std::bit_cast<uint32_t>(table->value(0, 0, 0));
   else if (table->order() == 1)
