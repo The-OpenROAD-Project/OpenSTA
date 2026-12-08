@@ -1291,9 +1291,6 @@ ConcreteNetwork::deleteUserPropertyValues(const Instance *inst)
   std::unique_ptr<InstanceNetIterator> net_iter(netIterator(inst));
   while (net_iter->hasNext())
     properties_->deleteUserPropertyValues(net_iter->next());
-  std::unique_ptr<InstanceChildIterator> child_iter(childIterator(inst));
-  while (child_iter->hasNext())
-    deleteUserPropertyValues(child_iter->next());
 }
 
 void
