@@ -1606,6 +1606,16 @@ Properties::clearUserPropertyValues()
   prop_values_.clear();
 }
 
+void
+Properties::deleteUserPropertyValues(const void *object)
+{
+  auto first = prop_values_.lower_bound(PropertyKey(object, ""));
+  auto last = first;
+  while (last != prop_values_.end() && last->first.object() == object)
+    last++;
+  prop_values_.erase(first, last);
+}
+
 ////////////////////////////////////////////////////////////////
 
 template<class TYPE>

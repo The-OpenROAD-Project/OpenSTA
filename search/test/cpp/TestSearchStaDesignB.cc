@@ -4593,6 +4593,31 @@ TEST_F(StaDesignTest, UserPropertyClearValues) {
   EXPECT_EQ(props->stringProperty(cell, "keep_me"), "");
 }
 
+// Deleting an instance drops its values, so an instance made later at the
+// same address does not take them.
+TEST_F(StaDesignTest, UserPropertyDeleteInstance) {
+  Properties *props = sta_->properties();
+  Network *network = sta_->cmdNetwork();
+  Instance *child = firstChildInstance(network);
+  ASSERT_NE(child, nullptr);
+  LibertyCell *lib_cell = network->libertyCell(child);
+  ASSERT_NE(lib_cell, nullptr);
+  Instance *inst = sta_->makeInstance("prop_inst", lib_cell,
+                                      network->topInstance());
+  ASSERT_NE(inst, nullptr);
+
+  props->defineProperty<Instance>("instance", "src_attr", "string");
+  props->setProperty(child, "instance", "src_attr", "kept");
+  props->setProperty(inst, "instance", "src_attr", "deleted");
+  ASSERT_EQ(props->stringProperty(inst, "src_attr"), "deleted");
+
+  const Instance *deleted = inst;
+  sta_->deleteInstance(inst);
+  // The address is only a key here; the instance is not dereferenced.
+  EXPECT_EQ(props->stringProperty(deleted, "src_attr"), "");
+  EXPECT_EQ(props->stringProperty(child, "src_attr"), "kept");
+}
+
 // Setting a property that was never declared is an error (STA-2211).
 TEST_F(StaDesignTest, UserPropertySetUndeclared) {
   Properties *props = sta_->properties();

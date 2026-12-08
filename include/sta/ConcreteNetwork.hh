@@ -261,6 +261,7 @@ protected:
   void clearImpl();
   void deleteCellNetworkViewsImpl();
   void deleteInstanceImpl(Instance *inst);
+  void deleteUserPropertyValues(const Instance *inst);
   void addLibrary(ConcreteLibrary *library);
   void setName(std::string_view name);
   void clearConstantNets();
