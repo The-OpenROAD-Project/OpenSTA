@@ -88,6 +88,7 @@ SpefReader::SpefReader(std::string_view filename,
   replace_(replace),
   scene_(scene),
   min_max_(min_max),
+  connected_nets_(network_),
   parasitics_(parasitics)
 {
   parasitics->setCouplingCapFactor(coupling_cap_factor);
@@ -412,6 +413,7 @@ void
 SpefReader::dspfBegin(Net *net,
                       SpefTriple *total_cap)
 {
+  connected_nets_.clear();
   if (net) {
     const Net *dspef_net = network_->isTopInstance(instance_) ? net : dspefNet(net);
     // Reduced models made from the network before this read are stale.
@@ -422,6 +424,8 @@ SpefReader::dspfBegin(Net *net,
     else if (replace_)
       parasitics_->clearParasiticNetwork(parasitic_, pin_cap_included_);
     net_ = net;
+    if (!keep_coupling_caps_)
+      network_->connectedNets(net_, &connected_nets_);
   }
   else {
     parasitic_ = nullptr;
@@ -457,6 +461,7 @@ SpefReader::dspfFinish()
   }
   parasitic_ = nullptr;
   net_ = nullptr;
+  connected_nets_.clear();
 }
 
 ParasiticNode *
@@ -524,6 +529,25 @@ SpefReader::findParasiticNode(std::string_view name,
   return nullptr;
 }
 
+bool
+SpefReader::connectedToNet(const ParasiticNode *node) const
+{
+  const Pin *pin = parasitics_->pin(node);
+  if (pin) {
+    const Net *net = network_->net(pin);
+    if (net == nullptr) {
+      const Term *term = network_->term(pin);
+      if (term)
+        net = network_->net(term);
+    }
+    return net && connected_nets_.contains(net);
+  }
+  else {
+    const Net *net = parasitics_->net(node, network_);
+    return net && connected_nets_.contains(net);
+  }
+}
+
 void
 SpefReader::makeCapacitor(uint32_t,
                           std::string_view node_name,
@@ -535,18 +559,6 @@ SpefReader::makeCapacitor(uint32_t,
     parasitics_->incrCap(node, cap1);
   }
   delete cap;
-}
-
-bool
-SpefReader::isConnected(const ParasiticNode *node) const
-{
-  const Pin *pin = parasitics_->pin(node);
-  if (pin)
-    return network_->isConnected(net_, pin);
-  else {
-    const Net *net = parasitics_->net(node, network_);
-    return net && (net == net_ || network_->isConnected(net, net_));
-  }
 }
 
 void
@@ -563,9 +575,9 @@ SpefReader::makeCapacitor(uint32_t id,
       parasitics_->makeCapacitor(parasitic_, id, cap1, node1, node2);
     else {
       float scaled_cap = cap1 * coupling_cap_factor_;
-      if (node1 && isConnected(node1))
+      if (node1 && connectedToNet(node1))
         parasitics_->incrCap(node1, scaled_cap);
-      if (node2 && isConnected(node2))
+      if (node2 && connectedToNet(node2))
         parasitics_->incrCap(node2, scaled_cap);
     }
   }
