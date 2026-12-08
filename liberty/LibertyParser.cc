@@ -27,10 +27,12 @@
 #include <algorithm>
 #include <cstring>
 #include <istream>
+#ifndef _WIN32
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
+#endif
 
 #include <regex>
 #include <streambuf>
@@ -135,6 +137,7 @@ parseMappedLibertyBinary(const std::string &filename,
                          Report *report)
 {
   bool mapped = false;
+#ifndef _WIN32
   int fd = ::open(filename.c_str(), O_RDONLY | O_CLOEXEC);
   if (fd >= 0) {
     struct stat st;
@@ -163,6 +166,11 @@ parseMappedLibertyBinary(const std::string &filename,
       mapped = true;
     }
   }
+#else
+  (void) filename;
+  (void) library_visitor;
+  (void) report;
+#endif
   return mapped;
 }
 

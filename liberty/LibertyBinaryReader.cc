@@ -303,22 +303,25 @@ LibertyBinaryReader::readGroup()
   std::string type = readString();
   // groupBegin takes ownership of the params (nullptr when there are none).
   LibertyAttrValueSeq *params = readValues();
-  // The body runs through the group's group_end tag.
-  require(sizeof(uint64_t));
-  uint64_t length = cursor_.readU64();
-  if (length == 0 || length > cursor_.remaining()) {
+  auto delete_params = [params] {
     if (params) {
       deleteContents(params);
       delete params;
     }
+  };
+  // The body runs through the group's group_end tag.
+  if (cursor_.remaining() < sizeof(uint64_t)) {
+    delete_params();
+    corruptError();
+  }
+  uint64_t length = cursor_.readU64();
+  if (length == 0 || length > cursor_.remaining()) {
+    delete_params();
     corruptError();
   }
   size_t end_offset = cursor_.offset() + length;
   if (parser_.visitor()->dropsGroup(type)) {
-    if (params) {
-      deleteContents(params);
-      delete params;
-    }
+    delete_params();
     cursor_.seek(end_offset);
     last_line_ = line;
     group_depth_--;

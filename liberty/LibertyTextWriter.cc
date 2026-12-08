@@ -4,9 +4,11 @@
 #include "LibertyTextWriter.hh"
 
 #include <cerrno>
+#include <charconv>
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <vector>
 
 #include "Error.hh"
 #include "LibertyFilter.hh"
@@ -31,8 +33,9 @@ appendFloat(std::string &line,
             float value)
 {
   char buffer[32];
-  int size = std::snprintf(buffer, sizeof(buffer), "%.9g", value);
-  line.append(buffer, size);
+  auto result = std::to_chars(buffer, buffer + sizeof(buffer), value,
+                              std::chars_format::general, 9);
+  line.append(buffer, result.ptr);
 }
 
 void
@@ -167,8 +170,8 @@ writeLibertyText(const char *in_filename,
   FILE *stream = std::fopen(out_filename, "w");
   if (stream == nullptr)
     throw FileNotWritable(out_filename);
-  static char buffer[1 << 20];
-  std::setvbuf(stream, buffer, _IOFBF, sizeof(buffer));
+  std::vector<char> buffer(1 << 20);
+  std::setvbuf(stream, buffer.data(), _IOFBF, buffer.size());
   try {
     LibertyTextWriter writer(stream);
     if (filter == LibertyFilter::none)
