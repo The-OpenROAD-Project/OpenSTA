@@ -1,0 +1,18 @@
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 256 lanes.
+Simulation annotated 864 pins.
+full 1T == 4T == 8T == 8T ok
+Simulation: 496 combinational cells 64 sources 865 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 256 lanes.
+Simulation annotated 864 pins.
+comb 1T == 4T == 8T == 8T ok
