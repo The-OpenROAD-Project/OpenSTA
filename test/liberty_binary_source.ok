@@ -1,4 +1,4 @@
-version: 3
+version: 4
 source file: liberty_float_as_str.lib
 source file is basename: 1
 source hash matches: 1

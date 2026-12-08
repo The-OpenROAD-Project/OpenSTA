@@ -33,7 +33,10 @@ using LibertyStringTable =
 class LibertyBinaryWriter : public LibertyGroupVisitor
 {
 public:
-  LibertyBinaryWriter(std::ostream *stream);
+  // Records are buffered and written in blocks of buffer_size bytes; the
+  // stream is at the offset the records start at.
+  LibertyBinaryWriter(std::ostream *stream,
+                      size_t buffer_size = liberty_binary_buffer_size);
   void begin(const LibertyGroup *group,
              LibertyGroup *parent_group) override;
   void end(const LibertyGroup *group,
@@ -42,6 +45,8 @@ public:
   void visitAttr(const LibertyComplexAttr *attr) override;
   void visitVariable(LibertyVariable *variable) override;
   const LibertyStringTable &stringTable() const { return string_table_; }
+  // Writes what is buffered; the stream is then at the end of the records.
+  void flush();
 
 private:
   void writeTag(LibertyBinaryTag tag);
@@ -54,12 +59,24 @@ private:
   // statement's line.
   void writeLine(int line);
   void writeVarint(uint32_t val);
+  void put(const char *bytes,
+           size_t size);
+  template <typename T>
+  void put(const T &val)
+  {
+    put(reinterpret_cast<const char*>(&val), sizeof(val));
+  }
 
   std::ostream *stream_;
+  // Records not yet written to stream_, and the file offset of the first.
+  // A group's length is patched in here when the group is small enough to
+  // still be buffered, and in the stream otherwise.
+  std::string buffer_;
+  uint64_t buffer_offset_;
+  // File offset of the length of each open group.
+  std::vector<uint64_t> length_offsets_;
+  size_t buffer_size_;
   LibertyStringTable string_table_;
-  // Open group nesting depth; used to free top-level group subtrees once
-  // serialized so large libraries don't accumulate in memory.
-  int depth_ = 0;
   // Line of the previous statement, for delta encoding.
   int last_line_ = 0;
 };
@@ -67,6 +84,7 @@ private:
 void
 writeLibertyBinary(const char *in_filename,
                    const char *out_filename,
-                   Report *report);
+                   Report *report,
+                   size_t buffer_size = liberty_binary_buffer_size);
 
 } // namespace sta

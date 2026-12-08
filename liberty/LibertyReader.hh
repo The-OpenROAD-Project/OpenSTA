@@ -26,6 +26,8 @@
 
 #include <string_view>
 
+#include "LibertyClass.hh"
+
 namespace sta {
 
 class Network;
@@ -34,6 +36,7 @@ class LibertyLibrary;
 LibertyLibrary *
 readLibertyFile(std::string_view filename,
                 bool infer_latches,
-                Network *network);
+                Network *network,
+                LibertyFilter filter = LibertyFilter::none);
 
 } // namespace sta

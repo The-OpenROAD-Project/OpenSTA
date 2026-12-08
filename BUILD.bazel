@@ -404,6 +404,8 @@ cc_library(
         "liberty/LibertyBuilder.hh",
         "liberty/LibertyBinaryReader.hh",
         "liberty/LibertyBinaryWriter.hh",
+        "liberty/LibertyFilter.hh",
+        "liberty/LibertyTextWriter.hh",
         # Needed by openroad/dbSta's DmpCeff-based delay calculator and its
         # training data generator.
         "dcalc/DmpCeff.hh",
@@ -455,6 +457,24 @@ cc_test(
     name = "TestDmpAccuracy",
     size = "small",
     srcs = ["dcalc/test/cpp/TestDmpAccuracy.cc"],
+    features = ["-use_header_modules"],
+    includes = [
+        ".",
+        "include/sta",
+    ],
+    deps = [
+        ":config",
+        ":opensta_lib",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@tcl_lang//:tcl",
+    ],
+)
+
+cc_test(
+    name = "TestLibertyBinaryWriter",
+    size = "small",
+    srcs = ["liberty/test/cpp/TestLibertyBinaryWriter.cc"],
     features = ["-use_header_modules"],
     includes = [
         ".",

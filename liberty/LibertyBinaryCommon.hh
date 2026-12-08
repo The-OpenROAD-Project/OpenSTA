@@ -26,7 +26,13 @@ constexpr size_t liberty_binary_magic_size = sizeof(liberty_binary_magic) - 1;
 // 3: the header records the source filename and the FNV-1a 64-bit hash of its
 //    bytes, for traceability. Older writers stored an absolute path; new writers
 //    store only the basename. The field encoding is unchanged.
-constexpr uint32_t liberty_binary_version = 3;
+// Version 4: each group's params are followed by the byte length of its
+// body (u64, through its group_end tag), so a reader can skip a group, and
+// the line of the statement after a group is a delta from the group's line.
+constexpr uint32_t liberty_binary_version = 4;
+// The writer's buffer: a group that ends within it has its length patched
+// in memory, a larger one in the file.
+constexpr size_t liberty_binary_buffer_size = 64 << 20;
 
 // FNV-1a 64-bit hash of the source file's bytes as stored on disk (compressed
 // when it is gzipped), so a .blib can be traced to the exact file it came from.

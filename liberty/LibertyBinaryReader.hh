@@ -65,6 +65,13 @@ public:
 
   // Errors on a malformed file rather than returning.
   void read(std::istream *stream);
+  // Reads a file's bytes in place, so a group the visitor drops is never
+  // touched (an mmap of a file costs no memory for the pages it skips).
+  // With mapped, data is an mmap whose pages behind the cursor are given
+  // back as it reads, so the file is never resident at once.
+  void read(const char *data,
+            size_t size,
+            bool mapped = false);
   // Parses the header at the cursor and returns the string table offset.
   // Errors on a bad magic, another version or a truncated header.
   static uint64_t readHeader(BinaryCursor &cursor,
@@ -75,7 +82,8 @@ public:
 private:
   // Walk the binary stream, driving the parser's builder methods so the
   // group/attribute ownership and visitor dispatch match the text reader.
-  void readStatements();
+  // Statements of the open group, whose body ends at end_offset.
+  void readStatements(size_t end_offset);
   void readGroup();
   void readSimpleAttr();
   void readComplexAttr();
@@ -97,6 +105,7 @@ private:
   LibertyAttrValueSeq *readValues();
   // Error unless bytes remain before the end of the buffer.
   void require(size_t bytes);
+  void releaseConsumed();
   // Report::error throws, so these do not return.
   void corruptError();
   static void corruptError(std::string_view filename,
@@ -108,6 +117,9 @@ private:
   LibertyParser parser_;
   BinaryCursor cursor_;
   std::vector<std::string> string_table_;
+  // The mapped file, and how much of it has been given back.
+  const char *map_base_ = nullptr;
+  size_t map_released_ = 0;
   // Nesting depth of the group being read.
   int group_depth_ = 0;
   // Line of the previous statement; statement lines are stored as deltas.

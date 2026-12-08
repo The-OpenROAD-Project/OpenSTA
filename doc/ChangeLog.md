@@ -3,6 +3,22 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/08
+
+read_liberty -filter interface|drive reads part of a library, dropping
+the rest as it is parsed, from text or binary liberty. interface keeps
+the cells, buses, bundles and pins with their attributes; drive adds the
+timing groups that are not combinational and, of each pin's
+combinational arcs, the first of each timing_type.
+
+write_liberty_text [-filter interface|drive|full] in_filename out_filename
+writes a Liberty or binary liberty file as Liberty text as it is parsed,
+without loading it as a library.
+
+Binary liberty files are now version 4. Files written by earlier
+versions are rejected with error 1902; regenerate them with
+write_liberty_binary.
+
 ## 2026/11/21
 
 The cmake build no longer enables tclreadline by default because

@@ -44,6 +44,7 @@
 #include "LibExprReader.hh"
 #include "Liberty.hh"
 #include "LibertyBuilder.hh"
+#include "LibertyFilter.hh"
 #include "LibertyClass.hh"
 #include "LibertyParser.hh"
 #include "LibertyReaderPvt.hh"
@@ -75,10 +76,11 @@ scaleFloats(FloatSeq &floats,
 LibertyLibrary *
 readLibertyFile(std::string_view filename,
                 bool infer_latches,
-                Network *network)
+                Network *network,
+                LibertyFilter filter)
 {
   LibertyReader reader(filename, infer_latches, network);
-  return reader.readLibertyFile(filename);
+  return reader.readLibertyFile(filename, filter);
 }
 
 LibertyReader::LibertyReader(std::string_view filename,
@@ -95,10 +97,16 @@ LibertyReader::LibertyReader(std::string_view filename,
 }
 
 LibertyLibrary *
-LibertyReader::readLibertyFile(std::string_view filename)
+LibertyReader::readLibertyFile(std::string_view filename,
+                               LibertyFilter filter)
 {
   //::LibertyParse_debug = 1;
-  parseLibertyFile(filename, this, report_);
+  if (filter == LibertyFilter::none)
+    parseLibertyFile(filename, this, report_);
+  else {
+    LibertyFilterVisitor filter_visitor(filter, this);
+    parseLibertyFile(filename, &filter_visitor, report_);
+  }
   return library_;
 }
 

@@ -765,10 +765,11 @@ Sta::setCurrentInstance(Instance *inst)
 
 LibertyLibrary *
 Sta::readLiberty(std::string_view filename,
-                 bool infer_latches)
+                 bool infer_latches,
+                 LibertyFilter filter)
 {
   Stats stats(debug_, report_);
-  LibertyLibrary *library = readLibertyFile(filename, infer_latches);
+  LibertyLibrary *library = readLibertyFile(filename, infer_latches, filter);
   if (library
       // The default library is the first library read.
       // This corresponds to a link_path of '*'.
@@ -783,9 +784,11 @@ Sta::readLiberty(std::string_view filename,
 
 LibertyLibrary *
 Sta::readLibertyFile(std::string_view filename,
-                     bool infer_latches)
+                     bool infer_latches,
+                     LibertyFilter filter)
 {
-  LibertyLibrary *liberty = sta::readLibertyFile(filename, infer_latches, network_);
+  LibertyLibrary *liberty = sta::readLibertyFile(filename, infer_latches,
+                                                 network_, filter);
   if (liberty) {
     if (cmd_scene_->name() == "default") {
       for (const MinMax *min_max : MinMax::range())

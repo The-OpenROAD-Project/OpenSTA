@@ -31,6 +31,19 @@ proc insert_blib_records { blib_file records name } {
   binary scan [string range $bytes $table_offset [expr { $table_offset + 3 }]] iu string_count
   # The library's end tag and the EOF tag come just before the string table.
   set insert_offset [expr { $table_offset - 2 }]
+  # The library's body length is the u64 that reaches through its end tag.
+  set body_end [expr { $table_offset - 1 }]
+  set length_location -1
+  for {set p [expr { 32 + $path_length }]} {$p < $insert_offset} {incr p} {
+    binary scan [string range $bytes $p [expr { $p + 7 }]] wu length
+    if { $p + 8 + $length == $body_end } {
+      set length_location $p
+      break
+    }
+  }
+  if { $length_location < 0 } { error "no library body length in $blib_file" }
+  set length [expr { $length + [string length $records] }]
+  set bytes [string replace $bytes $length_location [expr { $length_location + 7 }] [binary format wu $length]]
   set bytes "[string range $bytes 0 [expr { $insert_offset - 1 }]]$records[string range $bytes $insert_offset end]"
   incr table_offset [string length $records]
   set bytes [string replace $bytes $offset_location [expr { $offset_location + 7 }] [binary format wu $table_offset]]
@@ -185,10 +198,19 @@ foreach depth {1001 100000 1000} {
   # type before the library's end tag. The library itself counts as the first
   # nesting level.
   set group_type_index [blib_next_string_index $depth_blib]
+  # Each group's begin record ends with its body's length: the groups
+  # inside it and the end tags.
   set group_begin [binary format ccc 1 0 1]
   append group_begin [binary format iu $group_type_index] [binary format iu 0]
-  set nested [string repeat $group_begin [expr { $depth - 1 }]]
-  append nested [string repeat [binary format c 2] [expr { $depth - 1 }]]
+  set begin_size [expr { [string length $group_begin] + 8 }]
+  set groups [expr { $depth - 1 }]
+  set nested ""
+  for {set k 0} {$k < $groups} {incr k} {
+    set inner [expr { $groups - 1 - $k }]
+    append nested $group_begin \
+      [binary format wu [expr { $inner * $begin_size + $inner + 1 }]]
+  }
+  append nested [string repeat [binary format c 2] $groups]
   if { $depth == 1000 } { append nested $nested }
   insert_blib_records $depth_blib $nested ignored_depth_group
 

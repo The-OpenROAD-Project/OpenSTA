@@ -27,6 +27,11 @@
 #include <algorithm>
 #include <cstring>
 #include <istream>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+
 #include <regex>
 #include <streambuf>
 #include <string>
@@ -122,19 +127,60 @@ parseLibertyStream(std::istream *stream,
 }
 // ---- OpenROAD fork: binary liberty support (end) ----
 
+// A binary liberty file that is not compressed is read in place from an
+// mmap, so its memory is the pages read, not the file.
+static bool
+parseMappedLibertyBinary(const std::string &filename,
+                         LibertyGroupVisitor *library_visitor,
+                         Report *report)
+{
+  bool mapped = false;
+  int fd = ::open(filename.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd >= 0) {
+    struct stat st;
+    char magic[liberty_binary_magic_size];
+    void *data = MAP_FAILED;
+    size_t size = 0;
+    if (::fstat(fd, &st) == 0 && S_ISREG(st.st_mode)
+        && st.st_size >= static_cast<off_t>(liberty_binary_magic_size)
+        && ::pread(fd, magic, sizeof(magic), 0) == sizeof(magic)
+        && std::string_view(magic, sizeof(magic)) == liberty_binary_magic) {
+      size = st.st_size;
+      data = ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    }
+    ::close(fd);
+    if (data != MAP_FAILED) {
+      ::madvise(data, size, MADV_SEQUENTIAL);
+      try {
+        LibertyBinaryReader bin_reader(library_visitor, filename, report);
+        bin_reader.read(static_cast<const char*>(data), size, true);
+      }
+      catch (...) {
+        ::munmap(data, size);
+        throw;
+      }
+      ::munmap(data, size);
+      mapped = true;
+    }
+  }
+  return mapped;
+}
+
 void
 parseLibertyFile(std::string_view filename,
                  LibertyGroupVisitor *library_visitor,
                  Report *report)
 {
   std::string fn(filename);
-  gzstream::igzstream stream(fn.c_str());
-  if (stream.is_open()) {
-    // OpenROAD fork: binary liberty support.
-    parseLibertyStream(&stream, filename, library_visitor, report);
+  if (!parseMappedLibertyBinary(fn, library_visitor, report)) {
+    gzstream::igzstream stream(fn.c_str());
+    if (stream.is_open()) {
+      // OpenROAD fork: binary liberty support.
+      parseLibertyStream(&stream, filename, library_visitor, report);
+    }
+    else
+      throw FileNotReadable(filename);
   }
-  else
-    throw FileNotReadable(filename);
 }
 
 LibertyParser::LibertyParser(std::string_view filename,

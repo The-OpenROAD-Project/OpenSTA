@@ -107,6 +107,9 @@ const int scale_factor_type_count = static_cast<int>(ScaleFactorType::unknown) +
 // Enough bits to hold a ScaleFactorType enum.
 const int scale_factor_bits = 4;
 
+// OpenROAD fork: what a filtered read keeps of a library (LibertyFilter.hh).
+enum class LibertyFilter { none, interface, drive };
+
 enum class WireloadTree { worst_case, best_case, balanced, unknown };
 
 enum class WireloadMode { top, enclosed, segmented, unknown };

@@ -191,7 +191,8 @@ public:
   // ---- OpenROAD fork: analysis_corner support (end) ----
 
   virtual LibertyLibrary *readLiberty(std::string_view filename,
-                                      bool infer_latches);
+                                      bool infer_latches,
+                                      LibertyFilter filter = LibertyFilter::none);
   bool readVerilog(std::string_view filename);
   // Network readers call this to notify the Sta to delete any previously
   // linked network.
@@ -1707,7 +1708,8 @@ protected:
   NetworkEdit *networkCmdEdit();
 
   LibertyLibrary *readLibertyFile(std::string_view filename,
-                                  bool infer_latches);
+                                  bool infer_latches,
+                                  LibertyFilter filter = LibertyFilter::none);
   void delayCalcPreamble();
   void delaysInvalidFrom(const Port *port);
   void delaysInvalidFromFanin(const Port *port);

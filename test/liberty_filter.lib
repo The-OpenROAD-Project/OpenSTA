@@ -1,0 +1,161 @@
+library (liberty_filter) {
+  delay_model : table_lookup;
+  time_unit : "1ps";
+  capacitive_load_unit (1, ff);
+  voltage_unit : "1V";
+  current_unit : "1mA";
+  leakage_power_unit : "1nW";
+  pulling_resistance_unit : "1kohm";
+  nom_voltage : 0.7;
+  input_threshold_pct_rise : 50;
+  input_threshold_pct_fall : 50;
+  output_threshold_pct_rise : 50;
+  output_threshold_pct_fall : 50;
+  slew_lower_threshold_pct_rise : 10;
+  slew_lower_threshold_pct_fall : 10;
+  slew_upper_threshold_pct_rise : 90;
+  slew_upper_threshold_pct_fall : 90;
+  lu_table_template (tbl_2x2) {
+    variable_1 : input_net_transition;
+    variable_2 : total_output_net_capacitance;
+    index_1 ("10, 20");
+    index_2 ("1, 2");
+  }
+  lu_table_template (chk_2x2) {
+    variable_1 : related_pin_transition;
+    variable_2 : constrained_pin_transition;
+    index_1 ("10, 20");
+    index_2 ("10, 20");
+  }
+  type (bus4) {
+    base_type : array;
+    data_type : bit;
+    bit_width : 4;
+    bit_from : 3;
+    bit_to : 0;
+  }
+  cell (block) {
+    area : 123.5;
+    is_macro_cell : true;
+    leakage_power () {
+      value : 1.5;
+    }
+    pin (clk) {
+      direction : input;
+      clock : true;
+      capacitance : 1.25;
+      timing () {
+        timing_type : min_clock_tree_path;
+        timing_sense : positive_unate;
+        cell_rise (scalar) { values ("30"); }
+        cell_fall (scalar) { values ("31"); }
+      }
+      timing () {
+        timing_type : max_clock_tree_path;
+        timing_sense : positive_unate;
+        cell_rise (scalar) { values ("40"); }
+        cell_fall (scalar) { values ("41"); }
+      }
+      internal_power () {
+        rise_power (scalar) { values ("0.5"); }
+        fall_power (scalar) { values ("0.5"); }
+      }
+    }
+    pin (a) {
+      direction : input;
+      capacitance : 0.5;
+      max_transition : 320;
+      timing () {
+        related_pin : "clk";
+        timing_type : setup_rising;
+        rise_constraint (chk_2x2) { values ("1, 2", "3, 4"); }
+        fall_constraint (chk_2x2) { values ("1, 2", "3, 4"); }
+      }
+      timing () {
+        related_pin : "clk";
+        timing_type : hold_rising;
+        rise_constraint (chk_2x2) { values ("5, 6", "7, 8"); }
+        fall_constraint (chk_2x2) { values ("5, 6", "7, 8"); }
+      }
+    }
+    pin (b) {
+      direction : input;
+      capacitance : 0.75;
+    }
+    bus (d) {
+      bus_type : bus4;
+      direction : input;
+      capacitance : 0.6;
+      timing () {
+        related_pin : "clk";
+        timing_type : setup_rising;
+        rise_constraint (chk_2x2) { values ("9, 10", "11, 12"); }
+        fall_constraint (chk_2x2) { values ("9, 10", "11, 12"); }
+      }
+    }
+    pin (y) {
+      direction : output;
+      max_capacitance : 64;
+      function : "(a&b)";
+      timing () {
+        related_pin : "clk";
+        timing_type : rising_edge;
+        timing_sense : non_unate;
+        cell_rise (tbl_2x2) { values ("50, 60", "70, 80"); }
+        cell_fall (tbl_2x2) { values ("51, 61", "71, 81"); }
+        rise_transition (tbl_2x2) { values ("5, 6", "7, 8"); }
+        fall_transition (tbl_2x2) { values ("5, 6", "7, 8"); }
+      }
+      timing () {
+        related_pin : "a";
+        timing_sense : positive_unate;
+        cell_rise (tbl_2x2) { values ("10, 20", "30, 40"); }
+        cell_fall (tbl_2x2) { values ("11, 21", "31, 41"); }
+        rise_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+        fall_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+      }
+      timing () {
+        related_pin : "b";
+        timing_type : combinational;
+        timing_sense : positive_unate;
+        cell_rise (tbl_2x2) { values ("12, 22", "32, 42"); }
+        cell_fall (tbl_2x2) { values ("13, 23", "33, 43"); }
+        rise_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+        fall_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+      }
+      timing () {
+        related_pin : "d[0]";
+        timing_sense : positive_unate;
+        timing_type : combinational;
+        cell_rise (tbl_2x2) { values ("14, 24", "34, 44"); }
+        cell_fall (tbl_2x2) { values ("15, 25", "35, 45"); }
+        rise_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+        fall_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+      }
+      timing () {
+        related_pin : "d[1]";
+        timing_type : combinational_rise;
+        timing_sense : positive_unate;
+        cell_rise (tbl_2x2) { values ("16, 26", "36, 46"); }
+        rise_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+      }
+      internal_power () {
+        related_pin : "a";
+        rise_power (scalar) { values ("0.25"); }
+        fall_power (scalar) { values ("0.25"); }
+      }
+    }
+    pin (z) {
+      direction : output;
+      timing () {
+        related_pin : "b";
+        timing_type : combinational;
+        timing_sense : negative_unate;
+        cell_rise (tbl_2x2) { values ("17, 27", "37, 47"); }
+        cell_fall (tbl_2x2) { values ("18, 28", "38, 48"); }
+        rise_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+        fall_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+      }
+    }
+  }
+}
