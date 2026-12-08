@@ -25,6 +25,7 @@
 #pragma once
 
 #include <map>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -69,6 +70,8 @@ class CheckMaxSkews;
 class PatternMatch;
 class CheckPeriods;
 class LibertyReader;
+class LibertyPrivateRead;
+class ConcreteNetwork;
 class SearchPred;
 class Scene;
 class ClkSkews;
@@ -81,6 +84,7 @@ class DelayNoise;
 
 using ModeNameMap = std::map<std::string, Mode*, std::less<>>;
 using SceneNameMap = std::map<std::string, Scene*>;
+using LibertyPrivateReadSeq = std::vector<std::unique_ptr<LibertyPrivateRead>>;
 using SlowDrvrIterator = Iterator<Instance*>;
 using CheckError = StringSeq;
 using CheckErrorSeq = std::vector<CheckError*>;
@@ -192,6 +196,10 @@ public:
 
   virtual LibertyLibrary *readLiberty(std::string_view filename,
                                       bool infer_latches);
+  // readLiberty of each file in turn, with the binary liberty files parsed
+  // at the same time on up to threadCount() threads.
+  LibertyLibrarySeq readLibertyFiles(const StringSeq &filenames,
+                                     bool infer_latches);
   bool readVerilog(std::string_view filename);
   // Network readers call this to notify the Sta to delete any previously
   // linked network.
@@ -1708,6 +1716,13 @@ protected:
 
   LibertyLibrary *readLibertyFile(std::string_view filename,
                                   bool infer_latches);
+  void readLibertyFilesParallel(const StringSeq &filenames,
+                                bool infer_latches,
+                                LibertyPrivateReadSeq &reads,
+                                size_t thread_count,
+                                ConcreteNetwork *network,
+                                LibertyLibrarySeq &libraries);
+  void readLibertyFinish(LibertyLibrary *liberty);
   void delayCalcPreamble();
   void delaysInvalidFrom(const Port *port);
   void delaysInvalidFromFanin(const Port *port);

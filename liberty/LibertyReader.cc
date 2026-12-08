@@ -26,14 +26,17 @@
 
 #include <cctype>
 #include <cstdlib>
+#include <fstream>
 #include <functional>
 #include <memory>
 #include <set>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <utility>
 
 #include "ConcreteLibrary.hh"
+#include "ConcreteNetwork.hh"
 #include "ContainerHelpers.hh"
 #include "Debug.hh"
 #include "EnumNameMap.hh"
@@ -45,6 +48,7 @@
 #include "Liberty.hh"
 #include "LibertyBuilder.hh"
 #include "LibertyClass.hh"
+#include "LibertyBinaryCommon.hh"
 #include "LibertyParser.hh"
 #include "LibertyReaderPvt.hh"
 #include "LinearModel.hh"
@@ -81,6 +85,254 @@ readLibertyFile(std::string_view filename,
   return reader.readLibertyFile(filename);
 }
 
+bool
+isLibertyBinaryFile(std::string_view filename)
+{
+  std::ifstream stream{std::string(filename), std::ios::binary};
+  char magic[liberty_binary_magic_size];
+  return stream.read(magic, sizeof(magic))
+    && std::string_view(magic, sizeof(magic)) == liberty_binary_magic;
+}
+
+LibertyMessageBuffer::LibertyMessageBuffer(Report *default_report)
+{
+  default_ = default_report;
+}
+
+void
+LibertyMessageBuffer::reportLine(const std::string &line)
+{
+  messages_.push_back({LibertyMessageKind::line, 0, {}, 0, line});
+}
+
+void
+LibertyMessageBuffer::reportBlankLine()
+{
+  messages_.push_back({LibertyMessageKind::blank_line, 0, {}, 0, {}});
+}
+
+void
+LibertyMessageBuffer::reportMsg(const std::string &formatted_msg)
+{
+  messages_.push_back({LibertyMessageKind::msg, 0, {}, 0, formatted_msg});
+}
+
+void
+LibertyMessageBuffer::warnMsg(int id,
+                              const std::string &formatted_msg)
+{
+  messages_.push_back({LibertyMessageKind::warn, id, {}, 0, formatted_msg});
+}
+
+void
+LibertyMessageBuffer::fileWarnMsg(int id,
+                                  std::string_view filename,
+                                  int line,
+                                  const std::string &formatted_msg)
+{
+  messages_.push_back({LibertyMessageKind::file_warn, id, std::string(filename),
+                       line, formatted_msg});
+}
+
+void
+LibertyMessageBuffer::errorMsg(int id,
+                               const std::string &formatted_msg)
+{
+  failed_ = true;
+  Report::errorMsg(id, formatted_msg);
+}
+
+void
+LibertyMessageBuffer::fileErrorMsg(int id,
+                                   std::string_view filename,
+                                   int line,
+                                   const std::string &formatted_msg)
+{
+  failed_ = true;
+  Report::fileErrorMsg(id, filename, line, formatted_msg);
+}
+
+void
+LibertyMessageBuffer::criticalMsg(int id,
+                                  const std::string &formatted_msg)
+{
+  failed_ = true;
+  Report::errorMsg(id, formatted_msg);
+}
+
+void
+LibertyMessageBuffer::fileCriticalMsg(int id,
+                                      std::string_view filename,
+                                      int line,
+                                      const std::string &formatted_msg)
+{
+  failed_ = true;
+  Report::fileErrorMsg(id, filename, line, formatted_msg);
+}
+
+size_t
+LibertyMessageBuffer::printString(const char *buffer,
+                                  size_t length)
+{
+  messages_.push_back({LibertyMessageKind::print, 0, {}, 0,
+                       std::string(buffer, length)});
+  return length;
+}
+
+void
+LibertyMessageBuffer::libraryExists(std::string_view filename,
+                                    int line,
+                                    std::string_view name)
+{
+  messages_.push_back({LibertyMessageKind::library_exists, 1140,
+                       std::string(filename), line, std::string(name)});
+}
+
+void
+LibertyMessageBuffer::report(Report *report,
+                             Network *network) const
+{
+  for (const LibertyMessage &msg : messages_) {
+    switch (msg.kind) {
+    case LibertyMessageKind::line:
+      report->reportLine(msg.text);
+      break;
+    case LibertyMessageKind::blank_line:
+      report->reportBlankLine();
+      break;
+    case LibertyMessageKind::msg:
+      report->reportMsg(msg.text);
+      break;
+    case LibertyMessageKind::warn:
+      if (!report->isSuppressed(msg.id))
+        report->warnMsg(msg.id, msg.text);
+      break;
+    case LibertyMessageKind::file_warn:
+      if (!report->isSuppressed(msg.id))
+        report->fileWarnMsg(msg.id, msg.filename, msg.line, msg.text);
+      break;
+    case LibertyMessageKind::print:
+      report->printString(msg.text.data(), msg.text.size());
+      break;
+    case LibertyMessageKind::library_exists:
+      if (network->findLiberty(msg.text))
+        report->fileWarn(msg.id, msg.filename, msg.line,
+                         "library {} already exists.", msg.text);
+      break;
+    }
+  }
+}
+
+LibertyPrivateRead::LibertyPrivateRead(std::string_view filename,
+                                       bool infer_latches,
+                                       Debug *debug) :
+  filename_(filename),
+  infer_latches_(infer_latches),
+  debug_(debug),
+  messages_(std::make_unique<LibertyMessageBuffer>())
+{
+}
+
+LibertyPrivateRead::~LibertyPrivateRead()
+{
+  // A library left by a failed parse may be incomplete.
+  if (parsed_)
+    delete library_;
+}
+
+void
+LibertyPrivateRead::parse()
+{
+  ObjectId *prev_counter =
+    ConcreteNetwork::setThreadObjectIdCounter(&id_count_);
+  try {
+    LibertyReader reader(filename_, infer_latches_, debug_, messages_.get());
+    library_ = reader.readLibertyFile(filename_);
+    parsed_ = library_ != nullptr && !messages_->failed();
+  }
+  catch (...) {
+    parsed_ = false;
+  }
+  ConcreteNetwork::setThreadObjectIdCounter(prev_counter);
+}
+
+static void
+privatePortObjects(ConcretePort *port,
+                   std::vector<ConcretePort*> &ports,
+                   std::unordered_set<const ConcretePort*> &visited)
+{
+  if (visited.insert(port).second) {
+    ports.push_back(port);
+    ConcretePortSeq *members = port->memberPorts();
+    if (members) {
+      for (ConcretePort *member : *members)
+        privatePortObjects(member, ports, visited);
+    }
+  }
+}
+
+static void
+privateCellObjects(LibertyCell *cell,
+                   std::vector<ConcreteCell*> &cells,
+                   std::vector<ConcretePort*> &ports)
+{
+  cells.push_back(cell);
+  std::unordered_set<const ConcretePort*> visited;
+  std::unique_ptr<ConcreteCellPortIterator> port_iter(cell->portIterator());
+  while (port_iter->hasNext())
+    privatePortObjects(port_iter->next(), ports, visited);
+  TestCell *test_cell = cell->testCell();
+  if (test_cell)
+    privateCellObjects(test_cell, cells, ports);
+}
+
+LibertyLibrary *
+LibertyPrivateRead::finish(ConcreteNetwork *network,
+                           Report *report)
+{
+  LibertyLibrary *library = nullptr;
+  if (parsed_) {
+    std::vector<ConcreteCell*> cells;
+    std::vector<ConcretePort*> ports;
+    std::unique_ptr<ConcreteLibraryCellIterator>
+      cell_iter(library_->cellIterator());
+    while (cell_iter->hasNext())
+      privateCellObjects(static_cast<LibertyCell*>(cell_iter->next()), cells,
+                         ports);
+    // Every id the parse took must belong to exactly one object found here,
+    // or the ids cannot be made those of a read on this thread.
+    std::vector<bool> taken(id_count_, false);
+    auto take = [&](ObjectId id) {
+      bool free = id < id_count_ && !taken[id];
+      if (free)
+        taken[id] = true;
+      return free;
+    };
+    bool complete = take(library_->id());
+    for (ConcreteCell *cell : cells)
+      complete &= take(cell->id());
+    for (ConcretePort *port : ports)
+      complete &= take(port->id());
+    complete &= 1 + cells.size() + ports.size() == id_count_;
+    if (complete) {
+      ObjectId first = ConcreteNetwork::reserveObjectIds(id_count_);
+      library_->setId(library_->id() + first);
+      for (ConcreteCell *cell : cells)
+        cell->setId(cell->id() + first);
+      for (ConcretePort *port : ports)
+        port->setId(port->id() + first);
+      messages_->report(report, network);
+      network->addLibertyLibrary(library_);
+      library = library_;
+      library_ = nullptr;
+    }
+    else
+      report->warn(1186, "{} is read again on one thread: its parse made"
+                   " objects the parallel read does not number.", filename_);
+  }
+  return library;
+}
+
 LibertyReader::LibertyReader(std::string_view filename,
                              bool infer_latches,
                              Network *network) :
@@ -89,6 +341,21 @@ LibertyReader::LibertyReader(std::string_view filename,
   report_(network->report()),
   debug_(network->debug()),
   network_(network),
+  builder_(debug_, report_)
+{
+  defineVisitors();
+}
+
+LibertyReader::LibertyReader(std::string_view filename,
+                             bool infer_latches,
+                             Debug *debug,
+                             LibertyMessageBuffer *messages) :
+  filename_(filename),
+  infer_latches_(infer_latches),
+  report_(messages),
+  debug_(debug),
+  network_(nullptr),
+  messages_(messages),
   builder_(debug_, report_)
 {
   defineVisitors();
@@ -277,12 +544,18 @@ LibertyReader::makeLibrary(const LibertyGroup *library_group)
 {
   if (library_group->hasFirstParam()) {
     const std::string &lib_name = library_group->firstParam();
-    LibertyLibrary *library = network_->findLiberty(lib_name);
-    if (library)
-      warn(1140, library_group, "library {} already exists.", lib_name);
-    // Make a new library even if a library with the same name exists.
-    // Both libraries may be accessed by min/max analysis points.
-    library_ = network_->makeLibertyLibrary(lib_name, filename_);
+    if (network_) {
+      LibertyLibrary *library = network_->findLiberty(lib_name);
+      if (library)
+        warn(1140, library_group, "library {} already exists.", lib_name);
+      // Make a new library even if a library with the same name exists.
+      // Both libraries may be accessed by min/max analysis points.
+      library_ = network_->makeLibertyLibrary(lib_name, filename_);
+    }
+    else {
+      messages_->libraryExists(filename_, library_group->line(), lib_name);
+      library_ = new LibertyLibrary(lib_name, filename_);
+    }
     // 1ns default
     time_scale_ = 1E-9F;
     // 1ohm default

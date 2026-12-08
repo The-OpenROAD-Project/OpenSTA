@@ -18,6 +18,7 @@ macro(sta_cpp_test name)
 endmacro()
 
 sta_cpp_test(TestLibertyClasses)
+sta_cpp_test(TestLibertyParallelRead)
 sta_cpp_test(TestLibertyStaBasics)
 sta_cpp_test(TestLibertyStaBasicsB)
 sta_cpp_test(TestLibertyStaCallbacks)
@@ -26,6 +27,7 @@ sta_cpp_test(TestLibertyStaCallbacks)
 add_custom_target(TestLiberty
   DEPENDS
     TestLibertyClasses
+    TestLibertyParallelRead
     TestLibertyStaBasics
     TestLibertyStaBasicsB
     TestLibertyStaCallbacks

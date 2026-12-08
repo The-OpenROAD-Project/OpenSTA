@@ -3,6 +3,17 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/08
+
+The read_liberty command takes several files. They are read in the
+order given, as one read_liberty each would read them, with the binary
+liberty files among them parsed at the same time on up to
+set_thread_count threads.
+
+```tcl
+read_liberty block1.blib block2.blib block3.blib
+```
+
 ## 2026/11/21
 
 The cmake build no longer enables tclreadline by default because

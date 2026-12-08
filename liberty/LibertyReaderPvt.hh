@@ -56,6 +56,69 @@ class PortNameBitIterator;
 class TimingArcBuilder;
 class OutputWaveform;
 
+enum class LibertyMessageKind {
+  line,
+  blank_line,
+  msg,
+  warn,
+  file_warn,
+  print,
+  library_exists
+};
+
+class LibertyMessage
+{
+public:
+  LibertyMessageKind kind;
+  int id;
+  std::string filename;
+  int line;
+  std::string text;
+};
+
+// The messages of a liberty file parsed on another thread, reported later
+// as they would have been.
+class LibertyMessageBuffer : public Report
+{
+public:
+  LibertyMessageBuffer(Report *default_report = Report::defaultReport());
+  void reportLine(const std::string &line) override;
+  void reportBlankLine() override;
+  void reportMsg(const std::string &formatted_msg) override;
+  void warnMsg(int id,
+               const std::string &formatted_msg) override;
+  void fileWarnMsg(int id,
+                   std::string_view filename,
+                   int line,
+                   const std::string &formatted_msg) override;
+  void errorMsg(int id,
+                const std::string &formatted_msg) override;
+  void fileErrorMsg(int id,
+                    std::string_view filename,
+                    int line,
+                    const std::string &formatted_msg) override;
+  void criticalMsg(int id,
+                   const std::string &formatted_msg) override;
+  void fileCriticalMsg(int id,
+                       std::string_view filename,
+                       int line,
+                       const std::string &formatted_msg) override;
+  size_t printString(const char *buffer,
+                     size_t length) override;
+  // Warning 1140, if a library named name exists when the messages are
+  // reported.
+  void libraryExists(std::string_view filename,
+                     int line,
+                     std::string_view name);
+  bool failed() const { return failed_; }
+  void report(Report *report,
+              Network *network) const;
+
+private:
+  std::vector<LibertyMessage> messages_;
+  bool failed_{false};
+};
+
 using LibraryGroupVisitor = void (LibertyReader::*)(const LibertyGroup *group,
                                                     LibertyGroup *parent_group);
 using LibraryGroupVisitorMap = std::unordered_map<std::string, LibraryGroupVisitor>;
@@ -69,6 +132,11 @@ public:
   LibertyReader(std::string_view filename,
                 bool infer_latches,
                 Network *network);
+  // The library is made outside any network and messages go to messages.
+  LibertyReader(std::string_view filename,
+                bool infer_latches,
+                Debug *debug,
+                LibertyMessageBuffer *messages);
   LibertyLibrary *readLibertyFile(std::string_view filename);
   LibertyLibrary *library() { return library_; }
   const LibertyLibrary *library() const { return library_; }
@@ -525,6 +593,7 @@ protected:
   Report *report_;
   Debug *debug_;
   Network *network_;
+  LibertyMessageBuffer *messages_{nullptr};
   LibertyBuilder builder_;
   LibertyVariableMap var_map_;
   LibertyLibrary *library_{nullptr};

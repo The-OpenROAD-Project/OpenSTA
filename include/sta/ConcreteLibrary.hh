@@ -62,6 +62,7 @@ public:
   virtual ~ConcreteLibrary();
   const std::string &name() const { return name_; }
   ObjectId id() const { return id_; }
+  void setId(ObjectId id) { id_ = id; }
   bool isLiberty() const { return is_liberty_; }
   const std::string &filename() const { return filename_; }
   void addCell(ConcreteCell *cell);
@@ -99,6 +100,7 @@ public:
   virtual ~ConcreteCell();
   const std::string &name() const { return name_; }
   ObjectId id() const { return id_; }
+  void setId(ObjectId id) { id_ = id; }
   const std::string &filename() const { return filename_; }
   ConcreteLibrary *library() const { return library_; }
   LibertyCell *libertyCell() const { return liberty_cell_; }
@@ -180,6 +182,7 @@ public:
   virtual ~ConcretePort();
   const std::string &name() const { return name_; }
   ObjectId id() const { return id_; }
+  void setId(ObjectId id) { id_ = id; }
   std::string busName() const;
   Cell *cell() const;
   ConcreteLibrary *library() const { return cell_->library(); }
