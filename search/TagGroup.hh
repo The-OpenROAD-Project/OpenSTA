@@ -151,8 +151,8 @@ protected:
   int tagMatchIndex();
   PathIndexMap *makePathIndexMap(const StaState *sta);
 
-  Vertex *vertex_;
-  int default_path_count_;
+  Vertex *vertex_{nullptr};
+  int default_path_count_{0};
   PathIndexMap path_index_map_;
   std::vector<Path>  paths_;
   bool has_clk_tag_{false};
@@ -160,7 +160,7 @@ protected:
   bool has_filter_tag_{false};
   bool has_loop_tag_{false};
   bool has_propagated_clk_{false};
-  const StaState *sta_;
+  const StaState *sta_{nullptr};
 };
 
 void

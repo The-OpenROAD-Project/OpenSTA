@@ -69,10 +69,10 @@ public:
   void setDrvr(const Pin *drvr);
  
 private:
-  const Pin *drvr_;
-  const Pin *load_;
-  PinSet *hpins_from_drvr_;
-  PinSet *hpins_to_load_;
+  const Pin *drvr_{nullptr};
+  const Pin *load_{nullptr};
+  PinSet *hpins_from_drvr_{nullptr};
+  PinSet *hpins_to_load_{nullptr};
 };
 
 } // namespace sta
