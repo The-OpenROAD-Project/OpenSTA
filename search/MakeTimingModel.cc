@@ -1746,12 +1746,12 @@ const OutputLoadTable &
 MakeTimingModel::outputLoadTable(const Pin *output_pin,
                                  const RiseFall *rf)
 {
-  std::unique_ptr<OutputLoadTable> &load_table_ref =
+  // unordered_map values do not move, so the reference stays valid.
+  std::optional<OutputLoadTable> &load_table_ref =
       output_load_tables_[output_pin][rf->index()];
   if (load_table_ref)
     return *load_table_ref;
-  load_table_ref = std::make_unique<OutputLoadTable>();
-  OutputLoadTable &load_table = *load_table_ref;
+  OutputLoadTable &load_table = load_table_ref.emplace();
   const Pvt *pvt = sdc_->operatingConditions(min_max_);
   PinSet *drvrs = network_->drivers(network_->net(network_->term(output_pin)));
   DcalcAPIndex ap_index = scene_->dcalcAnalysisPtIndex(min_max_);

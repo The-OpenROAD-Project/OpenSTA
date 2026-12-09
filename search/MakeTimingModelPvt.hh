@@ -27,6 +27,7 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <string>
 #include <string_view>
@@ -143,7 +144,7 @@ private:
   LibertyBuilder *lib_builder_{nullptr};
   // Output driver table model template to model template.
   std::map<const TableTemplate*, TableTemplate*> template_map_;
-  std::unordered_map<const Pin *, std::array<std::unique_ptr<OutputLoadTable>, 2>>
+  std::unordered_map<const Pin *, std::array<std::optional<OutputLoadTable>, 2>>
       output_load_tables_;
   int tbl_template_index_{1};
   Sdc *sdc_{nullptr};
