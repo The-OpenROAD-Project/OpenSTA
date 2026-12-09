@@ -32,6 +32,7 @@
 #include "Network.hh"
 #include "Parasitics.hh"
 #include "PocvMode.hh"
+#include "Report.hh"
 #include "Scene.hh"
 #include "Sdc.hh"
 #include "Sta.hh"
@@ -2066,6 +2067,27 @@ library (pocv_ceff) {
   EXPECT_NEAR(ds_skew.skewness(), 0.05 + 0.002 * ceff_ff, 1.0e-3);
 }
 
+template <typename Base>
+struct ProbeDmpCrossing : Base
+{
+  bool fail_vo_{false};
+  bool fail_vl_{false};
+  using Base::Base;
+  double voCrossingUpperBound() override
+  {
+    return fail_vo_ ? this->t0_ : Base::voCrossingUpperBound();
+  }
+  std::pair<double, double> Vl0(double t) override
+  {
+    return fail_vl_ ? std::pair{0.0, 0.0} : Base::Vl0(t);
+  }
+  bool driverValid() const { return this->driver_valid_; }
+  std::pair<double, double> tableDelaySlew(double c)
+  {
+    return this->gateCapDelaySlew(c);
+  }
+};
+
 TEST_F(DmpAccuracyTest, ErrorStatusAndCallerFallbacks)
 {
   struct ProbeDmpAlg : DmpAlg
@@ -2093,8 +2115,9 @@ TEST_F(DmpAccuracyTest, ErrorStatusAndCallerFallbacks)
   EXPECT_STREQ(ProbeDmpAlg(2, sta_, true).runNr(x), "Jacobian is singular (order 2)");
   EXPECT_STREQ(ProbeDmpAlg(3, sta_, true).runNr(x), "Jacobian is singular (order 3)");
 
-  // Zero table slew forces DmpPi::gateDelaySlew -> Ceff=c1+c2 + table slew
-  // and loadDelaySlew -> Elmore delay + driver slew.
+  // Zero table slew triggers "eqn eval failed: dt < 0" in DmpPi::gateDelaySlew,
+  // falling back to Ceff=c1+c2 with driver_valid_=false (so loadDelaySlew takes
+  // its !driver_valid_ early exit returning Elmore delay + driver slew).
   LibertyLibrary *lib = readLibertyText(
       makeLinearNldmLibText("fb_lib", "BUF", 50.0, 50.0, 20.0, 20.0, 80.0, 80.0, 1.0,
                             4.0, {1.0, 100.0}, {1.0, 101.0}, {10.0, 110.0}, {0.0, 0.0}),
@@ -2112,15 +2135,75 @@ TEST_F(DmpAccuracyTest, ErrorStatusAndCallerFallbacks)
   EXPECT_NEAR(m.wire_delay, 450.0e-12, 0.05e-12);
   EXPECT_NEAR(m.load_slew, m.drvr_slew, 0.01e-12);
 
-  DmpPi dmp_pi(sta_);
-  dmp_pi.init(lib, nullptr, nullptr, nullptr, RiseFall::rise(),
-              100.0, 10e-12, 10e-15, 500.0, 90e-15);
+  // Causal library where Newton converges cleanly for post-solve Vo/Vl probes.
+  LibertyLibrary *ok_lib = readLibertyText(
+      makeCausalOnePoleLibText("ok_lib", "BUF_OK", 500.0, 10e-12, 30e-12, 0.5, 0.2, 0.8,
+                               4.0, {1.0, 20.0, 50.0, 100.0, 150.0}),
+      "ok.lib");
+  ASSERT_NE(ok_lib, nullptr);
+  const LibertyCell *cell = ok_lib->findLibertyCell("BUF_OK");
+  const TimingArc *arc = cell->timingArcSets()[0]->arcs()[0];
+  const RiseFall *rf = arc->toEdge()->asRiseFall();
+  const GateTableModel *gm = arc->gateTableModel(sta_->cmdScene(), MinMax::max());
+  const Pvt *pvt = ok_lib->defaultOperatingConditions();
+  auto run_fail = [&](auto &&fn) {
+    sta_->setDebugLevel("dmp_ceff", 1);
+    sta_->report()->redirectStringBegin();
+    auto res = fn();
+    std::string log = sta_->report()->redirectStringEnd();
+    sta_->setDebugLevel("dmp_ceff", 0);
+    return std::pair{res, std::move(log)};
+  };
+
+  // 1) DmpPi: Newton converges, Vo crossing fails -> table-slew fallback.
+  ProbeDmpCrossing<DmpPi> pi(sta_);
+  pi.fail_vo_ = true;
+  pi.init(ok_lib, cell, pvt, gm, rf, 500.0, 10e-12, 10e-15, 2000.0, 90e-15);
+  const auto [ds_pi, log_pi] = run_fail([&] { return pi.gateDelaySlew(); });
+  EXPECT_FALSE(pi.driverValid());
+  EXPECT_GT(pi.ceff(), 10e-15);
+  EXPECT_LT(pi.ceff(), 100e-15);
+  const auto [pi_td, pi_ts] = pi.tableDelaySlew(pi.ceff());
+  EXPECT_GT(pi_ts, 0.0);
+  EXPECT_DOUBLE_EQ(ds_pi.first, pi_td);
+  EXPECT_DOUBLE_EQ(ds_pi.second, pi_ts);
+  EXPECT_NE(log_pi.find("find Vo crossing failed"), std::string::npos);
+
+  // 2) DmpZeroC2: Newton converges, Vo crossing fails -> table-slew fallback.
+  ProbeDmpCrossing<DmpZeroC2> zc2(sta_);
+  zc2.init(ok_lib, cell, pvt, gm, rf, 500.0, 10e-12, 0.0, 2000.0, 90e-15);
+  (void) zc2.gateDelaySlew();
+  EXPECT_TRUE(zc2.driverValid());
+  zc2.fail_vo_ = true;
+  const auto [ds_zc2, log_zc2] = run_fail([&] { return zc2.gateDelaySlew(); });
+  EXPECT_FALSE(zc2.driverValid());
+  EXPECT_DOUBLE_EQ(zc2.ceff(), 90e-15);
+  const auto [zc2_td, zc2_ts] = zc2.tableDelaySlew(90e-15);
+  EXPECT_GT(zc2_ts, 0.0);
+  EXPECT_DOUBLE_EQ(ds_zc2.first, zc2_td);
+  EXPECT_DOUBLE_EQ(ds_zc2.second, zc2_ts);
+  EXPECT_NE(log_zc2.find("find Vo crossing failed"), std::string::npos);
+
+  // 3) DmpAlg::loadDelaySlew: driver_valid_==true, Vl crossing fails -> Elmore fallback.
+  pi.fail_vo_ = false;
+  pi.fail_vl_ = true;
+  const auto [gd_vl, ds_vl] = pi.gateDelaySlew();
+  EXPECT_TRUE(pi.driverValid());
+  EXPECT_GT(gd_vl, 0.0);
+  EXPECT_GT(ds_vl, 0.0);
+  const double elmore = 200e-12;
+  const auto [ls_vl, log_vl] =
+      run_fail([&] { return pi.loadDelaySlew(nullptr, elmore); });
+  EXPECT_DOUBLE_EQ(ls_vl.first, elmore);
+  EXPECT_DOUBLE_EQ(ls_vl.second, ds_vl);
+  EXPECT_NE(log_vl.find("find Vl crossing failed"), std::string::npos);
+
   Eigen::Vector3d fv = Eigen::Vector3d::Zero(), xn(10e-12, 10e-12, -1e-15),
                   xh(10e-12, 10e-12, 200e-15), xd(10e-12, 0.0, 50e-15);
   Eigen::Matrix3d fj = Eigen::Matrix3d::Zero();
-  EXPECT_STREQ(dmp_pi.evalDmpEqns(xn, fv, fj), "eqn eval failed: ceff < 0");
-  EXPECT_STREQ(dmp_pi.evalDmpEqns(xh, fv, fj), "eqn eval failed: ceff > c2 + c1");
-  EXPECT_STREQ(dmp_pi.evalDmpEqns(xd, fv, fj), "eqn eval failed: dt < 0");
+  EXPECT_STREQ(pi.evalDmpEqns(xn, fv, fj), "eqn eval failed: ceff < 0");
+  EXPECT_STREQ(pi.evalDmpEqns(xh, fv, fj), "eqn eval failed: ceff > c2 + c1");
+  EXPECT_STREQ(pi.evalDmpEqns(xd, fv, fj), "eqn eval failed: dt < 0");
 }
 
 }  // namespace
