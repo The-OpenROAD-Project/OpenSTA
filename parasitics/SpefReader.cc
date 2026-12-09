@@ -532,20 +532,20 @@ SpefReader::findParasiticNode(std::string_view name,
 bool
 SpefReader::connectedToNet(const ParasiticNode *node) const
 {
+  const Net *net = nullptr;
   const Pin *pin = parasitics_->pin(node);
   if (pin) {
-    const Net *net = network_->net(pin);
+    net = network_->net(pin);
     if (net == nullptr) {
       const Term *term = network_->term(pin);
       if (term)
         net = network_->net(term);
     }
-    return net && connected_nets_.contains(net);
   }
-  else {
-    const Net *net = parasitics_->net(node, network_);
-    return net && connected_nets_.contains(net);
-  }
+  else
+    net = parasitics_->net(node, network_);
+  return net && (connected_nets_.contains(net)
+                 || connected_nets_.contains(network_->highestNetAbove(net)));
 }
 
 void
