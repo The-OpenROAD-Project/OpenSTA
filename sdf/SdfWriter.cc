@@ -113,18 +113,18 @@ protected:
   std::string sdfName(const Instance *inst);
 
 private:
-  char sdf_divider_;
-  bool include_typ_;
-  float timescale_;
+  char sdf_divider_{0};
+  bool include_typ_{false};
+  float timescale_{1.0};
 
   char sdf_escape_{'\\'};
-  char network_escape_;
-  int digits_;
+  char network_escape_{0};
+  int digits_{0};
 
-  gzFile stream_;
-  const Scene *scene_;
-  int arc_delay_min_index_;
-  int arc_delay_max_index_;
+  gzFile stream_{nullptr};
+  const Scene *scene_{nullptr};
+  int arc_delay_min_index_{0};
+  int arc_delay_max_index_{0};
 };
 
 void
@@ -733,7 +733,7 @@ SdfWriter::sdfPathName(const Pin *pin)
   else {
     std::string inst_path = sdfPathName(inst);
     std::string port_name = sdfPortName(pin);
-    std::string sdf_name = inst_path;
+    std::string sdf_name = std::move(inst_path);
     sdf_name += sdf_divider_;
     sdf_name += port_name;
     return sdf_name;

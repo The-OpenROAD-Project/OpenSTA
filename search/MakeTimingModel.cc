@@ -1673,7 +1673,8 @@ MakeTimingModel::makeScalarCheckModel(float value,
   TablePtr table = std::make_shared<Table>(value);
   TableTemplate *tbl_template =
     library_->findTableTemplate("scalar", TableTemplateType::delay);
-  TableModel *check_table = new TableModel(table, tbl_template, scale_factor_type, rf);
+  TableModel *check_table = new TableModel(std::move(table), tbl_template,
+                                           scale_factor_type, rf);
   TableModels *check_tables = new TableModels(check_table);
   CheckTableModel *check = new CheckTableModel(cell_, check_tables);
   return check;
@@ -1688,10 +1689,10 @@ MakeTimingModel::makeGateModelScalar(Delay delay,
   TablePtr slew_table = std::make_shared<Table>(delayAsFloat(slew));
   TableTemplate *tbl_template =
     library_->findTableTemplate("scalar", TableTemplateType::delay);
-  TableModel *delay_model = new TableModel(delay_table, tbl_template,
+  TableModel *delay_model = new TableModel(std::move(delay_table), tbl_template,
                                            ScaleFactorType::cell, rf);
   TableModels *delay_models = new TableModels(delay_model);
-  TableModel *slew_model = new TableModel(slew_table, tbl_template,
+  TableModel *slew_model = new TableModel(std::move(slew_table), tbl_template,
                                           ScaleFactorType::cell, rf);
   TableModels *slew_models = new TableModels(slew_model);
   GateTableModel *gate_model = new GateTableModel(cell_, delay_models, slew_models,
@@ -1706,7 +1707,7 @@ MakeTimingModel::makeGateModelScalar(Delay delay,
   TablePtr delay_table = std::make_shared<Table>(delayAsFloat(delay));
   TableTemplate *tbl_template =
     library_->findTableTemplate("scalar", TableTemplateType::delay);
-  TableModel *delay_model = new TableModel(delay_table, tbl_template,
+  TableModel *delay_model = new TableModel(std::move(delay_table), tbl_template,
                                            ScaleFactorType::cell, rf);
   TableModels *models = new TableModels(delay_model);
   GateTableModel *gate_model = new GateTableModel(cell_, models, nullptr,
@@ -1733,7 +1734,7 @@ MakeTimingModel::makeGateModelTable(const Pin *output_pin,
                           - load_table.drvr_self_delay);
   TablePtr delay_table =
       std::make_shared<Table>(std::move(load_values), load_table.load_axis);
-  TableModel *delay_model = new TableModel(delay_table,
+  TableModel *delay_model = new TableModel(std::move(delay_table),
                                            load_table.model_template,
                                            ScaleFactorType::cell, rf);
   return new GateTableModel(cell_, new TableModels(delay_model),
@@ -1804,7 +1805,7 @@ MakeTimingModel::outputLoadTable(const Pin *output_pin,
                 load_table.model_template =
                     ensureTableTemplate(drvr_template, load_table.load_axis);
                 TableModel *slew_model =
-                    new TableModel(slew_table, load_table.model_template,
+                    new TableModel(std::move(slew_table), load_table.model_template,
                                    ScaleFactorType::cell, rf);
                 load_table.slew_models = std::make_shared<TableModels>(slew_model);
                 return load_table;

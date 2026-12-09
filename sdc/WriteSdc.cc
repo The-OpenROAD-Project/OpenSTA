@@ -1896,18 +1896,20 @@ WriteSdc::writeAssignedTransitions() const
     pins.push_back(pin);
   sort(pins, PinPathNameLess(sdc_network_));
   for (const Pin *pin : pins) {
-    const RiseFallMinMax &values = sdc_->annotated_slews_.find(pin)->second;
-    foreachRiseFallMinMax(values, [&](float value,
-                                      const RiseFallBoth *rf,
-                                      const MinMaxAll *min_max) {
-      sta::print(stream_, "set_assigned_transition{}{} ",
-                 riseFallFlag(rf),
-                 minMaxFlag(min_max));
-      writeTime(value);
-      sta::print(stream_, " ");
-      writeGetPin(pin, false);
-      sta::print(stream_, "\n");
-    });
+    const RiseFallMinMax *values = findKeyValuePtr(sdc_->annotated_slews_, pin);
+    if (values) {
+      foreachRiseFallMinMax(*values, [&](float value,
+                                         const RiseFallBoth *rf,
+                                         const MinMaxAll *min_max) {
+        sta::print(stream_, "set_assigned_transition{}{} ",
+                   riseFallFlag(rf),
+                   minMaxFlag(min_max));
+        writeTime(value);
+        sta::print(stream_, " ");
+        writeGetPin(pin, false);
+        sta::print(stream_, "\n");
+      });
+    }
   }
 }
 

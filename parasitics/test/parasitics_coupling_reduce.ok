@@ -215,23 +215,23 @@ Path Type: max
    0.00    0.00   clock clk (rise edge)
   11.30   11.30   clock network delay (propagated)
    0.00   11.30 ^ r2/CLK (DFFHQx4_ASAP7_75t_R)
-  64.33   75.63 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
-  43.21  118.83 ^ u1/Y (BUFx2_ASAP7_75t_R)
-  57.09  175.92 ^ u2/Y (AND2x2_ASAP7_75t_R)
-  12.82  188.74 ^ r3/D (DFFHQx4_ASAP7_75t_R)
-         188.74   data arrival time
+  63.10   74.39 ^ r2/Q (DFFHQx4_ASAP7_75t_R)
+  40.84  115.23 ^ u1/Y (BUFx2_ASAP7_75t_R)
+  54.21  169.44 ^ u2/Y (AND2x2_ASAP7_75t_R)
+  12.65  182.10 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+         182.10   data arrival time
 
  500.00  500.00   clock clk (rise edge)
   11.10  511.10   clock network delay (propagated)
    0.00  511.10   clock reconvergence pessimism
          511.10 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
-  -7.95  503.15   library setup time
-         503.15   data required time
+  -7.74  503.37   library setup time
+         503.37   data required time
 ---------------------------------------------------------
-         503.15   data required time
-        -188.74   data arrival time
+         503.37   data required time
+        -182.10   data arrival time
 ---------------------------------------------------------
-         314.41   slack (MET)
+         321.27   slack (MET)
 
 
 --- Test 6: SPEF without coupling (re-read) ---
