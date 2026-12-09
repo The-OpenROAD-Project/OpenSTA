@@ -60,6 +60,7 @@ using ClockEdgeDelays = std::map<const ClockEdge*, RiseFallMinMax>;
 using OutputPinDelays = std::map<const Pin *, OutputDelays>;
 using InputMargins = std::unordered_map<const Pin *, ClockEdgeDelays>;
 using InputOutputDelays = std::unordered_map<const Pin *, OutputPinDelays>;
+
 class TableModels;
 
 // The part of an output's gate model table the input to output delay

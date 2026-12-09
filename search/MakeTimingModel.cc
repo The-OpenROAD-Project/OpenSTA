@@ -1727,11 +1727,12 @@ MakeTimingModel::makeGateModelTable(const Pin *output_pin,
     return makeGateModelScalar(delay, load_table.slew, rf);
   FloatSeq load_values;
   load_values.reserve(load_table.gate_delays.size());
-  for (float gate_delay : load_table.gate_delays)
+  for (float gate_delay : load_table.gate_delays) {
     // Remove the self delay driving the output pin net load cap.
     load_values.push_back(delayAsFloat(delay)
                           + gate_delay
                           - load_table.drvr_self_delay);
+  }
   TablePtr delay_table =
       std::make_shared<Table>(std::move(load_values), load_table.load_axis);
   TableModel *delay_model = new TableModel(std::move(delay_table),
