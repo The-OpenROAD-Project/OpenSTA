@@ -5,11 +5,6 @@ source ../../test/helpers.tcl
 
 read_liberty liberty_end_deletes_group.lib
 
-foreach cell_name {INV NAND2 BUF4} {
-  set cell [get_lib_cell end_deletes_group/$cell_name]
-  set arc_count 0
-  foreach arc_set [$cell timing_arc_sets] {
-    incr arc_count [llength [$arc_set timing_arcs]]
-  }
-  puts "$cell_name timing arcs: $arc_count"
+foreach cell_name {INV NAND2 BUF4 BUSPINS} {
+  report_lib_cell end_deletes_group/$cell_name
 }

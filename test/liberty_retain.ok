@@ -152,3 +152,51 @@ Driver waveform slew = 0.5000
 
 .............................................
 
+library (liberty_retain) {
+cell ("buf_retain") {
+cell_rise(scalar) {
+values("4.00000");
+rise_transition(scalar) {
+values("0.40000");
+retaining_rise(scalar) {
+values("1.00000");
+retain_rise_slew(scalar) {
+values("0.10000");
+cell_fall(scalar) {
+values("5.00000");
+fall_transition(scalar) {
+values("0.50000");
+retaining_fall(scalar) {
+values("1.20000");
+retain_fall_slew(scalar) {
+values("0.15000");
+cell ("buf_retain_equal_slew") {
+cell_rise(scalar) {
+values("4.00000");
+rise_transition(scalar) {
+values("0.40000");
+retaining_rise(scalar) {
+values("1.00000");
+retain_rise_slew(scalar) {
+values("0.40000");
+cell_fall(scalar) {
+values("5.00000");
+fall_transition(scalar) {
+values("0.50000");
+retaining_fall(scalar) {
+values("1.20000");
+retain_fall_slew(scalar) {
+values("0.50000");
+cell ("buf_retain_no_slew") {
+cell_rise(scalar) {
+values("4.00000");
+rise_transition(scalar) {
+values("0.40000");
+retaining_rise(scalar) {
+values("1.00000");
+cell_fall(scalar) {
+values("5.00000");
+fall_transition(scalar) {
+values("0.50000");
+retaining_fall(scalar) {
+values("1.20000");

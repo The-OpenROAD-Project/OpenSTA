@@ -171,6 +171,15 @@ public:
 
 protected:
   bool isCellPortTiming() const;
+  bool timingPortResolves() const;
+  bool findBusTypeRange(const LibertyGroup *bus_group,
+                        // Return values.
+                        int &from,
+                        int &to) const;
+  bool busPinResolves(const LibertyGroup *pin_group,
+                      const LibertyGroup *bus_group,
+                      int from,
+                      int to) const;
   PendingTiming makePendingTiming(const LibertyGroup *timing_group);
   void makeTimingArcs(LibertyCell *cell,
                       const LibertyPortSeq &ports,
@@ -483,6 +492,9 @@ protected:
   LibertyPort *findLibertyPort(LibertyCell *cell,
                                const LibertyGroup *group,
                                std::string_view port_name_attr);
+  LibertyPort *findLibertyPort(LibertyCell *cell,
+                               const std::string &port_name,
+                               int line);
   LibertyPortSeq findLibertyPorts(LibertyCell *cell,
                                   const LibertyGroup *group,
                                   std::string_view port_name_attr);
@@ -605,6 +617,7 @@ protected:
   std::vector<const LibertyGroup*> group_stack_;
   LibertyCell *cell_{nullptr};
   std::unordered_map<const LibertyGroup*, PendingTimingSeq> pending_timings_;
+  std::unordered_map<const LibertyGroup*, bool> timing_port_resolves_;
   TableAxisInternSet axis_intern_;
   TableInternSet table_intern_;
 

@@ -180,7 +180,19 @@ LibertyLibrary *
 LibertyReader::readLibertyFile(std::string_view filename)
 {
   //::LibertyParse_debug = 1;
-  parseLibertyFile(filename, this, report_);
+  try {
+    parseLibertyFile(filename, this, report_);
+  }
+  catch (...) {
+    // A cell is made when its group begins; drop one whose group did not end.
+    if (cell_) {
+      pending_timings_.clear();
+      timing_port_resolves_.clear();
+      library_->deleteCell(cell_);
+      cell_ = nullptr;
+    }
+    throw;
+  }
   return library_;
 }
 
@@ -289,10 +301,18 @@ LibertyReader::endTiming(const LibertyGroup *timing_group,
                          LibertyGroup *pin_group)
 {
   if (isCellPortTiming()) {
-    pending_timings_[pin_group].push_back(makePendingTiming(timing_group));
-    // The timing group's tables are now models; free its parse tree
-    // so a cell's peak memory is its models, not its text.
-    pin_group->deleteSubgroup(timing_group);
+    // A port group that may make no port keeps its timing groups for the
+    // cell's end, which reads them only if it makes the port. All of a port
+    // group's timing groups are read the same way so its arcs keep their order.
+    auto [resolves_itr, inserted] = timing_port_resolves_.try_emplace(pin_group);
+    if (inserted)
+      resolves_itr->second = timingPortResolves();
+    if (resolves_itr->second) {
+      pending_timings_[pin_group].push_back(makePendingTiming(timing_group));
+      // The timing group's tables are now models; free its parse tree
+      // so a cell's peak memory is its models, not its text.
+      pin_group->deleteSubgroup(timing_group);
+    }
   }
 }
 
@@ -316,6 +336,115 @@ LibertyReader::isCellPortTiming() const
     }
   }
   return port_timing;
+}
+
+static bool
+hasStringParam(const LibertyGroup *group)
+{
+  return std::any_of(group->params().begin(), group->params().end(),
+                     [](const LibertyAttrValue *param) {
+                       return param->isString();
+                     });
+}
+
+// Whether the cell's end makes a port for the timing group's port group:
+// a named pin, a named bundle with members, or a bus whose bus_type is
+// defined and, for a pin of a bus, the bus or bits in its range.
+bool
+LibertyReader::timingPortResolves() const
+{
+  const LibertyGroup *port_group = group_stack_[2];
+  const LibertyGroup *pin_group = nullptr;
+  if (group_stack_.size() == 5)
+    pin_group = group_stack_[3];
+  const std::string &type = port_group->type();
+  bool resolves = false;
+  if (type == "pin")
+    resolves = !port_group->params().empty();
+  else if (type == "bundle")
+    resolves = port_group->hasFirstParam()
+      && port_group->findComplexAttr("members")
+      && (pin_group == nullptr || hasStringParam(pin_group));
+  else if (type == "bus") {
+    int from, to;
+    resolves = !port_group->params().empty()
+      && findBusTypeRange(port_group, from, to)
+      && (pin_group == nullptr || busPinResolves(pin_group, port_group, from, to));
+  }
+  return resolves;
+}
+
+// The bits of a bus group's bus_type, a type of the cell read so far or
+// of the library.
+bool
+LibertyReader::findBusTypeRange(const LibertyGroup *bus_group,
+                                // Return values.
+                                int &from,
+                                int &to) const
+{
+  bool found = false;
+  const std::string &bus_type = bus_group->findAttrString("bus_type");
+  if (!bus_type.empty()) {
+    for (const LibertyGroup *type_group : group_stack_[1]->findSubgroups("type")) {
+      if (type_group->hasFirstParam() && type_group->firstParam() == bus_type) {
+        int type_from, type_to;
+        bool from_exists, to_exists;
+        type_group->findAttrInt("bit_from", type_from, from_exists);
+        type_group->findAttrInt("bit_to", type_to, to_exists);
+        if (from_exists && to_exists) {
+          from = type_from;
+          to = type_to;
+          found = true;
+        }
+      }
+    }
+    if (!found) {
+      const BusDcl *bus_dcl = library_->findBusDcl(bus_type);
+      if (bus_dcl) {
+        from = bus_dcl->from();
+        to = bus_dcl->to();
+        found = true;
+      }
+    }
+  }
+  return found;
+}
+
+// Whether a pin group of a bus names the bus or bits in its range.
+bool
+LibertyReader::busPinResolves(const LibertyGroup *pin_group,
+                              const LibertyGroup *bus_group,
+                              int from,
+                              int to) const
+{
+  int low = std::min(from, to);
+  int high = std::max(from, to);
+  bool resolves = false;
+  for (const LibertyAttrValue *pin_param : pin_group->params()) {
+    if (pin_param->isString()) {
+      const std::string &pin_name = pin_param->stringValue();
+      bool is_bus, is_range, subscript_wild;
+      std::string bus_name;
+      int pin_from, pin_to;
+      parseBusName(pin_name, library_->busBrktLeft(), library_->busBrktRight(),
+                   '\\', is_bus, is_range, bus_name, pin_from, pin_to,
+                   subscript_wild);
+      if (!is_bus) {
+        bus_name = pin_name;
+        pin_from = low;
+        pin_to = high;
+      }
+      if (!subscript_wild
+          && pin_from >= low && pin_from <= high
+          && pin_to >= low && pin_to <= high) {
+        for (const LibertyAttrValue *bus_param : bus_group->params()) {
+          if (bus_param->isString() && bus_param->stringValue() == bus_name)
+            resolves = true;
+        }
+      }
+    }
+  }
+  return resolves;
 }
 
 // Everything in a timing group but the related ports and when, which
@@ -368,6 +497,7 @@ LibertyReader::endCell(const LibertyGroup *cell_group,
     warn(1193, cell_group, "cell missing name.");
   cell_ = nullptr;
   pending_timings_.clear();
+  timing_port_resolves_.clear();
 
   // Delete the cell group and preceding library attributes
   // and groups so they are not revisited and reduce memory peak.
@@ -2123,10 +2253,8 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
           pending.attrs->setCond(when_expr);
         }
         if (rare->has_related_output_pin) {
-          related_output_port = cell->findLibertyPort(rare->related_output_pin);
-          if (related_output_port == nullptr)
-            warn(1296, rare->related_output_pin_line, "port {} not found.",
-                 rare->related_output_pin);
+          related_output_port = findLibertyPort(cell, rare->related_output_pin,
+                                                rare->related_output_pin_line);
         }
       }
       makeTimingArcs(cell, ports, pending.attrs, related_output_port,
@@ -2780,7 +2908,12 @@ LibertyReader::readTableModel(const LibertyGroup *table_group,
     if (tbl_template) {
       TablePtr table = readTableModel(table_group, tbl_template, scale);
       // Output current tables are taken apart when they are read.
-      if (table && template_type == TableTemplateType::delay)
+      // LibertyWriter tells an explicit retain slew from the transition
+      // it falls back to by table identity, so retain slews are not shared.
+      const std::string &table_type = table_group->type();
+      if (table && template_type == TableTemplateType::delay
+          && table_type != "retain_rise_slew"
+          && table_type != "retain_fall_slew")
         table = *table_intern_.insert(table).first;
       if (table) {
         TableModel *table_model = new TableModel(table, tbl_template,
@@ -3143,15 +3276,21 @@ LibertyReader::findLibertyPort(LibertyCell *cell,
                                std::string_view port_name_attr)
 {
   const LibertySimpleAttr *attr = group->findSimpleAttr(port_name_attr);
-  if (attr) {
-    const std::string &port_name = attr->stringValue();
-    LibertyPort *port = cell->findLibertyPort(port_name);
-    if (port)
-      return port;
-    else
-      warn(1290, attr, "port {} not found.", port_name);
-  }
-  return nullptr;
+  LibertyPort *port = nullptr;
+  if (attr)
+    port = findLibertyPort(cell, attr->stringValue(), attr->line());
+  return port;
+}
+
+LibertyPort *
+LibertyReader::findLibertyPort(LibertyCell *cell,
+                               const std::string &port_name,
+                               int line)
+{
+  LibertyPort *port = cell->findLibertyPort(port_name);
+  if (port == nullptr)
+    warn(1290, line, "port {} not found.", port_name);
+  return port;
 }
 
 StringSeq
