@@ -58,6 +58,14 @@ against **both** this fork and stock upstream OpenSTA.
 6. Never post to GitHub (comments, reviews, PRs) or push without the
    user's explicit OK for that specific action.
 
+## Agent Skills
+
+Skills live in `.agents/skills/` (`.claude/skills` links there).
+
+| Skill | Purpose |
+|-------|---------|
+| `review-pr` | Review a PR: OpenSTA bug classes, a checklist of this file's rules, draft notes for a human to post |
+
 ## Fork-only API
 
 The fork identifies itself with the `STA_OPENROAD_FORK` macro, defined
