@@ -18,6 +18,7 @@ sta_module_tests("parasitics"
     spef_formats
     spef_namemap
     spef_threads
+    spef_threads_comments
     wireload
 )
 

@@ -25,6 +25,7 @@
 #include "SpefReader.hh"
 
 #include <algorithm>
+#include <cctype>
 #include <filesystem>
 #include <istream>
 #include <streambuf>
@@ -175,6 +176,15 @@ isNetStart(std::string_view text,
     || line.starts_with("*R_PNET\t");
 }
 
+// Characters that can precede a '/' inside a SPEF name.
+static bool
+isIdentChar(char ch)
+{
+  return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '.'
+      || ch == '/' || ch == '|' || ch == ':' || ch == ']' || ch == '}' || ch == ')'
+      || ch == '>';
+}
+
 class SpefTextBuf : public std::streambuf
 {
 public:
@@ -227,6 +237,9 @@ public:
 
 private:
   size_t findNetStart(size_t pos);
+  size_t findFirstOf(size_t pos,
+                     const char *chars);
+  void ensureSize(size_t size);
   void readBlock();
 
   std::istream &stream_;
@@ -282,13 +295,100 @@ SpefTextReader::findNetStart(size_t pos)
   return start;
 }
 
+void
+SpefTextReader::ensureSize(size_t size)
+{
+  while (!eof_ && pending_.size() < size)
+    readBlock();
+}
+
+size_t
+SpefTextReader::findFirstOf(size_t pos,
+                            const char *chars)
+{
+  size_t found = pending_.find_first_of(chars, pos);
+  while (found == std::string::npos && !eof_) {
+    pos = std::max(pos, pending_.size());
+    readBlock();
+    found = pending_.find_first_of(chars, pos);
+  }
+  return found;
+}
+
+// The prefix is the header and the first net. It is parsed with no
+// fallback, so net statements inside comments and quoted strings must
+// not end it.
 std::string
 SpefTextReader::prefix()
 {
-  size_t first_net = findNetStart(0);
+  bool first_net = false;
+  bool block_comment = false;
+  bool quote = false;
   size_t end = std::string::npos;
-  if (first_net != std::string::npos)
-    end = findNetStart(first_net + 1);
+  size_t pos = 0;
+  while (end == std::string::npos && pos != std::string::npos) {
+    if (block_comment) {
+      pos = findFirstOf(pos, "*");
+      if (pos != std::string::npos) {
+        ensureSize(pos + 2);
+        if (pending_.compare(pos, 2, "*/") == 0) {
+          block_comment = false;
+          pos += 2;
+        }
+        else
+          pos++;
+      }
+    }
+    else if (quote) {
+      pos = findFirstOf(pos, "\"\\");
+      if (pos != std::string::npos) {
+        if (pending_[pos] == '"') {
+          quote = false;
+          pos++;
+        }
+        else
+          // Escaped character.
+          pos += 2;
+      }
+    }
+    else {
+      pos = findFirstOf(pos, "\n\"/\\");
+      if (pos != std::string::npos) {
+        char ch = pending_[pos];
+        if (ch == '\n') {
+          ensureSize(pos + 9);
+          if (isNetStart(pending_, pos + 1)) {
+            if (first_net)
+              end = pos + 1;
+            first_net = true;
+          }
+          pos++;
+        }
+        else if (ch == '"') {
+          quote = true;
+          pos++;
+        }
+        else if (ch == '\\')
+          // Escaped character.
+          pos += 2;
+        else if (pos > 0 && isIdentChar(pending_[pos - 1]))
+          // Hierarchy divider inside a name.
+          pos++;
+        else {
+          ensureSize(pos + 2);
+          if (pending_.compare(pos, 2, "//") == 0)
+            // Line comment. Stop at the newline so the next line is checked.
+            pos = findFirstOf(pos + 2, "\n");
+          else if (pending_.compare(pos, 2, "/*") == 0) {
+            block_comment = true;
+            pos += 2;
+          }
+          else
+            pos++;
+        }
+      }
+    }
+  }
   std::string text;
   if (end == std::string::npos)
     text = rest();
