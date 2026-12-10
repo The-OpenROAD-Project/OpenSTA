@@ -1381,6 +1381,13 @@ TEST_F(IncrementalTimingTest, PinClockLatencyIncrementalMatchesFullInvalid) {
   sta_->removeClockLatency(clk, reg1_ck, sdc);
   check(true);
 
+  sta_->findRequireds();
+  sta_->search()->requiredsInvalid();
+  set_lat(0.25f, sdc);
+  check(false);
+  sta_->removeClockLatency(clk, reg1_ck, sdc);
+  check(true);
+
   sta_->removePropagatedClock(clk, sta_->cmdMode());
   sta_->setPropagatedClock(reg1_ck, sta_->cmdMode());
   sta_->findRequireds();

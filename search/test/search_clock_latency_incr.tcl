@@ -61,6 +61,7 @@ proc snapshot_timing {} {
 
 proc check_incr { label cmd } {
   sta::find_timing
+  worst_slack -max
   sta::set_debug "search" 1
   uplevel 1 $cmd
   sta::set_debug "search" 0
@@ -109,6 +110,31 @@ check_incr "prop unset reg1/CK" {unset_clock_latency [get_pins reg1/CK]}
 check_incr "prop unset reg2/CK" {unset_clock_latency [get_pins reg2/CK]}
 report_key_slacks "restored"
 
+puts "--- propagated -> ideal after requiredsInvalid (set_clock_groups) ---"
+sta::find_timing
+worst_slack -max
+set_clock_groups -name cg1 -asynchronous -group {clk}
+sta::set_debug "search" 1
+set_clock_latency 0.25 [get_pins reg2/CK]
+sta::set_debug "search" 0
+set incr [snapshot_timing]
+sta::find_timing -full_update
+set full [snapshot_timing]
+if { $incr eq $full } {
+  puts "PASS: prop->ideal after set_clock_groups reg2/CK"
+} else {
+  puts "FAIL: prop->ideal after set_clock_groups reg2/CK"
+  foreach a $incr b $full {
+    if { $a ne $b } {
+      puts "  incr: $a"
+      puts "  full: $b"
+    }
+  }
+}
+report_key_slacks "after_clk_groups_reg2"
+unset_clock_latency [get_pins reg2/CK]
+unset_clock_groups -asynchronous -name cg1
+
 puts "--- data check ---"
 set_data_check -from [get_pins reg1/CK] -to [get_pins reg2/D] -setup 0.2
 set_data_check -from [get_pins reg1/CK] -to [get_pins reg2/D] -hold 0.1
@@ -156,6 +182,7 @@ proc snapshot_modes {} {
 
 proc check_incr_modes { label cmd } {
   sta::find_timing
+  worst_slack -max
   set_mode m1
   sta::set_debug "search" 1
   uplevel 1 $cmd

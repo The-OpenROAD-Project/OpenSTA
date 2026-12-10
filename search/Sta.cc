@@ -1415,6 +1415,12 @@ hasPropagatedClkPath(Vertex *vertex,
   return propagated;
 }
 
+// Incremental leaf-register latency updates allocate new ClkInfo/Tag slots
+// without reusing old ones; fall back to full arrivalsInvalid() (which runs
+// deleteTags()) well below tag_index_max (2^28 - 1) so long iterative loops
+// cannot exhaust tag slots or grow tag memory without bound.
+static constexpr TagIndex incr_clk_latency_max_tags = tag_index_max / 16;
+
 static void
 clockLatencyChanged(const Pin *pin,
                     bool safe_mode_sdc,
@@ -1441,14 +1447,21 @@ clockLatencyChanged(const Pin *pin,
         leaf_reg_clk = vertex;
     }
   }
-  if (leaf_reg_clk != nullptr) {
+  const bool propagated_to_ideal =
+      leaf_reg_clk != nullptr && hasPropagatedClkPath(leaf_reg_clk, sta);
+  // Fan-in requiredInvalid() is a no-op when requireds_exist_ is false (e.g.
+  // after set_clock_groups), which would leave stale requireds on upstream
+  // clock pins once the pin switches to ideal; fall back to full invalidation.
+  if (leaf_reg_clk != nullptr
+      && search->tagCount() < incr_clk_latency_max_tags
+      && (!propagated_to_ideal || search->requiredsExist())) {
     // Cached path groups hold pre-latency slacks and arrivals.
     search->deletePathGroups();
     search->arrivalInvalid(leaf_reg_clk);
     // OpenROAD fork: ideal reg clk pins stop required propagation
     // (isIdealRegClkPath), so switching propagated -> ideal must
     // invalidate upstream clock-network fanins to drop stale requireds.
-    if (hasPropagatedClkPath(leaf_reg_clk, sta)) {
+    if (propagated_to_ideal) {
       VertexInEdgeIterator in_iter(leaf_reg_clk, graph);
       while (in_iter.hasNext())
         search->requiredInvalid(in_iter.next()->from(graph));

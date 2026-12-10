@@ -26,6 +26,14 @@ restored ckbuf1/Z max=7.357368 min=-0.232726
 restored ckbuf2/Z max=7.357368 min=1.823296
 restored reg2/D max=9.378688 min=-0.232726
 restored out1 max=7.357368 min=1.823296
+--- propagated -> ideal after requiredsInvalid (set_clock_groups) ---
+search: arrivals invalid
+search: delete paths
+PASS: prop->ideal after set_clock_groups reg2/CK
+after_clk_groups_reg2 ckbuf1/Z max=9.577113 min=-0.431085
+after_clk_groups_reg2 ckbuf2/Z max=INF min=INF
+after_clk_groups_reg2 reg2/D max=9.577113 min=-0.431085
+after_clk_groups_reg2 out1 max=7.161556 min=2.024268
 --- data check ---
 PASS: datacheck set reg1/CK 0.20
 PASS: datacheck unset reg1/CK
