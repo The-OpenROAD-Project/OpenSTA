@@ -167,11 +167,14 @@ public:
   PropertyKey(const void *object,
               std::string_view property);
   bool operator<(const PropertyKey &key) const;
-  const void *object() const { return object_; }
 
 private:
+  const void *object() const { return object_; }
+
   const void *object_;
   std::string property_;
+
+  friend class Properties;
 };
 
 class Properties
