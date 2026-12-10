@@ -17,6 +17,14 @@ namespace sta {
 
 namespace {
 
+std::vector<const Vertex *>
+collectLiveOrder(const InvalidVertexQueue &queue)
+{
+  std::vector<const Vertex *> live;
+  queue.forEach([&live](Vertex *vertex) { live.push_back(vertex); });
+  return live;
+}
+
 std::unordered_set<const Vertex *>
 collectLive(const InvalidVertexQueue &queue)
 {
@@ -44,93 +52,122 @@ TEST(InvalidVertexQueueTest, LinearPathDrainToEmpty)
   EXPECT_TRUE(collectLive(queue).empty());
 }
 
-TEST(InvalidVertexQueueTest, EraseThresholdAndIndexedDrain)
+TEST(InvalidVertexQueueTest, SmallErasesAndThresholdDrain)
 {
-  std::vector<Vertex> vertices(64);
+  // Erases while size <= 32 must not count toward deferred_erase_threshold_.
+  std::vector<Vertex> vertices(80);
   InvalidVertexQueue queue;
-  for (Vertex &vertex : vertices)
-    queue.insert(&vertex);
-
-  // First 7 erases stay on the linear path; subsequent erases build the index.
-  for (size_t i = 0; i < 7; ++i)
+  for (size_t i = 0; i < 30; ++i)
+    queue.insert(&vertices[i]);
+  for (size_t i = 0; i < 29; ++i)
     queue.erase(&vertices[i]);
-  EXPECT_FALSE(queue.empty());
-  EXPECT_EQ(collectLive(queue).size(), 57u);
+  EXPECT_EQ(collectLive(queue).size(), 1u);
 
-  for (size_t i = 7; i < vertices.size(); ++i)
+  // Grow past 32 and exercise both linear (<24) and deferred (>=24) erases.
+  for (size_t i = 30; i < 80; ++i)
+    queue.insert(&vertices[i]);
+  for (size_t i = 30; i < 50; ++i)
+    queue.erase(&vertices[i]);
+  EXPECT_EQ(collectLive(queue).size(), 31u);
+
+  queue.erase(&vertices[29]);
+  for (size_t i = 50; i < 80; ++i)
     queue.erase(&vertices[i]);
   EXPECT_TRUE(queue.empty());
   EXPECT_TRUE(collectLive(queue).empty());
 }
 
-TEST(InvalidVertexQueueTest, InsertAndEraseAfterIndexBuiltWithRecycledAddresses)
+TEST(InvalidVertexQueueTest, InsertAndEraseAfterDeferredActiveWithRecycledAddresses)
 {
-  // Build the lazy index (>32 entries, >=8 erases while queue stays non-empty),
-  // insert both recycled freed addresses and brand-new addresses while the
-  // index is live, then erase everything and verify the queue drains to empty.
+  // Enter deferred-erase mode (>32 entries, >24 erases while queue stays
+  // non-empty), re-insert recycled freed addresses and brand-new addresses
+  // while deferred erases are live, verify exact insertion order and watermark
+  // updates on second erase of recycled addresses, and drain to empty.
   std::vector<Vertex> vertices(80);
   InvalidVertexQueue queue;
   for (size_t i = 0; i < 64; ++i)
     queue.insert(&vertices[i]);
 
-  // Erase 10 entries to force lazy index build while 54 entries remain live.
-  for (size_t i = 0; i < 10; ++i)
+  // Erase 30 entries (>24 threshold) so deferred mode is active with 34 live.
+  for (size_t i = 0; i < 30; ++i)
     queue.erase(&vertices[i]);
   EXPECT_FALSE(queue.empty());
 
-  // Re-insert the 10 recycled addresses and 16 new addresses past indexed_size.
-  for (size_t i = 0; i < 10; ++i)
+  // Re-insert the 30 recycled addresses and 16 new addresses while deferred
+  // erases are active.
+  for (size_t i = 0; i < 30; ++i)
     queue.insert(&vertices[i]);
   for (size_t i = 64; i < 80; ++i)
     queue.insert(&vertices[i]);
-  EXPECT_EQ(collectLive(queue).size(), 80u);
 
-  // Erase all 80 live entries (original, recycled, and newly appended).
-  for (size_t i = 0; i < 80; ++i)
+  std::vector<const Vertex *> order = collectLiveOrder(queue);
+  ASSERT_EQ(order.size(), 80u);
+  for (size_t i = 0; i < 34; ++i)
+    EXPECT_EQ(order[i], &vertices[30 + i]);
+  for (size_t i = 0; i < 30; ++i)
+    EXPECT_EQ(order[34 + i], &vertices[i]);
+  for (size_t i = 0; i < 16; ++i)
+    EXPECT_EQ(order[64 + i], &vertices[64 + i]);
+
+  // Re-erase vertices[24..29] (which already had deferred watermarks in
+  // erased_before_) and verify their updated watermarks hide the recycled
+  // copies from live iteration before draining the rest.
+  for (size_t i = 24; i < 30; ++i)
+    queue.erase(&vertices[i]);
+  EXPECT_EQ(collectLive(queue).size(), 74u);
+
+  for (size_t i = 0; i < 24; ++i)
+    queue.erase(&vertices[i]);
+  for (size_t i = 30; i < 80; ++i)
     queue.erase(&vertices[i]);
   EXPECT_TRUE(queue.empty());
   EXPECT_TRUE(collectLive(queue).empty());
 }
 
-TEST(InvalidVertexQueueTest, EraseIfCompactsTombstonesAndResetsIndex)
+TEST(InvalidVertexQueueTest, EraseIfCompactsDeferredErasesAndResetsState)
 {
   std::vector<Vertex> vertices(64);
   InvalidVertexQueue queue;
   for (Vertex &vertex : vertices)
     queue.insert(&vertex);
 
-  // Build the index with 10 tombstones.
-  for (size_t i = 0; i < 10; ++i)
+  // Enter deferred-erase mode (30 erases > 24 threshold).
+  for (size_t i = 0; i < 30; ++i)
     queue.erase(&vertices[i]);
 
-  // Remove even-indexed remaining vertices via eraseIf.
+  // Re-insert one recycled address before eraseIf so both dead and live copies
+  // exist when eraseIf compacts.
+  queue.insert(&vertices[0]);
+
+  // Remove even-indexed remaining vertices (plus recycled vertices[0]) via eraseIf.
   std::unordered_set<const Vertex *> to_remove;
-  for (size_t i = 10; i < 64; i += 2)
+  to_remove.insert(&vertices[0]);
+  for (size_t i = 30; i < 64; i += 2)
     to_remove.insert(&vertices[i]);
   queue.eraseIf([&to_remove](Vertex *vertex) {
     return to_remove.contains(vertex);
   });
 
   std::unordered_set<const Vertex *> live = collectLive(queue);
-  EXPECT_EQ(live.size(), 27u);
-  for (size_t i = 11; i < 64; i += 2)
+  EXPECT_EQ(live.size(), 17u);
+  for (size_t i = 31; i < 64; i += 2)
     EXPECT_TRUE(live.contains(&vertices[i]));
 
   // Erase the rest and confirm clean drain to empty.
-  for (size_t i = 11; i < 64; i += 2)
+  for (size_t i = 31; i < 64; i += 2)
     queue.erase(&vertices[i]);
   EXPECT_TRUE(queue.empty());
   EXPECT_TRUE(collectLive(queue).empty());
 }
 
-TEST(InvalidVertexQueueTest, ClearAndReuseAcrossIndexedCycles)
+TEST(InvalidVertexQueueTest, ClearAndReuseAcrossDeferredCycles)
 {
-  std::vector<Vertex> vertices(48);
+  std::vector<Vertex> vertices(64);
   InvalidVertexQueue queue;
   for (int cycle = 0; cycle < 2; ++cycle) {
     for (Vertex &vertex : vertices)
       queue.insert(&vertex);
-    for (size_t i = 0; i < 12; ++i)
+    for (size_t i = 0; i < 30; ++i)
       queue.erase(&vertices[i]);
     EXPECT_FALSE(queue.empty());
     queue.clear();

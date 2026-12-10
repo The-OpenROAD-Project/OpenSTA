@@ -1721,22 +1721,22 @@ TEST_F(IncrementalTimingTest, BulkDeleteInvalidatedBuffersPreservesTiming) {
   }
   checkExactCleanResolve();
 
-  // 4. Build the lazy index (>32 entries, >=8 erases while queue stays
-  // non-empty), invalidate new buffers while the index is live (reusing freed
-  // Vertex* addresses and appending past indexed_size), delete all remaining
-  // buffers, and assert arrivalsValid().
+  // 4. Enter deferred-erase mode (>32 entries, >24 erases while queue stays
+  // non-empty), invalidate new buffers while deferred erases are live (reusing
+  // freed Vertex* addresses), delete all remaining buffers, and assert
+  // arrivalsValid().
   makeIsolatedChain("live1", 40, bufs, nets);
   for (Instance *buf : bufs) {
     search->arrivalInvalid(buf);
     search->requiredInvalid(buf);
   }
-  // Delete 10 buffers (20 vertices >= 8 erases) so the index is built while
-  // 30 buffers remain pending.
-  for (size_t i = 0; i < 10; ++i)
+  // Delete 15 buffers (30 vertices > 24 erases) so deferred mode is active
+  // while 25 buffers remain pending.
+  for (size_t i = 0; i < 15; ++i)
     sta_->deleteInstance(bufs[i]);
   EXPECT_FALSE(search->arrivalsValid());
 
-  // Create and invalidate new buffers while the index is live.
+  // Create and invalidate new buffers while deferred erases are active.
   std::vector<Instance *> live_bufs;
   std::vector<Net *> live_nets;
   Net *prev_net = sta_->makeNet("live2_in", top);
@@ -1756,7 +1756,7 @@ TEST_F(IncrementalTimingTest, BulkDeleteInvalidatedBuffersPreservesTiming) {
   }
   EXPECT_FALSE(search->arrivalsValid());
 
-  for (size_t i = 10; i < bufs.size(); ++i)
+  for (size_t i = 15; i < bufs.size(); ++i)
     sta_->deleteInstance(bufs[i]);
   for (Instance *buf : live_bufs)
     sta_->deleteInstance(buf);
