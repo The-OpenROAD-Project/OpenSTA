@@ -100,6 +100,20 @@ comment so they are easy to find when merging upstream. Reuse
 `STA_OPENROAD_FORK`; do not invent per-feature macros. The CMake build
 here does not set the define; OpenROAD builds with Bazel only.
 
+Every public declaration in `include/sta/` or a `.i` file that stock
+upstream lacks (a new function, member, class, or Tcl/SWIG command,
+however small) carries `// OpenROAD fork:` on the declaration itself,
+and gets a `doc/ApiChanges.md` entry tagged "(OpenROAD fork only)". The
+declaration is what an OpenROAD developer reads before calling it, and
+`grep -rn 'OpenROAD fork:' include` is how they tell fork-only API from
+upstream API. OpenROAD's own rules require any call to such API to be
+wrapped in `#ifdef STA_OPENROAD_FORK`.
+
+Before adding fork-only API, ask whether the change belongs upstream. A
+fix to code that came from upstream goes to `parallaxsw/OpenSTA`; it
+needs no marker and no guard. When upstream adopts a fork-only API,
+remove its marker here and the `#ifdef` guards in OpenROAD.
+
 ## Adding a Regression
 
 There are two test trees. Pick the one matching the work.

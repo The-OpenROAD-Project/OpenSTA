@@ -123,7 +123,11 @@ openroad-build        if the PR changes API OpenROAD calls (Sta, Network, Libert
 fork-marker           large fork-only additions (new functions, classes, files, or blocks
                       of more than a few lines) marked "// OpenROAD fork:" so later merges
                       from upstream conflict as little as possible; small changes and bug
-                      fixes need no marker
+                      fixes need no marker, except that every new public declaration in
+                      include/sta/ or a .i file that upstream lacks is marked on the
+                      declaration and tagged "(OpenROAD fork only)" in doc/ApiChanges.md;
+                      a fix to upstream code should go to parallaxsw instead
+                      (CLAUDE.md "Fork-only API")
 guard-clause          no guard-clause return/continue/break (CLAUDE.md rule 3)
 coding-guidelines     doc/CodingGuidelines.md: braces, return type line, < 90 cols, no map[]
 docs                  API changes in doc/ApiChanges.md, user-visible in doc/ChangeLog.md
