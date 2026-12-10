@@ -159,7 +159,7 @@ size_t
 ReportTcl::printTcl(Tcl_Channel channel,
                     const char *buffer,
                     size_t length)
-{  
+{
   const Tcl_ChannelType *ch_type = Tcl_GetChannelType(channel);
   Tcl_DriverOutputProc *output_proc = Tcl_ChannelOutputProc(ch_type);
   ClientData clientData = Tcl_GetChannelInstanceData(channel);
@@ -167,7 +167,7 @@ ReportTcl::printTcl(Tcl_Channel channel,
 
   Tcl_DString enc_name;
   Tcl_DStringInit(&enc_name);
-  if (Tcl_GetChannelOption(interp_, channel, "-encoding", &enc_name) != TCL_OK) {
+  if (Tcl_GetChannelOption(nullptr, channel, "-encoding", &enc_name) != TCL_OK) {
     Tcl_DStringFree(&enc_name);
     return output_proc(clientData, const_cast<char *>(buffer),
                        static_cast<int>(length), &error_code);
@@ -175,13 +175,15 @@ ReportTcl::printTcl(Tcl_Channel channel,
   Tcl_Encoding encoding = Tcl_GetEncoding(interp_, Tcl_DStringValue(&enc_name));
   Tcl_DStringFree(&enc_name);
 
-  if (encoding == nullptr)  
+  if (encoding == nullptr)
     return output_proc(clientData, const_cast<char *>(buffer),
                        static_cast<int>(length), &error_code);
 
   Tcl_DString encoded;
   Tcl_DStringInit(&encoded);
   Tcl_UtfToExternalDString(encoding, buffer, static_cast<int>(length), &encoded);
+  Tcl_FreeEncoding(encoding);
+
   const int encoded_len = Tcl_DStringLength(&encoded);
   int written = 0;
   while (written < encoded_len) {
@@ -189,8 +191,14 @@ ReportTcl::printTcl(Tcl_Channel channel,
                                   Tcl_DStringValue(&encoded) + written,
                                   encoded_len - written,
                                   &error_code);
+    if (count <= 0) {
+      Tcl_DStringFree(&encoded);
+      return count;
+    }
     written += count;
   }
+
+  Tcl_DStringFree(&encoded);
   return length;
 }
 
