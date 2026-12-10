@@ -1,0 +1,46 @@
+###############################################################################
+# Created by write_sdc
+###############################################################################
+current_design top
+###############################################################################
+# Timing Constraints
+###############################################################################
+###############################################################################
+# Environment
+###############################################################################
+set_load -pin_load 5.0000 [get_ports {out}]
+set_load -wire_load 2.5000 [get_ports {out}]
+set_port_fanout_number 4 [get_ports {out}]
+set_load  1.5000 [get_nets {u1z}]
+###############################################################################
+# Design Rules
+###############################################################################
+
+Net out
+ Pin capacitance: 5.0000
+ Wire capacitance: 2.5000
+ Total capacitance: 7.5000
+ Number of drivers: 1
+ Number of loads: 1
+ Number of pins: 2
+
+Driver pins
+ r3/Q output (DFFHQx4_ASAP7_75t_R)
+
+Load pins
+ out output port wire 2.5000 pin 5.0000
+
+Net u1z
+ Pin capacitance: 0.2990-0.5263
+ Wire capacitance: 1.5000
+ Total capacitance: 1.7990-2.0263
+ Number of drivers: 1
+ Number of loads: 1
+ Number of pins: 2
+
+Driver pins
+ u1/Y output (BUFx2_ASAP7_75t_R)
+
+Load pins
+ u2/B input (AND2x2_ASAP7_75t_R) 0.2990-0.5263
+

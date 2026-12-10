@@ -237,7 +237,6 @@ public:
   Mode *mode() const { return mode_; }
   // Note that Search may reference a Filter exception removed by clear().
   void clear();
-  void makeSceneBefore();
   // Return true if pin is referenced by any constraint.
   bool isConstrained(const Pin *pin) const;
   // Return true if inst is referenced by any constraint.
