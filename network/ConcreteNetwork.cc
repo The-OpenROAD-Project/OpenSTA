@@ -26,7 +26,6 @@
 
 #include <algorithm>
 #include <map>
-#include <memory>
 #include <string_view>
 
 #include "ConcreteLibrary.hh"
@@ -1276,21 +1275,9 @@ ConcreteNetwork::replaceCell(Instance *inst,
 void
 ConcreteNetwork::deleteInstance(Instance *inst)
 {
-  if (properties_ && properties_->hasUserPropertyValues())
-    deleteUserPropertyValues(inst);
+  if (properties_)
+    properties_->deleteUserPropertyValues(inst);
   deleteInstanceImpl(inst);
-}
-
-void
-ConcreteNetwork::deleteUserPropertyValues(const Instance *inst)
-{
-  properties_->deleteUserPropertyValues(inst);
-  std::unique_ptr<InstancePinIterator> pin_iter(pinIterator(inst));
-  while (pin_iter->hasNext())
-    properties_->deleteUserPropertyValues(pin_iter->next());
-  std::unique_ptr<InstanceNetIterator> net_iter(netIterator(inst));
-  while (net_iter->hasNext())
-    properties_->deleteUserPropertyValues(net_iter->next());
 }
 
 void
@@ -1484,6 +1471,8 @@ ConcreteNetwork::disconnectNetPin(ConcreteNet *cnet,
 void
 ConcreteNetwork::deletePin(Pin *pin)
 {
+  if (properties_)
+    properties_->deleteUserPropertyValues(pin);
   ConcretePin *cpin = reinterpret_cast<ConcretePin*>(pin);
   ConcreteNet *cnet = cpin->net();
   if (cnet)
@@ -1507,6 +1496,8 @@ ConcreteNetwork::makeNet(std::string_view name,
 void
 ConcreteNetwork::deleteNet(Net *net)
 {
+  if (properties_)
+    properties_->deleteUserPropertyValues(net);
   ConcreteNet *cnet = reinterpret_cast<ConcreteNet*>(net);
   ConcreteNetPinIterator pin_iter(cnet);
   while (pin_iter.hasNext()) {
