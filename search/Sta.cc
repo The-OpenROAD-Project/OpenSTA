@@ -3875,7 +3875,7 @@ Sta::ensureLibLinked()
     report_->error(1571, "No network has been linked.");
   // OpenROAD db is inherently linked but may not have associated
   // liberty files so check for them here.
-  if (network_->defaultLibertyLibrary() == nullptr)
+  if (network_ && network_->defaultLibertyLibrary() == nullptr)
     report_->error(2141, "No liberty libraries found.");
   // Return cmd/sdc network.
   return cmd_network_;
@@ -4778,7 +4778,8 @@ Sta::reportParasiticAnnotation(const std::string &spef_name,
   }
   else
     parasitics = cmd_scene_->parasitics(MinMax::max());
-  sta::reportParasiticAnnotation(parasitics, report_unannotated, cmd_scene_, this);
+  if (parasitics)
+    sta::reportParasiticAnnotation(parasitics, report_unannotated, cmd_scene_, this);
 }
 
 void
@@ -5196,14 +5197,16 @@ Sta::makePortPin(const char *port_name,
                  const PortDirection *dir)
 {
   ensureLinked();
-  NetworkReader *network = dynamic_cast<NetworkReader *>(network_);
-  Instance *top_inst = network->topInstance();
-  std::string escaped = escapeBrackets(port_name, network);
-  Cell *top_cell = network->cell(top_inst);
-  Port *port = network->makePort(top_cell, escaped);
-  network->setDirection(port, dir);
-  Pin *pin = network->makePin(top_inst, port, nullptr);
-  makePortPinAfter(pin);
+  NetworkReader *network = networkReader();
+  if (network) {
+    Instance *top_inst = network->topInstance();
+    std::string escaped = escapeBrackets(port_name, network);
+    Cell *top_cell = network->cell(top_inst);
+    Port *port = network->makePort(top_cell, escaped);
+    network->setDirection(port, dir);
+    Pin *pin = network->makePin(top_inst, port, nullptr);
+    makePortPinAfter(pin);
+  }
 }
 
 ////////////////////////////////////////////////////////////////

@@ -217,7 +217,7 @@ public:
   // Define handler for external property.
   // properties->defineProperty("foo",
   //                            [] (const Instance *, Sta *) -> PropertyValue {
-  //                              return PropertyValue("bar");
+  //                              return PropertyValue(std::string("bar"));
   //                            });
   void defineProperty(std::string_view property,
                       const PropertyRegistry<const Library *>::PropertyHandler &handler);

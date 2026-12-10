@@ -156,7 +156,7 @@ writeLibertyBinary(const char *in_filename,
   catch (...) {
     // A parse error leaves a partial file with a valid magic number behind.
     out_stream.close();
-    std::remove(out_filename);
+    std::filesystem::remove(out_filename, error);
     throw;
   }
 
@@ -165,7 +165,7 @@ writeLibertyBinary(const char *in_filename,
   // corrupt file rather than reporting success.
   out_stream.close();
   if (out_stream.fail()) {
-    std::remove(out_filename);
+    std::filesystem::remove(out_filename, error);
     report->error(1901, "error writing {}.", out_filename);
   }
 }

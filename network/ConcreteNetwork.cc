@@ -1267,7 +1267,7 @@ ConcreteNetwork::replaceCell(Instance *inst,
       }
     }
   }
-  cinst->pins_ = rpins;
+  cinst->pins_ = std::move(rpins);
   cinst->setCell(ccell);
 }
 
@@ -1925,7 +1925,7 @@ ConcreteNetwork::setTopInstance(Instance *top_inst)
 void
 ConcreteNetwork::setLinkFunc(LinkNetworkFunc link)
 {
-  link_func_ = link;
+  link_func_ = std::move(link);
 }
 
 bool

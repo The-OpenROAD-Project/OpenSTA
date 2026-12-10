@@ -547,8 +547,7 @@ Search::deleteFilteredArrivals()
         arrivalInvalid(vertex);
         requiredInvalid(vertex);
       }
-      bool check_filter_arrivals = false;
-      if (check_filter_arrivals) {
+      if (debug_->check("filter_arrivals", 1)) {
         VertexIterator vertex_iter(graph_);
         while (vertex_iter.hasNext()) {
           Vertex *vertex = vertex_iter.next();
@@ -1034,13 +1033,11 @@ Search::clockInsertion(const Clock *clk,
   bool exists;
   // ---- OpenROAD fork: analysis_corner support (begin) ----
   // Corner overlay insertion (set_clock_latency -source) wins when the
-  // caller has scene context and the overlay defines a value.
-  if (scene) {
-    cornerClockInsertion(scene, clk, pin, rf, min_max, early_late,
-                         insert, exists);
-    if (exists)
-      return insert;
-  }
+  // overlay defines a value.
+  cornerClockInsertion(scene, clk, pin, rf, min_max, early_late,
+                       insert, exists);
+  if (exists)
+    return insert;
   // ---- OpenROAD fork: analysis_corner support (end) ----
   mode->sdc()->clockInsertion(clk, pin, rf, min_max, early_late, insert, exists);
   if (exists)

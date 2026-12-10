@@ -71,7 +71,7 @@ WriteSpice::WriteSpice(std::string_view spice_filename,
   StaState(sta),
   spice_filename_(spice_filename),
   subckt_filename_(subckt_filename),
-  lib_subckt_filenames_(std::move(lib_subckt_filenames)),
+  lib_subckt_filenames_(lib_subckt_filenames),
   model_filename_(model_filename),
   power_name_(power_name),
   gnd_name_(gnd_name),
@@ -139,7 +139,8 @@ WriteSpice::replaceFileExt(std::string_view filename,
                            std::string_view ext)
 {
   size_t dot = filename.rfind('.');
-  std::string ext_filename(filename.substr(0, dot + 1));
+  std::string ext_filename(filename.substr(0, dot));
+  ext_filename += '.';
   ext_filename += ext;
   return ext_filename;
 }

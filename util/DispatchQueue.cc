@@ -25,9 +25,10 @@ void
 DispatchQueue::terminateThreads()
 {
   // Signal to dispatch threads that it's time to wrap up
-  std::unique_lock<std::mutex> lock(lock_);
-  quit_ = true;
-  lock.unlock();
+  {
+    std::lock_guard<std::mutex> lock(lock_);
+    quit_ = true;
+  }
   cv_.notify_all();
 
   // Wait for threads to finish before we exit
@@ -65,26 +66,26 @@ DispatchQueue::finishTasks()
 void
 DispatchQueue::dispatch(const fp_t& op)
 {
-  std::unique_lock<std::mutex> lock(lock_);
-  q_.push(op);
-  pending_task_count_latch_.countUp();
-
-  // Manual unlocking is done before notifying, to avoid waking up
+  {
+    std::lock_guard<std::mutex> lock(lock_);
+    q_.push(op);
+    pending_task_count_latch_.countUp();
+  }
+  // The lock is released before notifying, to avoid waking up
   // the waiting thread only to block again (see notify_one for details)
-  lock.unlock();
   cv_.notify_one();
 }
 
 void
 DispatchQueue::dispatch(fp_t&& op)
 {
-  std::unique_lock<std::mutex> lock(lock_);
-  q_.push(std::move(op));
-  pending_task_count_latch_.countUp();
-
-  // Manual unlocking is done before notifying, to avoid waking up
+  {
+    std::lock_guard<std::mutex> lock(lock_);
+    q_.push(std::move(op));
+    pending_task_count_latch_.countUp();
+  }
+  // The lock is released before notifying, to avoid waking up
   // the waiting thread only to block again (see notify_one for details)
-  lock.unlock();
   cv_.notify_one();
 }
 

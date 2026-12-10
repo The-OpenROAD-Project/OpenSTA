@@ -691,7 +691,7 @@ Properties::getProperty(const Cell *cell,
     std::string lib_name(network->name(lib));
     std::string cell_name(network->name(cell));
     std::string full_name = lib_name + network->pathDivider() + cell_name;
-    return PropertyValue(full_name);
+    return PropertyValue(std::move(full_name));
   }
   else if (property == "library")
     return PropertyValue(network->library(cell));
@@ -724,7 +724,7 @@ Properties::getProperty(const LibertyCell *cell,
     std::string lib_name = lib->name();
     const std::string& cell_name = cell->name();
     std::string full_name = lib_name + network->pathDivider() + cell_name;
-    return PropertyValue(full_name);
+    return PropertyValue(std::move(full_name));
   }
   else if (property == "filename")
     return PropertyValue(cell->filename());
@@ -1115,7 +1115,7 @@ Properties::getProperty(Edge *edge,
 {
   if (property == "full_name") {
     std::string full_name = edge->to_string(sta_);
-    return PropertyValue(full_name);
+    return PropertyValue(std::move(full_name));
   }
   if (property == "delay_min_fall")
     return edgeDelay(edge, RiseFall::fall(), MinMax::min());
@@ -1169,14 +1169,14 @@ Properties::getProperty(TimingArcSet *arc_set,
   if (property == "name"
       || property == "full_name") {
     if (arc_set->isWire())
-      return PropertyValue("wire");
+      return PropertyValue(std::string("wire"));
     else {
       std::string name = sta::format("{} {} -> {} {}",
                                      arc_set->libertyCell()->name(),
                                      arc_set->from()->name(),
                                      arc_set->to()->name(),
                                      arc_set->role()->to_string());
-      return PropertyValue(name);
+      return PropertyValue(std::move(name));
     }
   }
   else
@@ -1558,8 +1558,9 @@ Properties::setProperty(const void *object,
   if (type_iter == prop_types_.end())
     sta_->report()->error(2211, "{} property '{}' is not defined.",
                           object_type, property);
-  prop_values_[PropertyKey(object, property)] =
-    coercePropertyValue(type_iter->second, value);
+  else
+    prop_values_[PropertyKey(object, property)] =
+      coercePropertyValue(type_iter->second, value);
 }
 
 std::string
