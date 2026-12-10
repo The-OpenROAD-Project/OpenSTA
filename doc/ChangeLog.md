@@ -5,6 +5,11 @@ See [API changes](ApiChanges.md) for changes to the STA API.
 
 ## 2026/12/08
 
+The read_spef command now grounds coupling capacitors on hierarchical
+nets crossing module boundaries when -keep_capacitive_coupling is not
+specified. This raises wire capacitance, delay, and switching power
+on hierarchical designs.
+
 The read_liberty command takes several files. They are read in the
 order given, as one read_liberty each would read them, with the binary
 liberty files among them parsed at the same time on up to
