@@ -26,9 +26,7 @@
 
 #include <array>
 #include <atomic>
-#include <cstddef>
 #include <mutex>
-#include <unordered_map>
 #include <unordered_set>
 
 #include "Delay.hh"
@@ -64,6 +62,8 @@ class WorstSlacks;
 class VisitPathEnds;
 class GatedClk;
 class CheckCrpr;
+// OpenROAD fork: lazy-indexed invalid vertex queue.
+class InvalidVertexQueue;
 class Scene;
 
 using ClkInfoSet = std::set<const ClkInfo*, ClkInfoLess>;
@@ -425,22 +425,8 @@ protected:
   void deleteTags();
   void deleteTagsPrev();
   void deleteUnusedTagGroups();
-  void resetInvalidVertexIndex(
-      std::unordered_map<const Vertex *, size_t> &index,
-      size_t &indexed_size,
-      size_t &erase_count);
-  void clearInvalidVertices(VertexSeq &vertices,
-                            std::unordered_map<const Vertex *, size_t> &index,
-                            size_t &indexed_size,
-                            size_t &count,
-                            size_t &erase_count,
+  void clearInvalidVertices(InvalidVertexQueue &vertices,
                             BfsIndex flag);
-  void eraseInvalidVertex(VertexSeq &vertices,
-                          std::unordered_map<const Vertex *, size_t> &index,
-                          size_t &indexed_size,
-                          size_t &count,
-                          size_t &erase_count,
-                          const Vertex *vertex);
   void seedInvalidArrivals();
   void seedArrivals();
   void findClockVertices(VertexSet &vertices);
@@ -620,15 +606,8 @@ protected:
   // Arrivals at start points have been initialized.
   bool arrivals_seeded_{false};
   // Vertices with invalid arrival times to update and search from.
-  // invalid_arrivals_lock_ synchronizes concurrent worker push_back / ++count
-  // from arrivalInvalid(); deleteVertexBefore(), arrivalsValid(), and all
-  // seed/clear/erase_if paths run on the main thread with no BFS active.
-  VertexSeq invalid_arrivals_;
-  std::unordered_map<const Vertex *, size_t> invalid_arrivals_index_;
-  size_t invalid_arrivals_indexed_size_{0};
-  size_t invalid_arrivals_count_{0};
-  size_t invalid_arrivals_erase_count_{0};
-  std::mutex invalid_arrivals_lock_;
+  // OpenROAD fork: lazy-indexed invalid vertex queue.
+  InvalidVertexQueue *invalid_arrivals_;
   BfsFwdIterator *arrival_iter_;
   ArrivalVisitor *arrival_visitor_;
 
@@ -637,13 +616,8 @@ protected:
   // Requireds have been seeded by searching arrivals to all endpoints.
   bool requireds_seeded_{false};
   // Vertices with invalid required times to update and search from.
-  // Same locking contract as invalid_arrivals_lock_.
-  VertexSeq invalid_requireds_;
-  std::unordered_map<const Vertex *, size_t> invalid_requireds_index_;
-  size_t invalid_requireds_indexed_size_{0};
-  size_t invalid_requireds_count_{0};
-  size_t invalid_requireds_erase_count_{0};
-  std::mutex invalid_requireds_lock_;
+  // OpenROAD fork: lazy-indexed invalid vertex queue.
+  InvalidVertexQueue *invalid_requireds_;
   BfsBkwdIterator *required_iter_;
 
   bool tns_exists_{false};

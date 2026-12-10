@@ -1676,12 +1676,10 @@ TEST_F(IncrementalTimingTest, BulkDeleteInvalidatedBuffersPreservesTiming) {
     search->requiredInvalid(buf);
   }
   EXPECT_FALSE(search->arrivalsValid());
-  for (Instance *buf : bufs) {
+  for (Instance *buf : bufs)
     sta_->deleteInstance(buf);
-  }
-  for (Net *net : nets) {
+  for (Net *net : nets)
     sta_->deleteNet(net);
-  }
   EXPECT_TRUE(search->arrivalsValid());
   checkExactCleanResolve();
 
@@ -1715,14 +1713,58 @@ TEST_F(IncrementalTimingTest, BulkDeleteInvalidatedBuffersPreservesTiming) {
       search->requiredInvalid(buf);
     }
     EXPECT_FALSE(search->arrivalsValid());
-    for (Instance *buf : bufs) {
+    for (Instance *buf : bufs)
       sta_->deleteInstance(buf);
-    }
-    for (Net *net : nets) {
+    for (Net *net : nets)
       sta_->deleteNet(net);
-    }
     EXPECT_TRUE(search->arrivalsValid());
   }
+  checkExactCleanResolve();
+
+  // 4. Build the lazy index (>32 entries, >=8 erases while queue stays
+  // non-empty), invalidate new buffers while the index is live (reusing freed
+  // Vertex* addresses and appending past indexed_size), delete all remaining
+  // buffers, and assert arrivalsValid().
+  makeIsolatedChain("live1", 40, bufs, nets);
+  for (Instance *buf : bufs) {
+    search->arrivalInvalid(buf);
+    search->requiredInvalid(buf);
+  }
+  // Delete 10 buffers (20 vertices >= 8 erases) so the index is built while
+  // 30 buffers remain pending.
+  for (size_t i = 0; i < 10; ++i)
+    sta_->deleteInstance(bufs[i]);
+  EXPECT_FALSE(search->arrivalsValid());
+
+  // Create and invalidate new buffers while the index is live.
+  std::vector<Instance *> live_bufs;
+  std::vector<Net *> live_nets;
+  Net *prev_net = sta_->makeNet("live2_in", top);
+  live_nets.push_back(prev_net);
+  for (int i = 0; i < 10; ++i) {
+    Instance *buf = sta_->makeInstance(
+        ("live2_buf_" + std::to_string(i)).c_str(), buf_x1, top);
+    Net *next_net = sta_->makeNet(
+        ("live2_net_" + std::to_string(i)).c_str(), top);
+    sta_->connectPin(buf, in_port, prev_net);
+    sta_->connectPin(buf, out_port, next_net);
+    live_bufs.push_back(buf);
+    live_nets.push_back(next_net);
+    prev_net = next_net;
+    search->arrivalInvalid(buf);
+    search->requiredInvalid(buf);
+  }
+  EXPECT_FALSE(search->arrivalsValid());
+
+  for (size_t i = 10; i < bufs.size(); ++i)
+    sta_->deleteInstance(bufs[i]);
+  for (Instance *buf : live_bufs)
+    sta_->deleteInstance(buf);
+  for (Net *net : nets)
+    sta_->deleteNet(net);
+  for (Net *net : live_nets)
+    sta_->deleteNet(net);
+  EXPECT_TRUE(search->arrivalsValid());
   checkExactCleanResolve();
 }
 

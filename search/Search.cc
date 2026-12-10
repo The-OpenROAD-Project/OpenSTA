@@ -26,11 +26,12 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <unordered_map>
 #include <vector>
 
 // OpenROAD fork: analysis_corner support.
 #include "AnalysisCorner.hh"
+// OpenROAD fork: lazy-indexed invalid vertex queue.
+#include "InvalidVertexQueue.hh"
 
 #include "Bfs.hh"
 #include "ClkInfo.hh"
@@ -227,11 +228,14 @@ Search::Search(StaState *sta) :
   search_adj_(new SearchAdj(this)),
   eval_pred_(new EvalPred(this)),
 
+  // OpenROAD fork: lazy-indexed invalid vertex queues.
+  invalid_arrivals_(new InvalidVertexQueue()),
   arrival_iter_(new BfsFwdIterator(BfsIndex::arrival,
                                    nullptr,
                                    this)),
   arrival_visitor_(new ArrivalVisitor(this)),
 
+  invalid_requireds_(new InvalidVertexQueue()),
   required_iter_(new BfsBkwdIterator(BfsIndex::required, search_adj_, this)),
 
   invalid_tns_(graph_),
@@ -281,7 +285,9 @@ Search::~Search()
   delete search_adj_;
   delete eval_pred_;
   delete arrival_visitor_;
+  delete invalid_arrivals_;
   delete arrival_iter_;
+  delete invalid_requireds_;
   delete required_iter_;
   delete visit_path_ends_;
   delete gated_clk_;
@@ -300,15 +306,9 @@ Search::clear()
   requireds_seeded_ = false;
   tns_exists_ = false;
   clearWorstSlack();
-  clearInvalidVertices(invalid_arrivals_, invalid_arrivals_index_,
-                       invalid_arrivals_indexed_size_, invalid_arrivals_count_,
-                       invalid_arrivals_erase_count_,
-                       BfsIndex::arrival_invalid);
+  clearInvalidVertices(*invalid_arrivals_, BfsIndex::arrival_invalid);
   arrival_iter_->clear();
-  clearInvalidVertices(invalid_requireds_, invalid_requireds_index_,
-                       invalid_requireds_indexed_size_, invalid_requireds_count_,
-                       invalid_requireds_erase_count_,
-                       BfsIndex::required_invalid);
+  clearInvalidVertices(*invalid_requireds_, BfsIndex::required_invalid);
   invalid_tns_.clear();
   required_iter_->clear();
   endpointsInvalid();
@@ -784,91 +784,17 @@ Search::seedFilterStarts()
 ////////////////////////////////////////////////////////////////
 
 void
-Search::resetInvalidVertexIndex(
-    std::unordered_map<const Vertex *, size_t> &index,
-    size_t &indexed_size,
-    size_t &erase_count)
-{
-  if (indexed_size != 0) {
-    std::unordered_map<const Vertex *, size_t>().swap(index);
-    indexed_size = 0;
-  }
-  erase_count = 0;
-}
-
-void
-Search::clearInvalidVertices(VertexSeq &vertices,
-                             std::unordered_map<const Vertex *, size_t> &index,
-                             size_t &indexed_size,
-                             size_t &count,
-                             size_t &erase_count,
+Search::clearInvalidVertices(InvalidVertexQueue &vertices,
                              BfsIndex flag)
 {
   if (graph_) {
-    for (Vertex *vertex : vertices) {
-      if (vertex) {
-        vertex->setBfsInQueue(flag, false);
-      }
-    }
+    vertices.forEach([flag](Vertex *vertex) {
+      vertex->setBfsInQueue(flag, false);
+    });
   }
   vertices.clear();
-  resetInvalidVertexIndex(index, indexed_size, erase_count);
-  count = 0;
 }
 
-void
-Search::eraseInvalidVertex(VertexSeq &vertices,
-                           std::unordered_map<const Vertex *, size_t> &index,
-                           size_t &indexed_size,
-                           size_t &count,
-                           size_t &erase_count,
-                           const Vertex *vertex)
-{
-  constexpr size_t kLazyIndexThreshold = 32;
-  constexpr size_t kLazyIndexEraseThreshold = 8;
-  if (indexed_size == 0
-      && (vertices.size() <= kLazyIndexThreshold
-          || erase_count < kLazyIndexEraseThreshold)) {
-    ++erase_count;
-    for (Vertex *&slot : vertices) {
-      if (slot == vertex) {
-        slot = nullptr;
-        --count;
-        break;
-      }
-    }
-    if (count == 0) {
-      vertices.clear();
-      erase_count = 0;
-    }
-    return;
-  }
-  if (indexed_size < vertices.size()) {
-    if (indexed_size == 0) {
-      index.reserve(count);
-    }
-    for (; indexed_size < vertices.size(); ++indexed_size) {
-      if (vertices[indexed_size]) {
-        index.emplace(vertices[indexed_size], indexed_size);
-      }
-    }
-  }
-  std::unordered_map<const Vertex *, size_t>::iterator itr = index.find(vertex);
-  if (itr != index.end()) {
-    vertices[itr->second] = nullptr;
-    index.erase(itr);
-    --count;
-  }
-  if (count == 0) {
-    vertices.clear();
-    resetInvalidVertexIndex(index, indexed_size, erase_count);
-  }
-}
-
-// Locking contract: invalid_{arrivals,requireds}_lock_ guards concurrent
-// worker push_back / ++count from arrivalInvalid() / requiredInvalid().
-// deleteVertexBefore(), arrivalsValid(), and the seed/clear/erase_if paths
-// are main-thread-only with no BFS active.
 void
 Search::deleteVertexBefore(Vertex *vertex)
 {
@@ -877,11 +803,7 @@ Search::deleteVertexBefore(Vertex *vertex)
     arrival_iter_->deleteVertexBefore(vertex);
     if (vertex->bfsInQueue(BfsIndex::arrival_invalid)) {
       vertex->setBfsInQueue(BfsIndex::arrival_invalid, false);
-      LockGuard lock(invalid_arrivals_lock_);
-      eraseInvalidVertex(invalid_arrivals_, invalid_arrivals_index_,
-                         invalid_arrivals_indexed_size_,
-                         invalid_arrivals_count_,
-                         invalid_arrivals_erase_count_, vertex);
+      invalid_arrivals_->erase(vertex);
     }
     filtered_arrivals_.erase(vertex);
   }
@@ -889,11 +811,7 @@ Search::deleteVertexBefore(Vertex *vertex)
     required_iter_->deleteVertexBefore(vertex);
     if (vertex->bfsInQueue(BfsIndex::required_invalid)) {
       vertex->setBfsInQueue(BfsIndex::required_invalid, false);
-      LockGuard lock(invalid_requireds_lock_);
-      eraseInvalidVertex(invalid_requireds_, invalid_requireds_index_,
-                         invalid_requireds_indexed_size_,
-                         invalid_requireds_count_,
-                         invalid_requireds_erase_count_, vertex);
+      invalid_requireds_->erase(vertex);
     }
     invalid_tns_.erase(vertex);
   }
@@ -919,7 +837,7 @@ Search::deleteEdgeBefore(Edge *edge)
 bool
 Search::arrivalsValid()
 {
-  return arrivals_exist_ && invalid_arrivals_count_ == 0;
+  return arrivals_exist_ && invalid_arrivals_->empty();
 }
 
 void
@@ -942,16 +860,8 @@ Search::arrivalsInvalid()
     arrival_iter_->clear();
     required_iter_->clear();
     // No need to keep track of incremental updates any more.
-    clearInvalidVertices(invalid_arrivals_, invalid_arrivals_index_,
-                         invalid_arrivals_indexed_size_,
-                         invalid_arrivals_count_,
-                         invalid_arrivals_erase_count_,
-                         BfsIndex::arrival_invalid);
-    clearInvalidVertices(invalid_requireds_, invalid_requireds_index_,
-                         invalid_requireds_indexed_size_,
-                         invalid_requireds_count_,
-                         invalid_requireds_erase_count_,
-                         BfsIndex::required_invalid);
+    clearInvalidVertices(*invalid_arrivals_, BfsIndex::arrival_invalid);
+    clearInvalidVertices(*invalid_requireds_, BfsIndex::required_invalid);
     tns_exists_ = false;
     clearWorstSlack();
     invalid_tns_.clear();
@@ -964,11 +874,7 @@ Search::requiredsInvalid()
   debugPrint(debug_, "search", 1, "requireds invalid");
   requireds_exist_ = false;
   requireds_seeded_ = false;
-  clearInvalidVertices(invalid_requireds_, invalid_requireds_index_,
-                       invalid_requireds_indexed_size_,
-                       invalid_requireds_count_,
-                       invalid_requireds_erase_count_,
-                       BfsIndex::required_invalid);
+  clearInvalidVertices(*invalid_requireds_, BfsIndex::required_invalid);
   tns_exists_ = false;
   clearWorstSlack();
   invalid_tns_.clear();
@@ -982,11 +888,8 @@ Search::arrivalInvalid(Vertex *vertex)
                vertex->to_string(this));
     if (!arrival_iter_->inQueue(vertex)
         && !vertex->bfsInQueue(BfsIndex::arrival_invalid)
-        && vertex->trySetBfsInQueue(BfsIndex::arrival_invalid)) {
-      LockGuard lock(invalid_arrivals_lock_);
-      invalid_arrivals_.push_back(vertex);
-      ++invalid_arrivals_count_;
-    }
+        && vertex->trySetBfsInQueue(BfsIndex::arrival_invalid))
+      invalid_arrivals_->insert(vertex);
     tnsInvalid(vertex);
   }
 }
@@ -1071,11 +974,8 @@ Search::requiredInvalid(Vertex *vertex)
                vertex->to_string(this));
     if (!required_iter_->inQueue(vertex)
         && !vertex->bfsInQueue(BfsIndex::required_invalid)
-        && vertex->trySetBfsInQueue(BfsIndex::required_invalid)) {
-      LockGuard lock(invalid_requireds_lock_);
-      invalid_requireds_.push_back(vertex);
-      ++invalid_requireds_count_;
-    }
+        && vertex->trySetBfsInQueue(BfsIndex::required_invalid))
+      invalid_requireds_->insert(vertex);
     tnsInvalid(vertex);
   }
 }
@@ -1109,21 +1009,14 @@ Search::enqueueClkRoots()
 void
 Search::enqueueInvalidClks()
 {
-  if (invalid_arrivals_count_ > 0) {
+  if (!invalid_arrivals_->empty()) {
     for (Mode *mode : modes_)
       mode->clkNetwork()->ensureClkNetwork();
-    resetInvalidVertexIndex(invalid_arrivals_index_,
-                            invalid_arrivals_indexed_size_,
-                            invalid_arrivals_erase_count_);
-    std::erase_if(invalid_arrivals_, [this](Vertex *vertex) {
-      if (vertex == nullptr) {
-        return true;
-      }
+    invalid_arrivals_->eraseIf([this](Vertex *vertex) {
       for (Mode *mode : modes_) {
         if (mode->clkNetwork()->isClock(vertex)) {
           vertex->setBfsInQueue(BfsIndex::arrival_invalid, false);
           arrival_iter_->enqueue(vertex);
-          --invalid_arrivals_count_;
           return true;
         }
       }
@@ -1648,17 +1541,11 @@ Search::findClockVertices(VertexSet &vertices)
 void
 Search::seedInvalidArrivals()
 {
-  for (Vertex *vertex : invalid_arrivals_) {
-    if (vertex) {
-      vertex->setBfsInQueue(BfsIndex::arrival_invalid, false);
-      arrival_iter_->enqueue(vertex);
-    }
-  }
-  invalid_arrivals_.clear();
-  resetInvalidVertexIndex(invalid_arrivals_index_,
-                          invalid_arrivals_indexed_size_,
-                          invalid_arrivals_erase_count_);
-  invalid_arrivals_count_ = 0;
+  invalid_arrivals_->forEach([this](Vertex *vertex) {
+    vertex->setBfsInQueue(BfsIndex::arrival_invalid, false);
+    arrival_iter_->enqueue(vertex);
+  });
+  invalid_arrivals_->clear();
 }
 
 // Find all of the clock leaf pins.
@@ -3691,17 +3578,11 @@ Search::endpointsInvalid()
 void
 Search::seedInvalidRequireds()
 {
-  for (Vertex *vertex : invalid_requireds_) {
-    if (vertex) {
-      vertex->setBfsInQueue(BfsIndex::required_invalid, false);
-      required_iter_->enqueue(vertex);
-    }
-  }
-  invalid_requireds_.clear();
-  resetInvalidVertexIndex(invalid_requireds_index_,
-                          invalid_requireds_indexed_size_,
-                          invalid_requireds_erase_count_);
-  invalid_requireds_count_ = 0;
+  invalid_requireds_->forEach([this](Vertex *vertex) {
+    vertex->setBfsInQueue(BfsIndex::required_invalid, false);
+    required_iter_->enqueue(vertex);
+  });
+  invalid_requireds_->clear();
 }
 
 ////////////////////////////////////////////////////////////////
@@ -4330,13 +4211,7 @@ Search::wnsTnsPreamble()
   findAllArrivals();
   // Required times are only needed at endpoints.
   if (requireds_seeded_) {
-    resetInvalidVertexIndex(invalid_requireds_index_,
-                            invalid_requireds_indexed_size_,
-                            invalid_requireds_erase_count_);
-    std::erase_if(invalid_requireds_, [this](Vertex *vertex) {
-      if (vertex == nullptr) {
-        return true;
-      }
+    invalid_requireds_->eraseIf([this](Vertex *vertex) {
       debugPrint(debug_, "search", 2, "tns update required {}",
                  vertex->to_string(this));
       if (isEndpoint(vertex)) {
@@ -4348,7 +4223,6 @@ Search::wnsTnsPreamble()
         // the required time is requested later.
         if (vertex->hasFanout())
           required_iter_->enqueue(vertex);
-        --invalid_requireds_count_;
         return true;
       }
       return false;
