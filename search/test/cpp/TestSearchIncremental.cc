@@ -1604,39 +1604,97 @@ TEST_F(IncrementalTimingTest, BulkDeleteInvalidatedBuffersPreservesTiming) {
   ASSERT_TRUE(n2 && reg1_d && buf_x1);
   LibertyPort *in_port = buf_x1->findLibertyPort("A");
   LibertyPort *out_port = buf_x1->findLibertyPort("Z");
-  Slack base_wns = sta_->worstSlack(MinMax::max());
-  Slack base_tns = sta_->totalNegativeSlack(MinMax::max());
 
-  // Splice 40 buffers (> kLazyIndexThreshold) onto n2 -> reg1/D.
-  constexpr int kNumBufs = 40;
+  auto spliceChain = [&](const char *prefix, int count,
+                         std::vector<Instance *> &bufs,
+                         std::vector<Net *> &nets) {
+    bufs.clear();
+    nets.clear();
+    sta_->disconnectPin(reg1_d);
+    Net *prev_net = n2;
+    for (int i = 0; i < count; ++i) {
+      Instance *buf = sta_->makeInstance(
+          (std::string(prefix) + "_buf_" + std::to_string(i)).c_str(),
+          buf_x1, top);
+      Net *next_net = sta_->makeNet(
+          (std::string(prefix) + "_net_" + std::to_string(i)).c_str(), top);
+      sta_->connectPin(buf, in_port, prev_net);
+      sta_->connectPin(buf, out_port, next_net);
+      bufs.push_back(buf);
+      nets.push_back(next_net);
+      prev_net = next_net;
+    }
+    sta_->connectPin(reg1, network->port(reg1_d), prev_net);
+    sta_->worstSlack(MinMax::max());
+    sta_->totalNegativeSlack(MinMax::max());
+    EXPECT_TRUE(search->arrivalsValid());
+  };
+
+  auto makeIsolatedChain = [&](const char *prefix, int count,
+                               std::vector<Instance *> &bufs,
+                               std::vector<Net *> &nets) {
+    bufs.clear();
+    nets.clear();
+    Net *prev_net = sta_->makeNet((std::string(prefix) + "_in").c_str(), top);
+    nets.push_back(prev_net);
+    for (int i = 0; i < count; ++i) {
+      Instance *buf = sta_->makeInstance(
+          (std::string(prefix) + "_buf_" + std::to_string(i)).c_str(),
+          buf_x1, top);
+      Net *next_net = sta_->makeNet(
+          (std::string(prefix) + "_net_" + std::to_string(i)).c_str(), top);
+      sta_->connectPin(buf, in_port, prev_net);
+      sta_->connectPin(buf, out_port, next_net);
+      bufs.push_back(buf);
+      nets.push_back(next_net);
+      prev_net = next_net;
+    }
+    sta_->worstSlack(MinMax::max());
+    sta_->totalNegativeSlack(MinMax::max());
+    EXPECT_TRUE(search->arrivalsValid());
+  };
+
+  auto checkExactCleanResolve = [&]() {
+    Slack inc_wns = sta_->worstSlack(MinMax::max());
+    Slack inc_tns = sta_->totalNegativeSlack(MinMax::max());
+    Arrival inc_arr = sta_->arrival(reg1_d, RiseFallBoth::rise(), MinMax::max());
+    EXPECT_TRUE(search->arrivalsValid());
+    search->arrivalsInvalid();
+    sta_->updateTiming(true);
+    EXPECT_EQ(inc_wns, sta_->worstSlack(MinMax::max()));
+    EXPECT_EQ(inc_tns, sta_->totalNegativeSlack(MinMax::max()));
+    EXPECT_EQ(inc_arr, sta_->arrival(reg1_d, RiseFallBoth::rise(), MinMax::max()));
+  };
+
   std::vector<Instance *> bufs;
   std::vector<Net *> nets;
-  sta_->disconnectPin(reg1_d);
-  Net *prev_net = n2;
-  for (int i = 0; i < kNumBufs; ++i) {
-    Instance *buf = sta_->makeInstance(("del_buf_" + std::to_string(i)).c_str(),
-                                       buf_x1, top);
-    Net *next_net = sta_->makeNet(("del_net_" + std::to_string(i)).c_str(), top);
-    sta_->connectPin(buf, in_port, prev_net);
-    sta_->connectPin(buf, out_port, next_net);
-    bufs.push_back(buf);
-    nets.push_back(next_net);
-    prev_net = next_net;
-  }
-  sta_->connectPin(reg1, network->port(reg1_d), prev_net);
-  sta_->worstSlack(MinMax::max());
-  sta_->totalNegativeSlack(MinMax::max());
-  EXPECT_TRUE(search->arrivalsValid());
 
-  // Bulk-delete invalidated buffers (lazy index + tombstones) and push mid-batch.
+  // 1. <= 32 linear path: delete all invalidated vertices until empty.
+  makeIsolatedChain("lin", 8, bufs, nets);
   for (Instance *buf : bufs) {
     search->arrivalInvalid(buf);
     search->requiredInvalid(buf);
   }
   EXPECT_FALSE(search->arrivalsValid());
+  for (Instance *buf : bufs) {
+    sta_->deleteInstance(buf);
+  }
+  for (Net *net : nets) {
+    sta_->deleteNet(net);
+  }
+  EXPECT_TRUE(search->arrivalsValid());
+  checkExactCleanResolve();
+
+  // 2. Bulk > 32 indexed path + mid-batch push + findClkArrivals over
+  // tombstones in enqueueInvalidClks, verified against clean full re-solve.
+  spliceChain("blk", 40, bufs, nets);
+  for (Instance *buf : bufs) {
+    search->arrivalInvalid(buf);
+    search->requiredInvalid(buf);
+  }
   sta_->disconnectPin(reg1_d);
-  for (int i = 0; i < kNumBufs; ++i) {
-    if (i == kNumBufs / 2) {
+  for (size_t i = 0; i < bufs.size(); ++i) {
+    if (i == bufs.size() / 2) {
       search->arrivalInvalid(reg1);
       search->requiredInvalid(reg1);
     }
@@ -1645,9 +1703,27 @@ TEST_F(IncrementalTimingTest, BulkDeleteInvalidatedBuffersPreservesTiming) {
   }
   sta_->connectPin(reg1, network->port(reg1_d), n2);
   EXPECT_FALSE(search->arrivalsValid());
-  EXPECT_FLOAT_EQ(sta_->worstSlack(MinMax::max()), base_wns);
-  EXPECT_FLOAT_EQ(sta_->totalNegativeSlack(MinMax::max()), base_tns);
-  EXPECT_TRUE(search->arrivalsValid());
+  search->findClkArrivals();
+  checkExactCleanResolve();
+
+  // 3. Delete -> create new instances (recycling Vertex*) -> invalidate ->
+  // delete to empty across two indexed batches -> verify clean re-solve.
+  for (const char *tag : {"rec1", "rec2"}) {
+    makeIsolatedChain(tag, 40, bufs, nets);
+    for (Instance *buf : bufs) {
+      search->arrivalInvalid(buf);
+      search->requiredInvalid(buf);
+    }
+    EXPECT_FALSE(search->arrivalsValid());
+    for (Instance *buf : bufs) {
+      sta_->deleteInstance(buf);
+    }
+    for (Net *net : nets) {
+      sta_->deleteNet(net);
+    }
+    EXPECT_TRUE(search->arrivalsValid());
+  }
+  checkExactCleanResolve();
 }
 
 } // namespace sta
