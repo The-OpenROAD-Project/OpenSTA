@@ -5,6 +5,7 @@
 #include "Transition.hh"
 #include "Scene.hh"
 #include "Sta.hh"
+#include "Search.hh"
 #include "Sdc.hh"
 #include "ReportTcl.hh"
 #include "Network.hh"
@@ -1317,6 +1318,96 @@ TEST_F(IncrementalTimingTest, ClockLatencyAffectsTiming) {
   sta_->removeClockLatency(clk, nullptr, sdc);
   Slack restored_slack = sta_->worstSlack(MinMax::max());
   EXPECT_NEAR(restored_slack, initial_slack, 1e-6);
+}
+
+TEST_F(IncrementalTimingTest, PinClockLatencyIncrementalMatchesFullInvalid) {
+  Network *net = sta_->cmdNetwork();
+  Instance *top = net->topInstance();
+  Instance *reg1 = net->findChild(top, "reg1");
+  ASSERT_NE(reg1, nullptr);
+  Pin *reg1_ck = net->findPin(reg1, "CK");
+  ASSERT_NE(reg1_ck, nullptr);
+  Pin *out1 = net->findPin(top, "out1");
+  ASSERT_NE(out1, nullptr);
+  Sdc *sdc = sta_->cmdSdc();
+  Clock *clk = sdc->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  const MinMax *mx = MinMax::max();
+  const MinMax *mn = MinMax::min();
+  const RiseFallBoth *rf = RiseFallBoth::riseFall();
+  const SceneSeq sc = sta_->makeSceneSeq(sta_->cmdScene());
+
+  auto set_lat = [&](float delay, Sdc *target_sdc) {
+    sta_->setClockLatency(clk, reg1_ck, rf, MinMaxAll::all(), delay, target_sdc);
+  };
+  auto check = [&](bool expect_incr) {
+    EXPECT_EQ(sta_->search()->requiredsExist(), expect_incr);
+    sta_->findRequireds();
+    Slack wm = sta_->worstSlack(mx);
+    Slack tm = sta_->totalNegativeSlack(mx);
+    Slack wn = sta_->worstSlack(mn);
+    Slack tn = sta_->totalNegativeSlack(mn);
+    std::vector<std::pair<Vertex *, std::array<float, 4>>> vs;
+    for (VertexIterator vi(sta_->graph()); vi.hasNext();) {
+      Vertex *v = vi.next();
+      vs.push_back({v, {sta_->required(v, rf, sc, mx),
+                        sta_->required(v, rf, sc, mn),
+                        sta_->slack(v, mx),
+                        sta_->slack(v, mn)}});
+    }
+    sta_->arrivalsInvalid();
+    sta_->findRequireds();
+    EXPECT_FLOAT_EQ(wm, sta_->worstSlack(mx));
+    EXPECT_FLOAT_EQ(tm, sta_->totalNegativeSlack(mx));
+    EXPECT_FLOAT_EQ(wn, sta_->worstSlack(mn));
+    EXPECT_FLOAT_EQ(tn, sta_->totalNegativeSlack(mn));
+    for (const auto &[v, a] : vs) {
+      EXPECT_FLOAT_EQ(a[0], sta_->required(v, rf, sc, mx));
+      EXPECT_FLOAT_EQ(a[1], sta_->required(v, rf, sc, mn));
+      EXPECT_FLOAT_EQ(a[2], sta_->slack(v, mx));
+      EXPECT_FLOAT_EQ(a[3], sta_->slack(v, mn));
+    }
+  };
+
+  sta_->findRequireds();
+  set_lat(0.25f, sdc);
+  check(true);
+  sta_->removeClockLatency(clk, reg1_ck, sdc);
+  check(true);
+
+  sta_->setPropagatedClock(clk, sta_->cmdMode());
+  sta_->findRequireds();
+  set_lat(0.25f, sdc);
+  check(true);
+  sta_->removeClockLatency(clk, reg1_ck, sdc);
+  check(true);
+
+  sta_->findRequireds();
+  sta_->search()->requiredsInvalid();
+  set_lat(0.25f, sdc);
+  check(false);
+  sta_->removeClockLatency(clk, reg1_ck, sdc);
+  check(true);
+
+  sta_->removePropagatedClock(clk, sta_->cmdMode());
+  sta_->setPropagatedClock(reg1_ck, sta_->cmdMode());
+  sta_->findRequireds();
+  set_lat(0.10f, sdc);
+  check(false);
+
+  AnalysisCorner *corner = sta_->makeAnalysisCorner("c1");
+  sta_->setSceneAnalysisCorner(sta_->cmdScene(), corner);
+  sta_->setCmdAnalysisCorner(corner);
+  sta_->findRequireds();
+  set_lat(0.20f, sta_->cmdCornerSdc());
+  check(false);
+  sta_->setCmdAnalysisCorner(nullptr);
+
+  sta_->setOutputDelay(out1, rf, clk, RiseFall::rise(), reg1_ck,
+                       false, false, MinMaxAll::all(), false, 0.5f, sdc);
+  sta_->findRequireds();
+  set_lat(0.30f, sdc);
+  check(false);
 }
 
 ////////////////////////////////////////////////////////////////

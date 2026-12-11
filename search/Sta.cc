@@ -1372,6 +1372,105 @@ Sta::clockSlewChanged(Clock *clk)
   search_->arrivalsInvalid();
 }
 
+static bool
+isLeafRegClkLatencySafe(const Pin *pin,
+                        const Sdc *sdc,
+                        const StaState *sta)
+{
+  bool sdc_is_mode_primary = false;
+  bool unsafe = false;
+  for (const Mode *mode : sta->modes()) {
+    const Sdc *mode_sdc = mode->sdc();
+    if (mode_sdc == sdc)
+      sdc_is_mode_primary = true;
+    if (mode_sdc->isLeafPinClock(pin)
+        || mode_sdc->isPropagatedClock(pin)
+        || mode_sdc->haveOutputDelayRefPins())
+      unsafe = true;
+    // OpenROAD fork: analysis_corner support (corner overlay SDCs).
+    for (const auto &entry : mode->cornerSdcs()) {
+      if (entry.second->haveOutputDelayRefPins())
+        unsafe = true;
+    }
+    for (const Clock *clk : mode_sdc->clocks()) {
+      if (clk->isGenerated())
+        unsafe = true;
+    }
+  }
+  return sdc_is_mode_primary && !unsafe;
+}
+
+// OpenROAD fork: helper for clockLatencyChanged fanin invalidation.
+static bool
+hasPropagatedClkPath(Vertex *vertex,
+                     const StaState *sta)
+{
+  bool propagated = false;
+  VertexPathIterator path_iter(vertex, sta);
+  while (path_iter.hasNext() && !propagated) {
+    const ClkInfo *clk_info = path_iter.next()->clkInfo(sta);
+    if (clk_info && clk_info->isPropagated())
+      propagated = true;
+  }
+  return propagated;
+}
+
+// Incremental leaf-register latency updates allocate new ClkInfo/Tag slots
+// without reusing old ones; fall back to full arrivalsInvalid() (which runs
+// deleteTags()) well below tag_index_max (2^28 - 1) so long iterative loops
+// cannot exhaust tag slots or grow tag memory without bound.
+static constexpr TagIndex incr_clk_latency_max_tags = tag_index_max / 16;
+
+static void
+clockLatencyChanged(const Pin *pin,
+                    bool safe_mode_sdc,
+                    const StaState *sta)
+{
+  Graph *graph = sta->graph();
+  const Network *network = sta->network();
+  Search *search = sta->search();
+  Vertex *leaf_reg_clk = nullptr;
+  if (pin != nullptr
+      && safe_mode_sdc
+      && graph != nullptr
+      && !network->isHierarchical(pin)) {
+    Vertex *vertex = graph->pinLoadVertex(pin);
+    if (vertex != nullptr && vertex->isRegClk()) {
+      bool leaf_reg_clk_only = true;
+      VertexOutEdgeIterator edge_iter(vertex, graph);
+      while (edge_iter.hasNext() && leaf_reg_clk_only) {
+        const TimingRole *role = edge_iter.next()->role();
+        if (role != TimingRole::regClkToQ() && !role->isTimingCheck())
+          leaf_reg_clk_only = false;
+      }
+      if (leaf_reg_clk_only)
+        leaf_reg_clk = vertex;
+    }
+  }
+  const bool propagated_to_ideal =
+      leaf_reg_clk != nullptr && hasPropagatedClkPath(leaf_reg_clk, sta);
+  // Fan-in requiredInvalid() is a no-op when requireds_exist_ is false (e.g.
+  // after set_clock_groups), which would leave stale requireds on upstream
+  // clock pins once the pin switches to ideal; fall back to full invalidation.
+  if (leaf_reg_clk != nullptr
+      && search->tagCount() < incr_clk_latency_max_tags
+      && (!propagated_to_ideal || search->requiredsExist())) {
+    // Cached path groups hold pre-latency slacks and arrivals.
+    search->deletePathGroups();
+    search->arrivalInvalid(leaf_reg_clk);
+    // OpenROAD fork: ideal reg clk pins stop required propagation
+    // (isIdealRegClkPath), so switching propagated -> ideal must
+    // invalidate upstream clock-network fanins to drop stale requireds.
+    if (propagated_to_ideal) {
+      VertexInEdgeIterator in_iter(leaf_reg_clk, graph);
+      while (in_iter.hasNext())
+        search->requiredInvalid(in_iter.next()->from(graph));
+    }
+  }
+  else
+    search->arrivalsInvalid();
+}
+
 void
 Sta::setClockLatency(Clock *clk,
                      Pin *pin,
@@ -1380,8 +1479,11 @@ Sta::setClockLatency(Clock *clk,
                      float delay,
                      Sdc *sdc)
 {
+  // Must run before sdc->setClockLatency(), which clears
+  // set_propagated_clock on pin.
+  const bool safe = pin != nullptr && isLeafRegClkLatencySafe(pin, sdc, this);
   sdc->setClockLatency(clk, pin, rf, min_max, delay);
-  search_->arrivalsInvalid();
+  clockLatencyChanged(pin, safe, this);
 }
 
 void
@@ -1389,8 +1491,10 @@ Sta::removeClockLatency(const Clock *clk,
                         const Pin *pin,
                         Sdc *sdc)
 {
+  // Evaluate before mutating sdc, matching setClockLatency().
+  const bool safe = pin != nullptr && isLeafRegClkLatencySafe(pin, sdc, this);
   sdc->removeClockLatency(clk, pin);
-  search_->arrivalsInvalid();
+  clockLatencyChanged(pin, safe, this);
 }
 
 void
