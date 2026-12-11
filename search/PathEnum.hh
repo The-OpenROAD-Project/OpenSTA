@@ -25,7 +25,7 @@
 #pragma once
 
 #include <cstddef>
-#include <queue>
+#include <cstdint>
 #include <vector>
 
 #include "Delay.hh"
@@ -42,8 +42,6 @@ class PathEnumFaninVisitor;
 class DiversionGreater;
 
 using DiversionSeq = std::vector<Diversion*>;
-using DiversionQueue = std::priority_queue<Diversion*,DiversionSeq,
-                                             DiversionGreater>;
 
 class DiversionGreater
 {
@@ -100,7 +98,10 @@ private:
   size_t endpoint_path_count_;
   bool unique_pins_;
   bool unique_edges_;
-  DiversionQueue div_queue_;
+  DiversionGreater div_greater_;
+  DiversionSeq div_queue_;
+  std::vector<uint32_t> prune_counts_;
+  std::vector<VertexId> prune_touched_;
   int div_count_{0};
   // Number of paths returned for each endpoint (limit to endpoint_path_count).
   VertexPathCountMap path_counts_;

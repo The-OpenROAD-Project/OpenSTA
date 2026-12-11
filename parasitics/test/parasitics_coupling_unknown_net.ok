@@ -1,0 +1,114 @@
+Warning 1212: ../../test/asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13178, timing group from output port.
+Warning 1212: ../../test/asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13211, timing group from output port.
+Warning 1212: ../../test/asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13244, timing group from output port.
+Warning 1212: ../../test/asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13277, timing group from output port.
+Warning 1212: ../../test/asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13310, timing group from output port.
+Warning 1212: ../../test/asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13343, timing group from output port.
+Warning 1212: ../../test/asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 13376, timing group from output port.
+Warning 1212: ../../test/asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 14772, timing group from output port.
+Warning 1212: ../../test/asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 14805, timing group from output port.
+Warning 1212: ../../test/asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz line 14838, timing group from output port.
+--- without -keep_capacitive_coupling ---
+Warning 1650: parasitics_coupling_unknown_net.spef line 16, net missing_net not found.
+Net r1q
+ Pin capacitance: 0.3994-0.5226
+ Wire capacitance: 13.0000-13.0000
+ Total capacitance: 13.3994-13.5226
+ Number of drivers: 1
+ Number of loads: 1
+ Number of pins: 2
+
+Driver pins
+ r1/Q output (DFFHQx4_ASAP7_75t_R)
+
+Load pins
+ u2/A input (AND2x2_ASAP7_75t_R) 0.3994-0.5226
+
+--- with -keep_capacitive_coupling ---
+Warning 1650: parasitics_coupling_unknown_net.spef line 16, net missing_net not found.
+Net r1q
+ Pin capacitance: 0.3994-0.5226
+ Wire capacitance: 13.0000-13.0000
+ Total capacitance: 13.3994-13.5226
+ Number of drivers: 1
+ Number of loads: 1
+ Number of pins: 2
+
+Driver pins
+ r1/Q output (DFFHQx4_ASAP7_75t_R)
+
+Load pins
+ u2/A input (AND2x2_ASAP7_75t_R) 0.3994-0.5226
+
+Startpoint: r1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: r3 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock clk (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ r1/CLK (DFFHQx4_ASAP7_75t_R)
+  53.79   53.79 ^ r1/Q (DFFHQx4_ASAP7_75t_R)
+  30.63   84.41 ^ u2/Y (AND2x2_ASAP7_75t_R)
+   0.00   84.41 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+          84.41   data arrival time
+
+ 500.00  500.00   clock clk (rise edge)
+   0.00  500.00   clock network delay (ideal)
+   0.00  500.00   clock reconvergence pessimism
+         500.00 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
+  -7.18  492.82   library setup time
+         492.82   data required time
+---------------------------------------------------------
+         492.82   data required time
+         -84.41   data arrival time
+---------------------------------------------------------
+         408.41   slack (MET)
+
+
+--- with -keep_capacitive_coupling -reduce ---
+Warning 1650: parasitics_coupling_unknown_net.spef line 16, net missing_net not found.
+Net r1q
+ Pin capacitance: 0.3994-0.5226
+ Wire capacitance: 13.0000-13.0000
+ Total capacitance: 13.3994-13.5226
+ Number of drivers: 1
+ Number of loads: 1
+ Number of pins: 2
+
+Driver pins
+ r1/Q output (DFFHQx4_ASAP7_75t_R)
+
+Load pins
+ u2/A input (AND2x2_ASAP7_75t_R) 0.3994-0.5226
+
+Startpoint: r1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: r3 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+  Delay    Time   Description
+---------------------------------------------------------
+   0.00    0.00   clock clk (rise edge)
+   0.00    0.00   clock network delay (ideal)
+   0.00    0.00 ^ r1/CLK (DFFHQx4_ASAP7_75t_R)
+  53.79   53.79 ^ r1/Q (DFFHQx4_ASAP7_75t_R)
+  30.63   84.41 ^ u2/Y (AND2x2_ASAP7_75t_R)
+   0.00   84.41 ^ r3/D (DFFHQx4_ASAP7_75t_R)
+          84.41   data arrival time
+
+ 500.00  500.00   clock clk (rise edge)
+   0.00  500.00   clock network delay (ideal)
+   0.00  500.00   clock reconvergence pessimism
+         500.00 ^ r3/CLK (DFFHQx4_ASAP7_75t_R)
+  -7.18  492.82   library setup time
+         492.82   data required time
+---------------------------------------------------------
+         492.82   data required time
+         -84.41   data arrival time
+---------------------------------------------------------
+         408.41   slack (MET)
+
+

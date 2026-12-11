@@ -229,7 +229,7 @@ ReportPath::setReportFieldOrder(const StringSeq &field_names)
       next_fields.push_back(field);
   }
 
-  fields_ = next_fields;
+  fields_ = std::move(next_fields);
 }
 
 void
@@ -3392,9 +3392,8 @@ ReportPath::reportLine(std::string_view what,
     field_index++;
   }
   // Trim trailing spaces and report the line.
-  std::string line_stdstr = line;
-  trimRight(line_stdstr);
-  report_->reportLine(line_stdstr);
+  trimRight(line);
+  report_->reportLine(line);
 }
 
 ////////////////////////////////////////////////////////////////

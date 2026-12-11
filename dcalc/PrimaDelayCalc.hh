@@ -255,26 +255,26 @@ protected:
   void reportVector(std::vector<double> &matrix);
 
   ArcDcalcArgSeq *dcalc_args_{nullptr};
-  ArcDcalcArg *drvr_arg_;
-  size_t drvr_count_;
-  float load_cap_;
+  ArcDcalcArg *drvr_arg_{nullptr};
+  size_t drvr_count_{0};
+  float load_cap_{0.0};
   const Scene *scene_{nullptr};
   const MinMax *min_max_{nullptr};
   Parasitics *parasitics_{nullptr};
   const Parasitic *parasitic_network_{nullptr};
-  const RiseFall *drvr_rf_;
+  const RiseFall *drvr_rf_{nullptr};
   const LoadPinIndexMap *load_pin_index_map_{nullptr};
 
   PinNodeMap pin_node_map_;     // Parasitic pin -> array index
   NodeIndexMap node_index_map_; // Parasitic node -> array index
   std::vector<OutputWaveforms*> output_waveforms_;
-  double resistance_sum_;
+  double resistance_sum_{0.0};
   
-  float coupling_cap_multiplier_;
+  float coupling_cap_multiplier_{0.0};
   
-  size_t node_count_;           // Parasitic network node count
-  size_t port_count_;           // aka drvr_count_
-  size_t order_;                // node_count_ + port_count_
+  size_t node_count_{0};        // Parasitic network node count
+  size_t port_count_{0};        // aka drvr_count_
+  size_t order_{0};             // node_count_ + port_count_
 
   // MNA node eqns
   // G*x(t) + C*x'(t) = B*u(t)
@@ -288,7 +288,7 @@ protected:
   // Prima reduced MNA eqn order per gate.
   size_t prima_gate_order_{prima_gate_order_default_};
   // Prima reduced MNA eqn order.
-  size_t prima_order_;
+  size_t prima_order_{0};
   Eigen::MatrixXd Vq_;
   MatrixSd Gq_;
   MatrixSd Cq_;
@@ -312,10 +312,10 @@ protected:
   std::vector<double> waveform_begin_;
   std::vector<double> waveform_end_;
 
-  double time_begin_;
-  double time_end_;
-  double time_step_;
-  double time_step_prev_;
+  double time_begin_{0.0};
+  double time_end_{0.0};
+  double time_step_{0.0};
+  double time_step_prev_{0.0};
 
   // Time-march factorization of A0 = G + c*C. Rebuilt when c changes
   // (backward Euler, then BDF2). Driver gm is applied in solveMarch.
@@ -352,10 +352,10 @@ protected:
   WatchPinValuesMap watch_pin_values_;
   FloatSeq times_;
 
-  float vdd_;
-  float vth_;
-  float vl_;
-  float vh_;
+  float vdd_{0.0};
+  float vth_{0.0};
+  float vl_{0.0};
+  float vh_{0.0};
 
   static constexpr size_t threshold_vl = 0;
   static constexpr size_t threshold_vth = 1;
@@ -365,12 +365,12 @@ protected:
   static constexpr double unset_value_ = std::numeric_limits<double>::quiet_NaN();
   using ThresholdTimes = std::array<double, measure_threshold_count_>;
   // Vl Vth Vh
-  ThresholdTimes measure_thresholds_;
+  ThresholdTimes measure_thresholds_{};
   // Indexed by node number.
   std::vector<ThresholdTimes> threshold_times_;
 
   // Delay calculator to use when ccs waveforms are missing from liberty.
-  ArcDelayCalc *table_dcalc_;
+  ArcDelayCalc *table_dcalc_{nullptr};
 
   std::string failure_reason_;
   ArcDcalcArg *failure_arg_{nullptr};
