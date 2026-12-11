@@ -3,8 +3,10 @@
 
 #include "LibertyBinaryReader.hh"
 
+#ifndef _WIN32
 #include <sys/mman.h>
 #include <unistd.h>
+#endif
 
 #include <cstring>
 #include <istream>
@@ -277,13 +279,14 @@ LibertyBinaryReader::readStatements(size_t end_offset)
 
 // Records are read once, front to back, and strings and floats are copied
 // out, so the mapped pages behind the cursor are given back in blocks.
+// Pages are given back on POSIX only.
 void
 LibertyBinaryReader::releaseConsumed()
 {
-  static constexpr size_t release_block = 64 << 20;
+#ifndef _WIN32
   if (map_base_) {
     size_t consumed = cursor_.current() - map_base_;
-    if (consumed - map_released_ >= release_block) {
+    if (consumed - map_released_ >= release_block_) {
       static const size_t page = ::sysconf(_SC_PAGESIZE);
       size_t release_to = consumed & ~(page - 1);
       ::madvise(const_cast<char*>(map_base_) + map_released_,
@@ -291,6 +294,7 @@ LibertyBinaryReader::releaseConsumed()
       map_released_ = release_to;
     }
   }
+#endif
 }
 
 void

@@ -3,6 +3,7 @@
 
 #include <fcntl.h>
 #include <gtest/gtest.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 
@@ -15,6 +16,7 @@
 
 #include "Report.hh"
 #include "ReportStd.hh"
+#include "liberty/LibertyBinaryReader.hh"
 #include "liberty/LibertyBinaryWriter.hh"
 #include "liberty/LibertyTextWriter.hh"
 
@@ -62,8 +64,8 @@ class LibertyBinaryWriterTest : public ::testing::Test
 protected:
   void SetUp() override
   {
-    const char *tmp = std::getenv("TEST_TMPDIR");
-    dir_ = std::string(tmp ? tmp : ".") + "/";
+    // TEST_TMPDIR under bazel and ctest, else the system's.
+    dir_ = ::testing::TempDir();
     lib_ = dir_ + "buffered.lib";
     std::ofstream(lib_) << library_text;
     report_ = makeReportStd();
@@ -94,6 +96,60 @@ TEST_F(LibertyBinaryWriterTest, LengthsPatchedInFileMatchInBuffer)
   writeLibertyText(in_file.c_str(), from_blib.c_str(), LibertyFilter::none,
                    report_);
   EXPECT_EQ(readFile(from_lib), readFile(from_blib));
+}
+
+// A library of many cells, so its .blib spans many pages.
+static std::string
+manyCells(int count)
+{
+  std::string text = "library (many) {\n";
+  for (int i = 0; i < count; i++) {
+    text += "  cell (c" + std::to_string(i) + ") {\n";
+    text += "    area : " + std::to_string(i) + ";\n";
+    text += "    pin (a) { direction : input; capacitance : 0.5; }\n";
+    text += "  }\n";
+  }
+  text += "}\n";
+  return text;
+}
+
+// Mapped pages given back behind the cursor are not read again: the text
+// is the one an unmapped read writes.
+TEST_F(LibertyBinaryWriterTest, ReleasedPagesReadAsUnmapped)
+{
+  std::string lib = dir_ + "many.lib";
+  std::ofstream(lib) << manyCells(2000);
+  std::string blib = dir_ + "many.blib";
+  writeLibertyBinary(lib.c_str(), blib.c_str(), report_);
+  std::string unmapped = dir_ + "many_unmapped.lib";
+  writeLibertyText(lib.c_str(), unmapped.c_str(), LibertyFilter::none,
+                   report_);
+
+  int fd = ::open(blib.c_str(), O_RDONLY);
+  ASSERT_GE(fd, 0);
+  struct stat st;
+  ASSERT_EQ(::fstat(fd, &st), 0);
+  size_t size = st.st_size;
+  size_t page = ::sysconf(_SC_PAGESIZE);
+  ASSERT_GT(size, 8 * page);
+  void *data = ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+  ::close(fd);
+  ASSERT_NE(data, MAP_FAILED);
+  std::string mapped = dir_ + "many_mapped.lib";
+  FILE *stream = std::fopen(mapped.c_str(), "w");
+  ASSERT_NE(stream, nullptr);
+  size_t released = 0;
+  {
+    LibertyTextWriter writer(stream);
+    LibertyBinaryReader reader(&writer, blib, report_);
+    reader.setReleaseBlock(page);
+    reader.read(static_cast<const char*>(data), size, true);
+    released = reader.released();
+  }
+  std::fclose(stream);
+  ::munmap(data, size);
+  EXPECT_GT(released, 4 * page);
+  EXPECT_EQ(readFile(unmapped), readFile(mapped));
 }
 
 // A pipe is read like a file.

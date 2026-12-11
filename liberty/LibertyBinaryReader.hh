@@ -72,6 +72,11 @@ public:
   void read(const char *data,
             size_t size,
             bool mapped = false);
+  // Mapped pages are given back in blocks of release_block bytes; a test
+  // sets a smaller block than the default.
+  void setReleaseBlock(size_t release_block) { release_block_ = release_block; }
+  // How much of the mapped data has been given back.
+  size_t released() const { return map_released_; }
   // Parses the header at the cursor and returns the string table offset.
   // Errors on a bad magic, another version or a truncated header.
   static uint64_t readHeader(BinaryCursor &cursor,
@@ -120,6 +125,7 @@ private:
   // The mapped file, and how much of it has been given back.
   const char *map_base_ = nullptr;
   size_t map_released_ = 0;
+  size_t release_block_ = 64 << 20;
   // Nesting depth of the group being read.
   int group_depth_ = 0;
   // Line of the previous statement; statement lines are stored as deltas.
