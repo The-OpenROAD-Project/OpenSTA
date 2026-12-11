@@ -235,6 +235,7 @@ record_public_tests {
   set_path_margin6
   sim_incr_const_func_drvr
   slash_port_test
+  spef_escaped_names
   spef_hier_coupling
   spef_hier_reduce
   sta_cmd_unknown
