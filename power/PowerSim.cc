@@ -265,6 +265,39 @@ availableCpuCount()
   return hw > 0 ? static_cast<size_t>(hw) : 1;
 }
 
+struct SchedBatch
+{
+  size_t start_instr;
+  size_t end_instr;
+  bool parallel;
+  size_t split_offset;
+};
+
+bool
+isStateWrite(TapeOp op)
+{
+  return op == TapeOp::flop || op == TapeOp::latch
+    || op == TapeOp::clear || op == TapeOp::preset;
+}
+
+void
+appendNodeSplits(const size_t *node_ends,
+                 size_t n_nodes,
+                 size_t start_instr,
+                 size_t num_threads,
+                 std::vector<size_t> &splits)
+{
+  size_t end_instr = n_nodes > 0 ? node_ends[n_nodes - 1] : start_instr;
+  size_t total = end_instr - start_instr;
+  splits.push_back(start_instr);
+  for (size_t t = 1; t < num_threads; t++) {
+    size_t target = start_instr + (total * t) / num_threads;
+    const size_t *it = std::lower_bound(node_ends, node_ends + n_nodes, target);
+    splits.push_back(it < node_ends + n_nodes ? *it : end_instr);
+  }
+  splits.push_back(end_instr);
+}
+
 }  // namespace
 
 class ActivitySim
@@ -338,7 +371,12 @@ private:
                  const std::vector<int> &sig_perm,
                  const std::vector<int> &state_perm);
   void renumberSignals(const std::vector<int> &sig_perm);
+  void partitionEvalTape();
   size_t simThreadCount() const;
+  void scheduleEvalBatches(size_t num_threads,
+                           size_t min_par_instrs,
+                           std::vector<SchedBatch> &batches,
+                           std::vector<size_t> &eval_splits) const;
   std::vector<size_t> sourceSplits(size_t num_threads) const;
   std::vector<size_t> signalSplits(size_t num_threads) const;
   template <int W>
@@ -354,7 +392,9 @@ private:
   void countSignals(size_t s_lo,
                     size_t s_hi);
   template <int W>
-  void runTape(const std::vector<TapeInstr> &tape);
+  void runTapeRange(const TapeInstr *begin,
+                    const TapeInstr *end,
+                    Word *stack_buf);
   template <int W>
   void runCycles(int settle_cycles,
                  int cycles);
@@ -411,6 +451,8 @@ private:
   std::vector<Word> stack_;
   std::vector<TapeInstr> eval_tape_;
   std::vector<TapeInstr> next_tape_;
+  std::vector<size_t> eval_batch_ends_;
+  std::vector<size_t> eval_node_ends_;
   size_t max_stack_ = 1;
   std::vector<uint64_t> toggles_;
   std::vector<uint64_t> ones_;
@@ -1370,6 +1412,55 @@ ActivitySim::renumberSignals(const std::vector<int> &sig_perm)
     clk_sig = sig_perm[clk_sig];
 }
 
+// Lowered eval_tape_ nodes within each batch run concurrently across workers.
+// Partitioning them into hazard-free batches preserves evaluation order.
+void
+ActivitySim::partitionEvalTape()
+{
+  std::vector<int> sig_rd(signal_drvr_.size(), 0);
+  std::vector<int> sig_wr(signal_drvr_.size(), 0);
+  std::vector<int> st_rd(state_count_, 0);
+  std::vector<int> st_wr(state_count_, 0);
+  int cur_batch = 1;
+  eval_batch_ends_.clear();
+  size_t ev_start = 0;
+  for (size_t node_idx = 0; node_idx < eval_node_ends_.size(); node_idx++) {
+    size_t ev_end = eval_node_ends_[node_idx];
+    bool hazard = false;
+    for (size_t i = ev_start; i < ev_end && !hazard; i++) {
+      const TapeInstr &in = eval_tape_[i];
+      if (in.op == TapeOp::sig)
+        hazard = sig_wr[in.arg] == cur_batch;
+      else if (in.op == TapeOp::store)
+        hazard = sig_rd[in.arg] == cur_batch || sig_wr[in.arg] == cur_batch;
+      else if (in.op == TapeOp::state || in.op == TapeOp::state_inv)
+        hazard = st_wr[in.arg] == cur_batch;
+      else if (isStateWrite(in.op))
+        hazard = st_rd[in.arg] == cur_batch || st_wr[in.arg] == cur_batch;
+    }
+    if (hazard) {
+      eval_batch_ends_.push_back(node_idx);
+      cur_batch++;
+    }
+    for (size_t i = ev_start; i < ev_end; i++) {
+      const TapeInstr &in = eval_tape_[i];
+      if (in.op == TapeOp::sig)
+        sig_rd[in.arg] = cur_batch;
+      else if (in.op == TapeOp::store)
+        sig_wr[in.arg] = cur_batch;
+      else if (in.op == TapeOp::state || in.op == TapeOp::state_inv)
+        st_rd[in.arg] = cur_batch;
+      else if (isStateWrite(in.op)) {
+        st_rd[in.arg] = cur_batch;
+        st_wr[in.arg] = cur_batch;
+      }
+    }
+    ev_start = ev_end;
+  }
+  if (!eval_node_ends_.empty())
+    eval_batch_ends_.push_back(eval_node_ends_.size());
+}
+
 // Lower the sorted nodes to flat instruction tapes with signals and states
 // renumbered in evaluation order, so a phase streams through memory.
 void
@@ -1382,8 +1473,14 @@ ActivitySim::lower()
   for (int n : order_)
     if (nodes_[n].state >= 0)
       state_perm[nodes_[n].state] = next_state++;
-  for (int n : order_)
+  eval_node_ends_.clear();
+  for (int n : order_) {
+    size_t ev_start = eval_tape_.size();
     lowerNode(nodes_[n], sig_perm, state_perm);
+    if (eval_tape_.size() > ev_start)
+      eval_node_ends_.push_back(eval_tape_.size());
+  }
+  partitionEvalTape();
   renumberSignals(sig_perm);
   nodes_ = {};
   drvr_signal_ = {};
@@ -1463,15 +1560,18 @@ updateLatch(Word *&top,
 
 template <int W>
 void
-ActivitySim::runTape(const std::vector<TapeInstr> &tape)
+ActivitySim::runTapeRange(const TapeInstr *begin,
+                          const TapeInstr *end,
+                          Word *stack_buf)
 {
   Word *sigs = signals_.data();
   Word *sts = states_.data();
   Word *nexts = next_states_.data();
   Word *prevs = prev_clocks_.data();
   // top is the next free stack slot; the operands are below it.
-  Word *top = stack_.data();
-  for (const TapeInstr &instr : tape) {
+  Word *top = stack_buf;
+  for (const TapeInstr *it = begin; it != end; ++it) {
+    const TapeInstr &instr = *it;
     const size_t off = static_cast<size_t>(instr.arg) * W;
     switch (instr.op) {
     case TapeOp::sig:
@@ -1552,6 +1652,50 @@ ActivitySim::simThreadCount() const
                                          work_threads,
                                          32});
   return std::max<size_t>(1, num_threads);
+}
+
+void
+ActivitySim::scheduleEvalBatches(size_t num_threads,
+                                 size_t min_par_instrs,
+                                 std::vector<SchedBatch> &batches,
+                                 std::vector<size_t> &eval_splits) const
+{
+  batches.clear();
+  eval_splits.clear();
+  if (eval_tape_.empty())
+    return;
+  if (num_threads <= 1) {
+    batches.push_back({.start_instr = 0,
+                       .end_instr = eval_tape_.size(),
+                       .parallel = false,
+                       .split_offset = 0});
+    return;
+  }
+  size_t prev_node = 0;
+  for (size_t end_node : eval_batch_ends_) {
+    size_t start_instr = prev_node > 0 ? eval_node_ends_[prev_node - 1] : 0;
+    size_t end_instr = eval_node_ends_[end_node - 1];
+    if (end_instr - start_instr >= min_par_instrs) {
+      size_t off = eval_splits.size();
+      appendNodeSplits(eval_node_ends_.data() + prev_node,
+                       end_node - prev_node,
+                       start_instr,
+                       num_threads,
+                       eval_splits);
+      batches.push_back({.start_instr = start_instr,
+                         .end_instr = end_instr,
+                         .parallel = true,
+                         .split_offset = off});
+    }
+    else if (!batches.empty() && !batches.back().parallel)
+      batches.back().end_instr = end_instr;
+    else
+      batches.push_back({.start_instr = start_instr,
+                         .end_instr = end_instr,
+                         .parallel = false,
+                         .split_offset = 0});
+    prev_node = end_node;
+  }
 }
 
 std::vector<size_t>
@@ -1666,8 +1810,16 @@ ActivitySim::runCycles(int settle_cycles,
   int phases = full_ ? 2 : 1;
   size_t num_threads = simThreadCount();
   bool parallel = num_threads > 1;
+  std::vector<SchedBatch> batches;
+  std::vector<size_t> eval_splits;
+  size_t min_par_instrs = std::max<size_t>(2048, num_threads * 128);
+  scheduleEvalBatches(num_threads, min_par_instrs, batches, eval_splits);
   std::vector<size_t> src_splits = sourceSplits(num_threads);
   std::vector<size_t> cnt_splits = signalSplits(num_threads);
+  const TapeInstr *eval_data = eval_tape_.data();
+  const TapeInstr *next_begin = next_tape_.data();
+  const TapeInstr *next_end = next_begin + next_tape_.size();
+  bool par_eval_first = !batches.empty() && batches[0].parallel;
   const SimRng init_rng = rng_;
   std::barrier<> barrier(static_cast<std::ptrdiff_t>(num_threads));
   auto sync = [&] {
@@ -1675,15 +1827,38 @@ ActivitySim::runCycles(int settle_cycles,
       barrier.arrive_and_wait();
   };
   auto worker = [&](size_t tid) {
+    std::vector<Word> local_stack;
+    Word *stack_buf = stack_.data();
+    if (tid > 0) {
+      local_stack.assign(stack_.size(), 0);
+      stack_buf = local_stack.data();
+    }
     SimRng cycle_rng = init_rng;
     size_t src_lo = src_splits[tid];
     size_t src_hi = src_splits[tid + 1];
     size_t s_lo = cnt_splits[tid];
     size_t s_hi = cnt_splits[tid + 1];
+    auto runEval = [&] {
+      if (batches.empty()) {
+        sync();
+        return;
+      }
+      for (const SchedBatch &b : batches) {
+        if (b.parallel) {
+          size_t lo = eval_splits[b.split_offset + tid];
+          size_t hi = eval_splits[b.split_offset + tid + 1];
+          if (lo < hi)
+            runTapeRange<W>(eval_data + lo, eval_data + hi, stack_buf);
+        }
+        else if (tid == 0)
+          runTapeRange<W>(eval_data + b.start_instr,
+                          eval_data + b.end_instr,
+                          stack_buf);
+        sync();
+      }
+    };
     // Settle before the first edge with the clock low.
-    if (tid == 0)
-      runTape<W>(eval_tape_);
-    sync();
+    runEval();
     if (settle_cycles == 0)
       copyPrev<W>(s_lo, s_hi);
     for (int cycle = 0; cycle < settle_cycles + cycles; cycle++) {
@@ -1692,7 +1867,7 @@ ActivitySim::runCycles(int settle_cycles,
         bool high = phase == 0;
         // Flops capture the next_state of the settled previous phase.
         if (tid == 0)
-          runTape<W>(next_tape_);
+          runTapeRange<W>(next_begin, next_end, stack_buf);
         sync();
         if (high) {
           updateSources<W>(src_lo, src_hi, cycle_rng);
@@ -1700,11 +1875,10 @@ ActivitySim::runCycles(int settle_cycles,
         }
         if (tid == 0)
           updateClocks<W>(high);
-        if (high && !active_sources_.empty())
+        if ((high && !active_sources_.empty())
+            || (!clock_signals_.empty() && par_eval_first))
           sync();
-        if (tid == 0)
-          runTape<W>(eval_tape_);
-        sync();
+        runEval();
         if (count)
           countSignals<W>(s_lo, s_hi);
         else if (cycle == settle_cycles - 1 && phase == phases - 1)
@@ -1745,6 +1919,8 @@ ActivitySim::run(int settle_cycles,
   stack_ = {};
   eval_tape_ = {};
   next_tape_ = {};
+  eval_batch_ends_ = {};
+  eval_node_ends_ = {};
   active_sources_ = {};
 }
 
