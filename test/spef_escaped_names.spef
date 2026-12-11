@@ -1,0 +1,68 @@
+*SPEF "IEEE 1481-1998"
+*DESIGN "top"
+*DATE "Wed Dec  9 00:00:00 2026"
+*VENDOR "Parallax Software, Inc"
+*PROGRAM "Handjob"
+*VERSION "1.0"
+*DESIGN_FLOW "MISSING_NETS"
+*DIVIDER /
+*DELIMITER :
+*BUS_DELIMITER [ ]
+*T_UNIT 1.0 PS
+*C_UNIT 1.0 FF
+*R_UNIT 1.0 KOHM
+*L_UNIT 1.0 UH
+
+*PORTS
+in1 I
+out O
+
+*D_NET in1 1.0
+*CONN
+*P in1 I
+*I u\.1:A I
+*CAP
+1 in1 1.0
+*RES
+1 in1 u\.1:A 1.0
+*END
+
+*D_NET c[0] 2.0
+*CONN
+*I u\.1:Y O
+*I u2:A I
+*CAP
+1 u\.1:Y 2.0
+*RES
+1 u\.1:Y u2:A 1.0
+*END
+
+*D_NET c\[0\] 3.0
+*CONN
+*I u2:Y O
+*I h\/1/b1:A I
+*CAP
+1 u2:Y 3.0
+*RES
+1 u2:Y h\/1/b1:A 1.0
+*END
+
+*D_NET x\\y 4.0
+*CONN
+*I h\/1/b1:Y O
+*I u3:A I
+*CAP
+1 h\/1/b1:Y 4.0
+*RES
+1 h\/1/b1:Y u3:A 1.0
+*END
+
+*D_NET out 5.0
+*CONN
+*I u3:Y O
+*P out O
+*CAP
+1 u3:Y 5.0
+*RES
+1 u3:Y out 1.0
+*END
