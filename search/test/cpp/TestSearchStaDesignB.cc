@@ -2179,6 +2179,16 @@ TEST_F(StaDesignTest, PathEnum) {
   EXPECT_GT(ends.size(), 0u);
 }
 
+TEST_F(StaDesignTest, PathEnumMaxGroupCountUniquePins) {
+  const SceneSeq &corners = sta_->scenes();
+  Scene *corner = corners[0];
+  PathEndSeq ends = sta_->findPathEnds(
+    nullptr, nullptr, nullptr, false, sta_->makeSceneSeq(corner), MinMaxAll::max(),
+    PathGroup::group_path_count_max, 2, true, false, -INF, INF, false, group_names,
+    true, false, false, false, false, false);
+  EXPECT_GT(ends.size(), 0u);
+}
+
 // --- EndpointPathEndVisitor ---
 
 TEST_F(StaDesignTest, EndpointPins2) {

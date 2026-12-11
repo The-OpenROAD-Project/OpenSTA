@@ -614,7 +614,7 @@ PathEnum::pruneDiversionQueue()
   size_t end_count = 0;
   // Collect endpoint_path_count diversions per vertex in heap pop order.
   DiversionSeq divs;
-  divs.reserve(group_path_count_);
+  divs.reserve(std::min(group_path_count_, div_queue_.size()));
   while (!div_queue_.empty() && end_count < group_path_count_) {
     std::ranges::pop_heap(div_queue_, div_greater_);
     Diversion *div = div_queue_.back();
