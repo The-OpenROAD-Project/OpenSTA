@@ -1412,8 +1412,8 @@ ActivitySim::renumberSignals(const std::vector<int> &sig_perm)
     clk_sig = sig_perm[clk_sig];
 }
 
-// Partition lowered eval_tape_ nodes into hazard-free batches so each batch
-// can run concurrently across workers without changing evaluation order.
+// Lowered eval_tape_ nodes within each batch run concurrently across workers.
+// Partitioning them into hazard-free batches preserves evaluation order.
 void
 ActivitySim::partitionEvalTape()
 {
