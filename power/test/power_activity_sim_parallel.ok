@@ -100,3 +100,63 @@ Simulation annotated 864 pins.
 Simulation: 496 combinational cells 64 sources 865 signals, 1024 lanes.
 Simulation annotated 864 pins.
 comb lanes=1024 ok
+Simulation: 3360 cells 384 sequential states 192 sources 5378 signals, 64 lanes.
+Simulation annotated 5184 pins.
+Simulation: 3360 cells 384 sequential states 192 sources 5378 signals, 64 lanes.
+Simulation annotated 5184 pins.
+Simulation: 3360 cells 384 sequential states 192 sources 5378 signals, 64 lanes.
+Simulation annotated 5184 pins.
+Simulation: 3360 cells 384 sequential states 192 sources 5378 signals, 64 lanes.
+Simulation annotated 5184 pins.
+Simulation: 3360 cells 384 sequential states 192 sources 5378 signals, 64 lanes.
+Simulation annotated 5184 pins.
+Simulation: 3360 cells 384 sequential states 192 sources 5378 signals, 64 lanes.
+Simulation annotated 5184 pins.
+Simulation: 3360 cells 384 sequential states 192 sources 5378 signals, 64 lanes.
+Simulation annotated 5184 pins.
+mult6 full lanes=64 ok
+Simulation: 2976 combinational cells 384 sources 5185 signals, 64 lanes.
+Simulation annotated 5184 pins.
+Simulation: 2976 combinational cells 384 sources 5185 signals, 64 lanes.
+Simulation annotated 5184 pins.
+Simulation: 2976 combinational cells 384 sources 5185 signals, 64 lanes.
+Simulation annotated 5184 pins.
+Simulation: 2976 combinational cells 384 sources 5185 signals, 64 lanes.
+Simulation annotated 5184 pins.
+Simulation: 2976 combinational cells 384 sources 5185 signals, 64 lanes.
+Simulation annotated 5184 pins.
+Simulation: 2976 combinational cells 384 sources 5185 signals, 64 lanes.
+Simulation annotated 5184 pins.
+Simulation: 2976 combinational cells 384 sources 5185 signals, 64 lanes.
+Simulation annotated 5184 pins.
+mult6 comb lanes=64 ok
+Simulation: 3360 cells 384 sequential states 192 sources 5378 signals, 256 lanes.
+Simulation annotated 5184 pins.
+Simulation: 3360 cells 384 sequential states 192 sources 5378 signals, 256 lanes.
+Simulation annotated 5184 pins.
+Simulation: 3360 cells 384 sequential states 192 sources 5378 signals, 256 lanes.
+Simulation annotated 5184 pins.
+Simulation: 3360 cells 384 sequential states 192 sources 5378 signals, 256 lanes.
+Simulation annotated 5184 pins.
+Simulation: 3360 cells 384 sequential states 192 sources 5378 signals, 256 lanes.
+Simulation annotated 5184 pins.
+Simulation: 3360 cells 384 sequential states 192 sources 5378 signals, 256 lanes.
+Simulation annotated 5184 pins.
+Simulation: 3360 cells 384 sequential states 192 sources 5378 signals, 256 lanes.
+Simulation annotated 5184 pins.
+mult6 full lanes=256 ok
+Simulation: 2976 combinational cells 384 sources 5185 signals, 256 lanes.
+Simulation annotated 5184 pins.
+Simulation: 2976 combinational cells 384 sources 5185 signals, 256 lanes.
+Simulation annotated 5184 pins.
+Simulation: 2976 combinational cells 384 sources 5185 signals, 256 lanes.
+Simulation annotated 5184 pins.
+Simulation: 2976 combinational cells 384 sources 5185 signals, 256 lanes.
+Simulation annotated 5184 pins.
+Simulation: 2976 combinational cells 384 sources 5185 signals, 256 lanes.
+Simulation annotated 5184 pins.
+Simulation: 2976 combinational cells 384 sources 5185 signals, 256 lanes.
+Simulation annotated 5184 pins.
+Simulation: 2976 combinational cells 384 sources 5185 signals, 256 lanes.
+Simulation annotated 5184 pins.
+mult6 comb lanes=256 ok
