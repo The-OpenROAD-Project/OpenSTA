@@ -51,7 +51,7 @@ public:
   using FlexLexer::yylex;
 
 private:
-  Report *report_;
+  Report *report_{nullptr};
   std::string token_;
 };
 

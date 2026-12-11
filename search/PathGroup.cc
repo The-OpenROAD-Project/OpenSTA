@@ -207,11 +207,13 @@ PathGroup::prune()
 
   // Set a threshold to the bottom of the sorted list that future
   // inserts need to beat.
-  PathEnd *last_end = path_ends_[end_count - 1];
-  if (cmp_slack_)
-    threshold_ = delayAsFloat(last_end->slack(sta_));
-  else
-    threshold_ = delayAsFloat(last_end->dataArrivalTime(sta_));
+  if (end_count > 0) {
+    PathEnd *last_end = path_ends_[end_count - 1];
+    if (cmp_slack_)
+      threshold_ = delayAsFloat(last_end->slack(sta_));
+    else
+      threshold_ = delayAsFloat(last_end->dataArrivalTime(sta_));
+  }
 }
 
 void

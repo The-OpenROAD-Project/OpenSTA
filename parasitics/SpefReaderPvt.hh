@@ -125,24 +125,26 @@ private:
   std::string stripped(std::string_view spef_name) const;
   ParasiticNode *findParasiticNode(std::string_view name,
                                    bool local_only);
+  bool connectedToNet(const ParasiticNode *node) const;
   const Net *dspefNet(const Net *net);
 
   std::string_view filename_;
-  SpefScanner *scanner_;
-  Instance *instance_;
-  bool pin_cap_included_;
-  bool keep_coupling_caps_;
-  bool coupling_cap_factor_;
-  bool reduce_;
-  bool replace_;
-  const Scene *scene_;
-  const MinMaxAll *min_max_;
+  SpefScanner *scanner_{nullptr};
+  Instance *instance_{nullptr};
+  bool pin_cap_included_{false};
+  bool keep_coupling_caps_{false};
+  float coupling_cap_factor_{1.0};
+  bool reduce_{false};
+  bool replace_{false};
+  const Scene *scene_{nullptr};
+  const MinMaxAll *min_max_{nullptr};
   // Normally no need to keep device names.
   char divider_{'\0'};
   char delimiter_{'\0'};
   char bus_brkt_left_{'\0'};
   char bus_brkt_right_{'\0'};
   Net *net_{nullptr};
+  NetSet connected_nets_;
 
   int triple_index_{0};
   float time_scale_{1.0};
@@ -151,7 +153,7 @@ private:
   float induct_scale_{1.0};
   SpefNameMap name_map_;
   StringSeq design_flow_;
-  Parasitics *parasitics_;
+  Parasitics *parasitics_{nullptr};
   Parasitic *parasitic_{nullptr};
 };
 
