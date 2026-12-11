@@ -351,7 +351,7 @@ LibertyBinaryWriter::writeFloat(float val)
 void
 LibertyBinaryWriter::writeValue(const LibertyAttrValue *value)
 {
-  if (value->isString())
+  if (value->isString() || value->isEmptyString())
     writeString(value->stringValue());
   else if (value->isFloatSeq())
     writeFloatSeq(value->floatSeq());

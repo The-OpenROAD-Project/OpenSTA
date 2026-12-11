@@ -1,5 +1,8 @@
 drive view:
 library ("liberty_filter") {
+  define ("cell_note", "cell", "string");
+  "k process note" = 1.5;
+  date : "";
   delay_model : "table_lookup";
   time_unit : "1ps";
   capacitive_load_unit ("1", "ff");
@@ -213,6 +216,7 @@ library ("liberty_filter") {
   }
   cell ("nand2") {
     area : "2";
+    cell_note : "conditional arcs";
     pin ("a") {
       direction : "input";
       capacitance : "1";
@@ -313,6 +317,9 @@ read_liberty -filter drive of binary liberty vs the view:
 No differences found.
 interface view:
 library ("liberty_filter") {
+  define ("cell_note", "cell", "string");
+  "k process note" = 1.5;
+  date : "";
   delay_model : "table_lookup";
   time_unit : "1ps";
   capacitive_load_unit ("1", "ff");
@@ -381,6 +388,7 @@ library ("liberty_filter") {
   }
   cell ("nand2") {
     area : "2";
+    cell_note : "conditional arcs";
     pin ("a") {
       direction : "input";
       capacitance : "1";
@@ -462,6 +470,14 @@ read_liberty -filter interface vs the view:
 No differences found.
 read_liberty -filter interface of binary liberty vs the view:
 No differences found.
+full view from text vs binary liberty:
+No differences found.
+  define ("cell_note", "cell", "string");
+  "k process note" = 1.5;
+  date : "";
+    cell_note : "conditional arcs";
+Warning 1140: results/liberty_filter_full.lib line 1, library liberty_filter already exists.
+full view reads back
 interface view of a internal_power root group:
 internal_power () {
   timing_type : "combinational";

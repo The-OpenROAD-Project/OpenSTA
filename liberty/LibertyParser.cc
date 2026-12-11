@@ -138,7 +138,12 @@ parseMappedLibertyBinary(const std::string &filename,
 {
   bool mapped = false;
 #ifndef _WIN32
-  int fd = ::open(filename.c_str(), O_RDONLY | O_CLOEXEC);
+  // Only a regular file is opened here: a pipe is opened once, by the
+  // stream reader.
+  struct stat path_st;
+  int fd = -1;
+  if (::stat(filename.c_str(), &path_st) == 0 && S_ISREG(path_st.st_mode))
+    fd = ::open(filename.c_str(), O_RDONLY | O_CLOEXEC);
   if (fd >= 0) {
     struct stat st;
     char magic[liberty_binary_magic_size];
@@ -327,7 +332,20 @@ LibertyParser::makeComplexAttr(std::string &&name,
   // Defines have the same syntax as complex attributes.
   // Detect and convert them.
   if (name == "define") {
+    // OpenROAD fork: the define is also kept as the complex attribute it
+    // is written as, so a visitor that writes liberty, text or binary,
+    // writes it.
+    LibertyAttrValueSeq written;
+    if (values) {
+      for (const LibertyAttrValue *value : *values)
+        written.push_back(new LibertyAttrValue(*value));
+    }
     makeDefine(values, line);
+    LibertyComplexAttr *attr = new LibertyComplexAttr(std::move(name),
+                                                      std::move(written), line);
+    LibertyGroup *group = this->group();
+    group->addAttr(attr);
+    group_visitor_->visitAttr(attr);
     return nullptr;  // Define is not a complex attr; already added to group
   }
   else {
@@ -706,7 +724,8 @@ LibertyComplexAttr::firstValue() const
 ////////////////////////////////////////////////////////////////
 
 LibertyAttrValue::LibertyAttrValue(std::string &&value) :
-  string_value_(std::move(value))
+  string_value_(std::move(value)),
+  string_(true)
 {
 }
 
@@ -733,6 +752,13 @@ bool
 LibertyAttrValue::isString() const
 {
   return !string_value_.empty();
+}
+
+// OpenROAD fork: liberty writers.
+bool
+LibertyAttrValue::isEmptyString() const
+{
+  return string_ && string_value_.empty();
 }
 
 // ---- OpenROAD fork: binary liberty support (begin) ----

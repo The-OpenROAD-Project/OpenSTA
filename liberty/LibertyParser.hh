@@ -120,11 +120,15 @@ public:
   bool isFloatSeq() const;
   const std::vector<float> &floatSeq() const { return float_seq_; }
   // ---- OpenROAD fork: binary liberty support (end) ----
+  // OpenROAD fork: a quoted "" reads as the float 0 (isFloat), and a
+  // writer writes it as the string it is.
+  bool isEmptyString() const;
 
 private:
   float float_value_{0};
   std::string string_value_;
   std::vector<float> float_seq_;  // OpenROAD fork: binary liberty support.
+  bool string_ = false;  // OpenROAD fork: made from a string.
 };
 
 // Groups are a type keyword with a set of parameters and statements

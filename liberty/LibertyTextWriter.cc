@@ -3,11 +3,13 @@
 
 #include "LibertyTextWriter.hh"
 
+#include <cctype>
 #include <cerrno>
 #include <charconv>
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "Error.hh"
@@ -41,7 +43,7 @@ appendFloat(std::string &line,
 void
 LibertyTextWriter::appendValue(const LibertyAttrValue *value)
 {
-  if (value->isString()) {
+  if (value->isString() || value->isEmptyString()) {
     line_ += '"';
     line_ += value->stringValue();
     line_ += '"';
@@ -125,7 +127,7 @@ LibertyTextWriter::visitAttr(const LibertyComplexAttr *attr)
   for (const LibertyAttrValue *value : attr->values()) {
     if (!first)
       line_ += ", ";
-    if (table && value->isFloat()) {
+    if (table && value->isFloat() && !value->isEmptyString()) {
       line_ += '"';
       appendValue(value);
       line_ += '"';
@@ -138,11 +140,31 @@ LibertyTextWriter::visitAttr(const LibertyComplexAttr *attr)
   flush();
 }
 
+// A name the liberty lexer reads as one token is written as it is, any
+// other name quoted.
+static bool
+isToken(std::string_view name)
+{
+  bool token = !name.empty();
+  for (char c : name)
+    token &= std::isalnum(static_cast<unsigned char>(c)) || c == '_'
+      || c == '.' || c == '-' || c == '$';
+  return token && !std::isdigit(static_cast<unsigned char>(name[0]))
+    && name[0] != '.' && name[0] != '-';
+}
+
 void
 LibertyTextWriter::visitVariable(LibertyVariable *variable)
 {
   indent();
-  line_ += variable->variable();
+  const std::string &name = variable->variable();
+  if (isToken(name))
+    line_ += name;
+  else {
+    line_ += '"';
+    line_ += name;
+    line_ += '"';
+  }
   line_ += " = ";
   appendFloat(line_, variable->value());
   line_ += ";\n";
@@ -165,7 +187,9 @@ writeLibertyText(const char *in_filename,
   std::error_code error;
   if (std::filesystem::equivalent(in_filename, out_filename, error))
     report->error(1891, "output {} is the input liberty file.", out_filename);
-  if (!std::filesystem::is_regular_file(in_filename, error))
+  // A pipe is read like a file.
+  if (!std::filesystem::exists(in_filename, error)
+      || std::filesystem::is_directory(in_filename, error))
     throw FileNotReadable(in_filename);
   FILE *stream = std::fopen(out_filename, "w");
   if (stream == nullptr)

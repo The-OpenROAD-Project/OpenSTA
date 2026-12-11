@@ -1,4 +1,7 @@
 library (liberty_filter) {
+  define (cell_note, cell, string);
+  "k process note" = 1.5;
+  date : "";
   delay_model : table_lookup;
   time_unit : "1ps";
   capacitive_load_unit (1, ff);
@@ -160,6 +163,7 @@ library (liberty_filter) {
   }
   cell (nand2) {
     area : 2;
+    cell_note : "conditional arcs";
     pin (a) {
       direction : input;
       capacitance : 1;
