@@ -194,6 +194,8 @@ set(STA_SOURCE
   search/FindRegister.cc
   search/GatedClk.cc
   search/Genclks.cc
+  # OpenROAD fork: lazy-indexed invalid vertex queue.
+  search/InvalidVertexQueue.cc
   search/Latches.cc
   search/Levelize.cc
   search/MakeTimingModel.cc

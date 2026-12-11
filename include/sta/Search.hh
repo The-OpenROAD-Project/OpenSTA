@@ -62,6 +62,8 @@ class WorstSlacks;
 class VisitPathEnds;
 class GatedClk;
 class CheckCrpr;
+// OpenROAD fork: lazy-indexed invalid vertex queue.
+class InvalidVertexQueue;
 class Scene;
 
 using ClkInfoSet = std::set<const ClkInfo*, ClkInfoLess>;
@@ -423,7 +425,8 @@ protected:
   void deleteTags();
   void deleteTagsPrev();
   void deleteUnusedTagGroups();
-  void clearInvalidVertices(VertexSeq &vertices, BfsIndex flag);
+  void clearInvalidVertices(InvalidVertexQueue &vertices,
+                            BfsIndex flag);
   void seedInvalidArrivals();
   void seedArrivals();
   void findClockVertices(VertexSet &vertices);
@@ -603,8 +606,8 @@ protected:
   // Arrivals at start points have been initialized.
   bool arrivals_seeded_{false};
   // Vertices with invalid arrival times to update and search from.
-  VertexSeq invalid_arrivals_;
-  std::mutex invalid_arrivals_lock_;
+  // OpenROAD fork: lazy-indexed invalid vertex queue.
+  InvalidVertexQueue *invalid_arrivals_;
   BfsFwdIterator *arrival_iter_;
   ArrivalVisitor *arrival_visitor_;
 
@@ -613,8 +616,8 @@ protected:
   // Requireds have been seeded by searching arrivals to all endpoints.
   bool requireds_seeded_{false};
   // Vertices with invalid required times to update and search from.
-  VertexSeq invalid_requireds_;
-  std::mutex invalid_requireds_lock_;
+  // OpenROAD fork: lazy-indexed invalid vertex queue.
+  InvalidVertexQueue *invalid_requireds_;
   BfsBkwdIterator *required_iter_;
 
   bool tns_exists_{false};
