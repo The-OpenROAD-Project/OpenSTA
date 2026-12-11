@@ -33,6 +33,17 @@ collectLive(const InvalidVertexQueue &queue)
   return live;
 }
 
+void
+enterDeferredMode(std::vector<Vertex> &vertices,
+                  InvalidVertexQueue &queue)
+{
+  for (Vertex &vertex : vertices)
+    queue.insert(&vertex);
+  // 24 large-list linear erases exhaust deferred_erase_threshold_.
+  for (size_t i = 0; i < 24; ++i)
+    queue.erase(&vertices[i]);
+}
+
 } // namespace
 
 TEST(InvalidVertexQueueTest, LinearPathDrainToEmpty)
@@ -158,6 +169,65 @@ TEST(InvalidVertexQueueTest, EraseIfCompactsDeferredErasesAndResetsState)
     queue.erase(&vertices[i]);
   EXPECT_TRUE(queue.empty());
   EXPECT_TRUE(collectLive(queue).empty());
+}
+
+TEST(InvalidVertexQueueTest, EraseIfWithoutDeferredErases)
+{
+  std::vector<Vertex> vertices(40);
+  InvalidVertexQueue queue;
+  for (Vertex &vertex : vertices)
+    queue.insert(&vertex);
+
+  // Zero-erase fast path (count_ == vertices_.size()).
+  std::unordered_set<const Vertex *> even;
+  for (size_t i = 0; i < 40; i += 2)
+    even.insert(&vertices[i]);
+  queue.eraseIf([&even](Vertex *vertex) { return even.contains(vertex); });
+  std::vector<const Vertex *> live = collectLiveOrder(queue);
+  ASSERT_EQ(live.size(), 20u);
+  for (size_t i = 0; i < 20; ++i)
+    EXPECT_EQ(live[i], &vertices[2 * i + 1]);
+
+  // Linear-tombstone path (erased_before_.empty() with tombstones).
+  queue.erase(&vertices[1]);
+  queue.erase(&vertices[3]);
+  queue.eraseIf([&vertices](Vertex *vertex) {
+    return vertex == &vertices[5] || vertex == &vertices[7];
+  });
+  live = collectLiveOrder(queue);
+  ASSERT_EQ(live.size(), 16u);
+  for (size_t i = 0; i < 16; ++i)
+    EXPECT_EQ(live[i], &vertices[2 * (i + 4) + 1]);
+
+  queue.eraseIf([](Vertex *) { return true; });
+  EXPECT_TRUE(queue.empty());
+  EXPECT_TRUE(collectLive(queue).empty());
+}
+
+TEST(InvalidVertexQueueTest, DeferredEraseOfLastInsertedVertex)
+{
+  std::vector<Vertex> vertices(100);
+  InvalidVertexQueue queue;
+  enterDeferredMode(vertices, queue);
+  queue.erase(&vertices[99]);
+  std::vector<const Vertex *> live = collectLiveOrder(queue);
+  EXPECT_EQ(live.size(), 75u);
+  for (const Vertex *vertex : live)
+    EXPECT_NE(vertex, &vertices[99]);
+}
+
+TEST(InvalidVertexQueueTest, RecycledAddressInsertedRightAfterDeferredErase)
+{
+  std::vector<Vertex> vertices(100);
+  InvalidVertexQueue queue;
+  enterDeferredMode(vertices, queue);
+  queue.erase(&vertices[50]);   // watermark = 100
+  queue.insert(&vertices[50]);  // recycled address lands in slot 100
+  std::vector<const Vertex *> live = collectLiveOrder(queue);
+  ASSERT_EQ(live.size(), 76u);
+  EXPECT_EQ(live.back(), &vertices[50]);
+  queue.eraseIf([](Vertex *) { return true; });
+  EXPECT_TRUE(queue.empty());
 }
 
 TEST(InvalidVertexQueueTest, ClearAndReuseAcrossDeferredCycles)

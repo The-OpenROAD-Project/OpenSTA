@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <mutex>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "GraphClass.hh"
@@ -95,18 +96,18 @@ template <typename Pred>
 void
 InvalidVertexQueue::eraseIf(Pred &&pred)
 {
-  size_t write = 0;
-  if (erased_before_.empty()) {
-    for (Vertex *vertex : vertices_) {
-      if (vertex != nullptr) {
-        if (pred(vertex))
-          --count_;
-        else
-          vertices_[write++] = vertex;
-      }
-    }
+  if (count_ == vertices_.size()) {
+    std::erase_if(vertices_, std::forward<Pred>(pred));
+    count_ = vertices_.size();
+  }
+  else if (erased_before_.empty()) {
+    std::erase_if(vertices_, [&pred](Vertex *vertex) {
+      return vertex == nullptr || pred(vertex);
+    });
+    count_ = vertices_.size();
   }
   else {
+    size_t write = 0;
     for (size_t read = 0; read < vertices_.size(); ++read) {
       Vertex *vertex = vertices_[read];
       if (vertex != nullptr && !isErased(vertex, read)) {
@@ -116,8 +117,8 @@ InvalidVertexQueue::eraseIf(Pred &&pred)
           vertices_[write++] = vertex;
       }
     }
+    vertices_.resize(write);
   }
-  vertices_.resize(write);
   resetErased();
 }
 
