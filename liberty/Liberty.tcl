@@ -71,7 +71,7 @@ Files compressed with gzip are automatically uncompressed.} \
     -max {Use the library for max-delay (setup) analysis.}
     filename {The Liberty file name to read.}
     -infer_latches {Infer latches from timing arcs when the Liberty file has no latch groups.}
-    -filter {Read only part of the library, dropping the rest as it is parsed. `interface` keeps the cells, buses, bundles and pins with their attributes (direction, capacitance, area, ...) and drops every timing, power and current group. `drive` adds the timing groups that are not combinational (checks, clock-to-output arcs, clock tree paths) and, of each pin's combinational arcs, the first of each timing_type. `full`, the default, reads everything.}
+    -filter {Read only part of the library, dropping the rest as it is parsed. `interface` keeps the cells, buses, bundles and pins with their attributes (direction, capacitance, area, ...) and drops every timing, timing check, power and current group. `drive` adds the timing groups that are not combinational (checks, clock-to-output arcs, clock tree paths) and, of a pin's combinational arcs, one for each related_pin, timing_type and timing_sense: the unconditional arc (no `when` or `mode`), or every conditional arc when there is none, so no path is lost. Both drop the power, current, noise and receiver capacitance groups, wherever they are in the library. `full`, the default, reads everything.}
   }
 
 proc_redirect read_liberty {

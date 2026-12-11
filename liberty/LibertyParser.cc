@@ -491,13 +491,14 @@ LibertyGroup::addSubgroup(LibertyGroup *subgroup)
 void
 LibertyGroup::deleteSubgroup(const LibertyGroup *subgroup)
 {
-  if (subgroup == subgroups_.back()) {
-    subgroups_.pop_back();
-    subgroup_map_[subgroup->type()].pop_back();
-    delete subgroup;
-  }
-  else
-    criticalError(1128, "LibertyAttrValue::floatValue() called on string");
+  // OpenROAD fork: a filter deletes a held subgroup after later siblings.
+  auto it = std::find(subgroups_.rbegin(), subgroups_.rend(), subgroup);
+  if (it == subgroups_.rend())
+    criticalError(1128, "liberty subgroup to delete is not in its group");
+  subgroups_.erase(std::next(it).base());
+  LibertyGroupSeq &same_type = subgroup_map_[subgroup->type()];
+  same_type.erase(std::find(same_type.begin(), same_type.end(), subgroup));
+  delete subgroup;
 }
 
 void

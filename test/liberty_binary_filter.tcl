@@ -47,5 +47,17 @@ foreach filter {drive interface} {
   diff_files $view_dump $blib_dump
 }
 
+# A file whose root group is one a filter drops or holds is kept.
+foreach {filter root} {interface internal_power drive timing} {
+  set root_file [result_file liberty_filter_root_$root.lib]
+  set stream [open $root_file w]
+  puts $stream "$root () {\n  timing_type : combinational;\n}"
+  close $stream
+  set root_text [result_file liberty_filter_root_${root}_$filter.lib]
+  write_liberty_text -filter $filter $root_file $root_text
+  puts "$filter view of a $root root group:"
+  report_file $root_text
+}
+
 catch { read_liberty -filter timing liberty_filter.lib } result
 puts $result

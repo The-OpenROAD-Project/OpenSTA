@@ -158,4 +158,93 @@ library (liberty_filter) {
       }
     }
   }
+  cell (nand2) {
+    area : 2;
+    pin (a) {
+      direction : input;
+      capacitance : 1;
+      dc_current (dc) {
+        values ("1, 2");
+      }
+    }
+    pin (b) {
+      direction : input;
+      capacitance : 1;
+      min_pulse_width () {
+        constraint_high : 10;
+      }
+    }
+    pin (c) {
+      direction : input;
+      capacitance : 1;
+    }
+    pin (y) {
+      direction : output;
+      function : "!(a&b)";
+      timing () {
+        related_pin : "a";
+        when : "b";
+        sdf_cond : "b";
+        timing_sense : negative_unate;
+        timing_type : combinational;
+        cell_rise (tbl_2x2) { values ("1, 2", "3, 4"); }
+        cell_fall (tbl_2x2) { values ("1, 2", "3, 4"); }
+        rise_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+        fall_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+      }
+      timing () {
+        related_pin : "a";
+        timing_sense : negative_unate;
+        ccsn_first_stage () {
+          is_needed : true;
+        }
+        timing_type : combinational;
+        cell_rise (tbl_2x2) { values ("100, 200", "300, 400"); }
+        cell_fall (tbl_2x2) { values ("101, 201", "301, 401"); }
+        rise_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+        fall_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+      }
+      timing () {
+        related_pin : "b";
+        timing_sense : negative_unate;
+        mode (m, "fast");
+        ccsn_last_stage () {
+          is_needed : true;
+        }
+        cell_rise (tbl_2x2) { values ("5, 6", "7, 8"); }
+        cell_fall (tbl_2x2) { values ("5, 6", "7, 8"); }
+        rise_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+        fall_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+      }
+      timing () {
+        related_pin : "b";
+        timing_sense : positive_unate;
+        timing_sense : negative_unate;
+        cell_rise (tbl_2x2) { values ("110, 210", "310, 410"); }
+        cell_fall (tbl_2x2) { values ("111, 211", "311, 411"); }
+        rise_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+        fall_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+      }
+      timing () {
+        related_pin : "c";
+        when : "a";
+        timing_sense : negative_unate;
+        timing_type : combinational;
+        cell_rise (tbl_2x2) { values ("20, 21", "22, 23"); }
+        cell_fall (tbl_2x2) { values ("20, 21", "22, 23"); }
+        rise_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+        fall_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+      }
+      timing () {
+        related_pin : "c";
+        when : "!a";
+        timing_sense : negative_unate;
+        timing_type : combinational;
+        cell_rise (tbl_2x2) { values ("30, 31", "32, 33"); }
+        cell_fall (tbl_2x2) { values ("30, 31", "32, 33"); }
+        rise_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+        fall_transition (tbl_2x2) { values ("1, 2", "3, 4"); }
+      }
+    }
+  }
 }

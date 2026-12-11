@@ -13,8 +13,10 @@ on hierarchical designs.
 read_liberty -filter interface|drive reads part of a library, dropping
 the rest as it is parsed, from text or binary liberty. interface keeps
 the cells, buses, bundles and pins with their attributes; drive adds the
-timing groups that are not combinational and, of each pin's
-combinational arcs, the first of each timing_type.
+timing groups that are not combinational and, of a pin's combinational
+arcs, one for each related_pin, timing_type and timing_sense: the
+unconditional arc, or every conditional arc when there is none. Both
+drop the power, current, noise and receiver capacitance groups.
 
 write_liberty_text [-filter interface|drive|full] in_filename out_filename
 writes a Liberty or binary liberty file as Liberty text as it is parsed,

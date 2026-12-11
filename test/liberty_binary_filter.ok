@@ -145,6 +145,40 @@ library ("liberty_filter") {
         }
       }
       timing () {
+        related_pin : "b";
+        timing_type : "combinational";
+        timing_sense : "positive_unate";
+        cell_rise ("tbl_2x2") {
+          values ("12, 22", "32, 42");
+        }
+        cell_fall ("tbl_2x2") {
+          values ("13, 23", "33, 43");
+        }
+        rise_transition ("tbl_2x2") {
+          values ("1, 2", "3, 4");
+        }
+        fall_transition ("tbl_2x2") {
+          values ("1, 2", "3, 4");
+        }
+      }
+      timing () {
+        related_pin : "d[0]";
+        timing_sense : "positive_unate";
+        timing_type : "combinational";
+        cell_rise ("tbl_2x2") {
+          values ("14, 24", "34, 44");
+        }
+        cell_fall ("tbl_2x2") {
+          values ("15, 25", "35, 45");
+        }
+        rise_transition ("tbl_2x2") {
+          values ("1, 2", "3, 4");
+        }
+        fall_transition ("tbl_2x2") {
+          values ("1, 2", "3, 4");
+        }
+      }
+      timing () {
         related_pin : "d[1]";
         timing_type : "combinational_rise";
         timing_sense : "positive_unate";
@@ -167,6 +201,97 @@ library ("liberty_filter") {
         }
         cell_fall ("tbl_2x2") {
           values ("18, 28", "38, 48");
+        }
+        rise_transition ("tbl_2x2") {
+          values ("1, 2", "3, 4");
+        }
+        fall_transition ("tbl_2x2") {
+          values ("1, 2", "3, 4");
+        }
+      }
+    }
+  }
+  cell ("nand2") {
+    area : "2";
+    pin ("a") {
+      direction : "input";
+      capacitance : "1";
+    }
+    pin ("b") {
+      direction : "input";
+      capacitance : "1";
+      min_pulse_width () {
+        constraint_high : "10";
+      }
+    }
+    pin ("c") {
+      direction : "input";
+      capacitance : "1";
+    }
+    pin ("y") {
+      direction : "output";
+      function : "!(a&b)";
+      timing () {
+        related_pin : "a";
+        timing_sense : "negative_unate";
+        timing_type : "combinational";
+        cell_rise ("tbl_2x2") {
+          values ("100, 200", "300, 400");
+        }
+        cell_fall ("tbl_2x2") {
+          values ("101, 201", "301, 401");
+        }
+        rise_transition ("tbl_2x2") {
+          values ("1, 2", "3, 4");
+        }
+        fall_transition ("tbl_2x2") {
+          values ("1, 2", "3, 4");
+        }
+      }
+      timing () {
+        related_pin : "b";
+        timing_sense : "negative_unate";
+        cell_rise ("tbl_2x2") {
+          values ("110, 210", "310, 410");
+        }
+        cell_fall ("tbl_2x2") {
+          values ("111, 211", "311, 411");
+        }
+        rise_transition ("tbl_2x2") {
+          values ("1, 2", "3, 4");
+        }
+        fall_transition ("tbl_2x2") {
+          values ("1, 2", "3, 4");
+        }
+      }
+      timing () {
+        related_pin : "c";
+        when : "a";
+        timing_sense : "negative_unate";
+        timing_type : "combinational";
+        cell_rise ("tbl_2x2") {
+          values ("20, 21", "22, 23");
+        }
+        cell_fall ("tbl_2x2") {
+          values ("20, 21", "22, 23");
+        }
+        rise_transition ("tbl_2x2") {
+          values ("1, 2", "3, 4");
+        }
+        fall_transition ("tbl_2x2") {
+          values ("1, 2", "3, 4");
+        }
+      }
+      timing () {
+        related_pin : "c";
+        when : "!a";
+        timing_sense : "negative_unate";
+        timing_type : "combinational";
+        cell_rise ("tbl_2x2") {
+          values ("30, 31", "32, 33");
+        }
+        cell_fall ("tbl_2x2") {
+          values ("30, 31", "32, 33");
         }
         rise_transition ("tbl_2x2") {
           values ("1, 2", "3, 4");
@@ -254,6 +379,25 @@ library ("liberty_filter") {
       direction : "output";
     }
   }
+  cell ("nand2") {
+    area : "2";
+    pin ("a") {
+      direction : "input";
+      capacitance : "1";
+    }
+    pin ("b") {
+      direction : "input";
+      capacitance : "1";
+    }
+    pin ("c") {
+      direction : "input";
+      capacitance : "1";
+    }
+    pin ("y") {
+      direction : "output";
+      function : "!(a&b)";
+    }
+  }
 }
 interface view from text vs binary liberty:
 No differences found.
@@ -268,8 +412,14 @@ Warning 1111: cell liberty_filter/block clk -> d[1] timing group setup not found
 Warning 1111: cell liberty_filter/block clk -> d[0] timing group setup not found in cell liberty_filter/block.
 Warning 1111: cell liberty_filter/block clk -> y timing group Reg Clk to Q not found in cell liberty_filter/block.
 Warning 1111: cell liberty_filter/block a -> y timing group combinational not found in cell liberty_filter/block.
+Warning 1111: cell liberty_filter/block b -> y timing group combinational not found in cell liberty_filter/block.
+Warning 1111: cell liberty_filter/block d[0] -> y timing group combinational not found in cell liberty_filter/block.
 Warning 1111: cell liberty_filter/block d[1] -> y timing group combinational not found in cell liberty_filter/block.
 Warning 1111: cell liberty_filter/block b -> z timing group combinational not found in cell liberty_filter/block.
+Warning 1111: cell liberty_filter/nand2 a -> y timing group combinational not found in cell liberty_filter/nand2.
+Warning 1111: cell liberty_filter/nand2 b -> y timing group combinational not found in cell liberty_filter/nand2.
+Warning 1111: cell liberty_filter/nand2 c -> y timing group combinational not found in cell liberty_filter/nand2.
+Warning 1111: cell liberty_filter/nand2 c -> y timing group combinational not found in cell liberty_filter/nand2.
 Warning 1140: liberty_filter.lib line 1, library liberty_filter already exists.
 Warning 1111: cell liberty_filter/block  -> clk timing group min clock tree path not found in cell liberty_filter/block.
 Warning 1111: cell liberty_filter/block  -> clk timing group max clock tree path not found in cell liberty_filter/block.
@@ -281,8 +431,14 @@ Warning 1111: cell liberty_filter/block clk -> d[1] timing group setup not found
 Warning 1111: cell liberty_filter/block clk -> d[0] timing group setup not found in cell liberty_filter/block.
 Warning 1111: cell liberty_filter/block clk -> y timing group Reg Clk to Q not found in cell liberty_filter/block.
 Warning 1111: cell liberty_filter/block a -> y timing group combinational not found in cell liberty_filter/block.
+Warning 1111: cell liberty_filter/block b -> y timing group combinational not found in cell liberty_filter/block.
+Warning 1111: cell liberty_filter/block d[0] -> y timing group combinational not found in cell liberty_filter/block.
 Warning 1111: cell liberty_filter/block d[1] -> y timing group combinational not found in cell liberty_filter/block.
 Warning 1111: cell liberty_filter/block b -> z timing group combinational not found in cell liberty_filter/block.
+Warning 1111: cell liberty_filter/nand2 a -> y timing group combinational not found in cell liberty_filter/nand2.
+Warning 1111: cell liberty_filter/nand2 b -> y timing group combinational not found in cell liberty_filter/nand2.
+Warning 1111: cell liberty_filter/nand2 c -> y timing group combinational not found in cell liberty_filter/nand2.
+Warning 1111: cell liberty_filter/nand2 c -> y timing group combinational not found in cell liberty_filter/nand2.
 Warning 1140: results/liberty_filter.blib line 1, library liberty_filter already exists.
 Warning 1111: cell liberty_filter/block  -> clk timing group min clock tree path not found in cell liberty_filter/block.
 Warning 1111: cell liberty_filter/block  -> clk timing group max clock tree path not found in cell liberty_filter/block.
@@ -294,10 +450,24 @@ Warning 1111: cell liberty_filter/block clk -> d[1] timing group setup not found
 Warning 1111: cell liberty_filter/block clk -> d[0] timing group setup not found in cell liberty_filter/block.
 Warning 1111: cell liberty_filter/block clk -> y timing group Reg Clk to Q not found in cell liberty_filter/block.
 Warning 1111: cell liberty_filter/block a -> y timing group combinational not found in cell liberty_filter/block.
+Warning 1111: cell liberty_filter/block b -> y timing group combinational not found in cell liberty_filter/block.
+Warning 1111: cell liberty_filter/block d[0] -> y timing group combinational not found in cell liberty_filter/block.
 Warning 1111: cell liberty_filter/block d[1] -> y timing group combinational not found in cell liberty_filter/block.
 Warning 1111: cell liberty_filter/block b -> z timing group combinational not found in cell liberty_filter/block.
+Warning 1111: cell liberty_filter/nand2 a -> y timing group combinational not found in cell liberty_filter/nand2.
+Warning 1111: cell liberty_filter/nand2 b -> y timing group combinational not found in cell liberty_filter/nand2.
+Warning 1111: cell liberty_filter/nand2 c -> y timing group combinational not found in cell liberty_filter/nand2.
+Warning 1111: cell liberty_filter/nand2 c -> y timing group combinational not found in cell liberty_filter/nand2.
 read_liberty -filter interface vs the view:
 No differences found.
 read_liberty -filter interface of binary liberty vs the view:
 No differences found.
+interface view of a internal_power root group:
+internal_power () {
+  timing_type : "combinational";
+}
+drive view of a timing root group:
+timing () {
+  timing_type : "combinational";
+}
 Error: 1890 -filter timing is not full, interface or drive.
