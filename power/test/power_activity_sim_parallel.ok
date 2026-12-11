@@ -1,0 +1,102 @@
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 64 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 64 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 64 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 64 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 64 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 64 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 64 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 64 lanes.
+Simulation annotated 864 pins.
+full lanes=64 ok
+Simulation: 496 combinational cells 64 sources 865 signals, 64 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 64 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 64 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 64 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 64 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 64 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 64 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 64 lanes.
+Simulation annotated 864 pins.
+comb lanes=64 ok
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 256 lanes.
+Simulation annotated 864 pins.
+full lanes=256 ok
+Simulation: 496 combinational cells 64 sources 865 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 256 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 256 lanes.
+Simulation annotated 864 pins.
+comb lanes=256 ok
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 1024 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 1024 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 1024 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 1024 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 1024 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 1024 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 1024 lanes.
+Simulation annotated 864 pins.
+Simulation: 560 cells 64 sequential states 32 sources 898 signals, 1024 lanes.
+Simulation annotated 864 pins.
+full lanes=1024 ok
+Simulation: 496 combinational cells 64 sources 865 signals, 1024 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 1024 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 1024 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 1024 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 1024 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 1024 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 1024 lanes.
+Simulation annotated 864 pins.
+Simulation: 496 combinational cells 64 sources 865 signals, 1024 lanes.
+Simulation annotated 864 pins.
+comb lanes=1024 ok
