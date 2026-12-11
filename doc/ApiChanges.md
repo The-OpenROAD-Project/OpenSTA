@@ -2,6 +2,27 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/11
+
+`Sta::readLiberty` and `Sta::readLibertyFile` take an optional
+`LibertyFilter filter = LibertyFilter::none`; a class that overrides the
+virtual `Sta::readLiberty` adds the parameter.
+
+`LibertyGroupVisitor` has two virtual functions with defaults,
+`dropsGroup` and `dropsOpenGroup`, which a reader that can skip a group's
+bytes asks before the group begins and after each of its attributes.
+
+`LibertyGroup::deleteSubgroup` deletes a subgroup anywhere in its group,
+not only the last one.
+
+`LibertyBinaryReader::read` reads a buffer in place, with `mapped` when
+it is an mmap whose pages are given back as it reads, and
+`writeLibertyBinary` and the `LibertyBinaryWriter` constructor take the
+size of the write buffer.
+
+`LibertyAttrValue::isEmptyString` is true for a quoted `""`, which
+`isFloat` still reads as 0.
+
 ## 2026/12/04
 
 `Sim::evalExpr` accepts an optional `Bdd *bdd_mgr = nullptr` parameter for

@@ -27,7 +27,7 @@
 namespace eval sta {
 
 define_cmd_args "read_liberty" \
-  {-min] [-max] [-infer_latches] filename} \
+  {[-min] [-max] [-infer_latches] [-filter interface|drive|full] filename} \
   -help {The `read_liberty` command reads a Liberty format library file. The first library that is read sets the units used by SDC/Tcl commands and reporting. The include_file attribute is supported.
 
 Liberty `generated_clock` groups are installed as generated clocks when the design is linked with `link_design`.
@@ -71,16 +71,21 @@ Files compressed with gzip are automatically uncompressed.} \
     -max {Use the library for max-delay (setup) analysis.}
     filename {The Liberty file name to read.}
     -infer_latches {Infer latches from timing arcs when the Liberty file has no latch groups.}
+    -filter {Read only part of the library, dropping the rest as it is parsed. `interface` keeps the cells, buses, bundles and pins with their attributes (direction, capacitance, area, ...) and drops every timing, timing check, power and current group. `drive` adds the timing groups that are not combinational (checks, clock-to-output arcs, clock tree paths) and, of a pin's combinational arcs, one for each related_pin, timing_type and timing_sense: the unconditional arc (no `when` or `mode`), or every conditional arc when there is none, so no path is lost. Both drop the power, current, noise and receiver capacitance groups, wherever they are in the library. `full`, the default, reads everything.}
   }
 
 proc_redirect read_liberty {
-  parse_key_args "read_liberty" args keys {} \
+  parse_key_args "read_liberty" args keys {-filter} \
     flags {-infer_latches}
   check_argc_eq1 "read_liberty" $args
 
   set filename [file_tilde_expand [lindex $args 0]]
   set infer_latches [info exists flags(-infer_latches)]
-  read_liberty_cmd $filename $infer_latches
+  set filter ""
+  if { [info exists keys(-filter)] } {
+    set filter $keys(-filter)
+  }
+  read_liberty_cmd $filename $infer_latches $filter
 }
 
 # for regression testing
@@ -109,6 +114,29 @@ proc write_liberty_binary { args } {
   set in_filename [file nativename [lindex $args 0]]
   set out_filename [file nativename [lindex $args 1]]
   write_liberty_binary_cmd $in_filename $out_filename
+}
+
+define_cmd_args "write_liberty_text" \
+  {[-filter interface|drive|full] in_filename out_filename} \
+  -help {Write a Liberty or binary liberty (.blib) file as Liberty text, as it is parsed, without loading it as a library.
+
+Files compressed with gzip are automatically uncompressed.} \
+  -arg_help {
+    -filter {What to keep, as for `read_liberty -filter`. `full`, the default, keeps everything.}
+    in_filename {The Liberty or binary liberty file name to read.}
+    out_filename {The Liberty file name to write.}
+  }
+
+proc write_liberty_text { args } {
+  parse_key_args "write_liberty_text" args keys {-filter} flags {}
+  check_argc_eq2 "write_liberty_text" $args
+  set filter ""
+  if { [info exists keys(-filter)] } {
+    set filter $keys(-filter)
+  }
+  set in_filename [file nativename [lindex $args 0]]
+  set out_filename [file nativename [lindex $args 1]]
+  write_liberty_text_cmd $in_filename $out_filename $filter
 }
 
 define_cmd_args "liberty_binary_info" {filename} \

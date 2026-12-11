@@ -3602,7 +3602,12 @@ TEST_F(StaLibertyTest, LibertyParserDirect) {
   ASSERT_EQ(visitor.root_groups.size(), 1u);
   EXPECT_EQ(visitor.root_groups.front(), library);
   EXPECT_EQ(visitor.simple_attrs.size(), 3u);
-  EXPECT_EQ(visitor.complex_attrs.size(), 1u);
+  // A define also reaches the visitor as the complex attribute it is
+  // written as, so a liberty writer writes it.
+  ASSERT_EQ(visitor.complex_attrs.size(), 2u);
+  EXPECT_EQ(visitor.complex_attrs[0]->name(), "define");
+  EXPECT_EQ(visitor.complex_attrs[0]->values().size(), 3u);
+  EXPECT_EQ(visitor.complex_attrs[1]->name(), "values");
   EXPECT_EQ(visitor.variables.size(), 1u);
 
   EXPECT_FALSE(library->firstParam().empty());

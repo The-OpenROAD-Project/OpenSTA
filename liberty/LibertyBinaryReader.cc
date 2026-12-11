@@ -3,6 +3,11 @@
 
 #include "LibertyBinaryReader.hh"
 
+#ifndef _WIN32
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
+
 #include <cstring>
 #include <istream>
 #include <string_view>
@@ -148,10 +153,21 @@ LibertyBinaryReader::read(std::istream *stream)
   char chunk[64 * 1024];
   while (stream->read(chunk, sizeof(chunk)) || stream->gcount() > 0)
     buffer.insert(buffer.end(), chunk, chunk + stream->gcount());
-  if (stream->bad() || !stream->eof() || buffer.size() < min_header_size)
+  if (stream->bad() || !stream->eof())
     corruptError();
+  read(buffer.data(), buffer.size());
+}
 
-  cursor_ = BinaryCursor(buffer.data(), buffer.size());
+void
+LibertyBinaryReader::read(const char *data,
+                          size_t size,
+                          bool mapped)
+{
+  if (size < min_header_size)
+    corruptError();
+  if (mapped)
+    map_base_ = data;
+  cursor_ = BinaryCursor(data, size);
 
   LibertyBinaryHeader header;
   uint64_t string_table_offset =
@@ -170,7 +186,7 @@ LibertyBinaryReader::read(std::istream *stream)
   if (cursor_.remaining() != 0)
     corruptError();
   // Records cannot consume string-table bytes, even if a terminator is missing.
-  cursor_ = BinaryCursor(buffer.data() + body_offset,
+  cursor_ = BinaryCursor(data + body_offset,
                          string_table_offset - body_offset);
 
   // The text grammar, and therefore the writer, emits exactly one root group.
@@ -232,24 +248,53 @@ readLibertyBinaryHeader(const char *filename,
 }
 
 void
-LibertyBinaryReader::readStatements()
+LibertyBinaryReader::readStatements(size_t end_offset)
 {
-  while (true) {
+  LibertyGroupVisitor *visitor = parser_.visitor();
+  bool done = false;
+  while (!done) {
+    releaseConsumed();
     require(1);
     LibertyBinaryTag tag = static_cast<LibertyBinaryTag>(cursor_.readU8());
     if (tag == LibertyBinaryTag::group_end)
-      return;
-    if (tag == LibertyBinaryTag::group_begin)
-      readGroup();
-    else if (tag == LibertyBinaryTag::attr_simple)
-      readSimpleAttr();
-    else if (tag == LibertyBinaryTag::attr_complex)
-      readComplexAttr();
-    else if (tag == LibertyBinaryTag::variable)
-      readVariable();
-    else
-      corruptError();
+      done = true;
+    else {
+      if (tag == LibertyBinaryTag::group_begin)
+        readGroup();
+      else if (tag == LibertyBinaryTag::attr_simple)
+        readSimpleAttr();
+      else if (tag == LibertyBinaryTag::attr_complex)
+        readComplexAttr();
+      else if (tag == LibertyBinaryTag::variable)
+        readVariable();
+      else
+        corruptError();
+      if (tag != LibertyBinaryTag::group_begin && visitor->dropsOpenGroup()) {
+        cursor_.seek(end_offset);
+        done = true;
+      }
+    }
   }
+}
+
+// Records are read once, front to back, and strings and floats are copied
+// out, so the mapped pages behind the cursor are given back in blocks.
+// Pages are given back on POSIX only.
+void
+LibertyBinaryReader::releaseConsumed()
+{
+#ifndef _WIN32
+  if (map_base_) {
+    size_t consumed = cursor_.current() - map_base_;
+    if (consumed - map_released_ >= release_block_) {
+      static const size_t page = ::sysconf(_SC_PAGESIZE);
+      size_t release_to = consumed & ~(page - 1);
+      ::madvise(const_cast<char*>(map_base_) + map_released_,
+                release_to - map_released_, MADV_DONTNEED);
+      map_released_ = release_to;
+    }
+  }
+#endif
 }
 
 void
@@ -262,12 +307,38 @@ LibertyBinaryReader::readGroup()
   std::string type = readString();
   // groupBegin takes ownership of the params (nullptr when there are none).
   LibertyAttrValueSeq *params = readValues();
-  parser_.groupBegin(std::move(type), params, line);
-
-  readStatements();
-
-  parser_.groupEnd();
-  group_depth_--;
+  auto delete_params = [params] {
+    if (params) {
+      deleteContents(params);
+      delete params;
+    }
+  };
+  // The body runs through the group's group_end tag.
+  if (cursor_.remaining() < sizeof(uint64_t)) {
+    delete_params();
+    corruptError();
+  }
+  uint64_t length = cursor_.readU64();
+  if (length == 0 || length > cursor_.remaining()) {
+    delete_params();
+    corruptError();
+  }
+  size_t end_offset = cursor_.offset() + length;
+  if (parser_.visitor()->dropsGroup(type)) {
+    delete_params();
+    cursor_.seek(end_offset);
+    last_line_ = line;
+    group_depth_--;
+  }
+  else {
+    parser_.groupBegin(std::move(type), params, line);
+    readStatements(end_offset);
+    if (cursor_.offset() != end_offset)
+      corruptError();
+    last_line_ = line;
+    parser_.groupEnd();
+    group_depth_--;
+  }
 }
 
 void

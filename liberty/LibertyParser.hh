@@ -70,6 +70,7 @@ public:
   const std::string &filename() const { return filename_; }
   void setFilename(std::string_view filename);
   Report *report() const { return report_; }
+  LibertyGroupVisitor *visitor() const { return group_visitor_; }
   LibertyDefine *makeDefine(const LibertyAttrValueSeq *values,
                            int line);
   LibertyAttrType attrValueType(const std::string &value_type_name);
@@ -119,11 +120,15 @@ public:
   bool isFloatSeq() const;
   const std::vector<float> &floatSeq() const { return float_seq_; }
   // ---- OpenROAD fork: binary liberty support (end) ----
+  // OpenROAD fork: a quoted "" reads as the float 0 (isFloat), and a
+  // writer writes it as the string it is.
+  bool isEmptyString() const;
 
 private:
   float float_value_{0};
   std::string string_value_;
   std::vector<float> float_seq_;  // OpenROAD fork: binary liberty support.
+  bool string_ = false;  // OpenROAD fork: made from a string.
 };
 
 // Groups are a type keyword with a set of parameters and statements
@@ -285,6 +290,11 @@ public:
   virtual void visitAttr(const LibertySimpleAttr *attr) = 0;
   virtual void visitAttr(const LibertyComplexAttr *attr) = 0;
   virtual void visitVariable(LibertyVariable *variable) = 0;
+  // OpenROAD fork: a reader that can skip a group's bytes asks the
+  // visitor before the group begins, and after each attribute of the open
+  // group, whether it drops it; a dropped group still ends.
+  virtual bool dropsGroup(std::string_view type) { return false; }
+  virtual bool dropsOpenGroup() { return false; }
 };
 
 void

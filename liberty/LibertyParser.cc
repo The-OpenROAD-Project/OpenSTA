@@ -27,6 +27,13 @@
 #include <algorithm>
 #include <cstring>
 #include <istream>
+#ifndef _WIN32
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#endif
+
 #include <regex>
 #include <streambuf>
 #include <string>
@@ -122,19 +129,71 @@ parseLibertyStream(std::istream *stream,
 }
 // ---- OpenROAD fork: binary liberty support (end) ----
 
+// A binary liberty file that is not compressed is read in place from an
+// mmap, so its memory is the pages read, not the file.
+static bool
+parseMappedLibertyBinary(const std::string &filename,
+                         LibertyGroupVisitor *library_visitor,
+                         Report *report)
+{
+  bool mapped = false;
+#ifndef _WIN32
+  // Only a regular file is opened here: a pipe is opened once, by the
+  // stream reader.
+  struct stat path_st;
+  int fd = -1;
+  if (::stat(filename.c_str(), &path_st) == 0 && S_ISREG(path_st.st_mode))
+    fd = ::open(filename.c_str(), O_RDONLY | O_CLOEXEC);
+  if (fd >= 0) {
+    struct stat st;
+    char magic[liberty_binary_magic_size];
+    void *data = MAP_FAILED;
+    size_t size = 0;
+    if (::fstat(fd, &st) == 0 && S_ISREG(st.st_mode)
+        && st.st_size >= static_cast<off_t>(liberty_binary_magic_size)
+        && ::pread(fd, magic, sizeof(magic), 0) == sizeof(magic)
+        && std::string_view(magic, sizeof(magic)) == liberty_binary_magic) {
+      size = st.st_size;
+      data = ::mmap(nullptr, size, PROT_READ, MAP_PRIVATE, fd, 0);
+    }
+    ::close(fd);
+    if (data != MAP_FAILED) {
+      ::madvise(data, size, MADV_SEQUENTIAL);
+      try {
+        LibertyBinaryReader bin_reader(library_visitor, filename, report);
+        bin_reader.read(static_cast<const char*>(data), size, true);
+      }
+      catch (...) {
+        ::munmap(data, size);
+        throw;
+      }
+      ::munmap(data, size);
+      mapped = true;
+    }
+  }
+#else
+  (void) filename;
+  (void) library_visitor;
+  (void) report;
+#endif
+  return mapped;
+}
+
 void
 parseLibertyFile(std::string_view filename,
                  LibertyGroupVisitor *library_visitor,
                  Report *report)
 {
   std::string fn(filename);
-  gzstream::igzstream stream(fn.c_str());
-  if (stream.is_open()) {
-    // OpenROAD fork: binary liberty support.
-    parseLibertyStream(&stream, filename, library_visitor, report);
+  if (!parseMappedLibertyBinary(fn, library_visitor, report)) {
+    gzstream::igzstream stream(fn.c_str());
+    if (stream.is_open()) {
+      // OpenROAD fork: binary liberty support.
+      parseLibertyStream(&stream, filename, library_visitor, report);
+    }
+    else
+      throw FileNotReadable(filename);
   }
-  else
-    throw FileNotReadable(filename);
 }
 
 LibertyParser::LibertyParser(std::string_view filename,
@@ -273,7 +332,20 @@ LibertyParser::makeComplexAttr(std::string &&name,
   // Defines have the same syntax as complex attributes.
   // Detect and convert them.
   if (name == "define") {
+    // OpenROAD fork: the define is also kept as the complex attribute it
+    // is written as, so a visitor that writes liberty, text or binary,
+    // writes it.
+    LibertyAttrValueSeq written;
+    if (values) {
+      for (const LibertyAttrValue *value : *values)
+        written.push_back(new LibertyAttrValue(*value));
+    }
     makeDefine(values, line);
+    LibertyComplexAttr *attr = new LibertyComplexAttr(std::move(name),
+                                                      std::move(written), line);
+    LibertyGroup *group = this->group();
+    group->addAttr(attr);
+    group_visitor_->visitAttr(attr);
     return nullptr;  // Define is not a complex attr; already added to group
   }
   else {
@@ -437,13 +509,14 @@ LibertyGroup::addSubgroup(LibertyGroup *subgroup)
 void
 LibertyGroup::deleteSubgroup(const LibertyGroup *subgroup)
 {
-  if (subgroup == subgroups_.back()) {
-    subgroups_.pop_back();
-    subgroup_map_[subgroup->type()].pop_back();
-    delete subgroup;
-  }
-  else
-    criticalError(1128, "LibertyAttrValue::floatValue() called on string");
+  // OpenROAD fork: a filter deletes a held subgroup after later siblings.
+  auto it = std::find(subgroups_.rbegin(), subgroups_.rend(), subgroup);
+  if (it == subgroups_.rend())
+    criticalError(1128, "liberty subgroup to delete is not in its group");
+  subgroups_.erase(std::next(it).base());
+  LibertyGroupSeq &same_type = subgroup_map_[subgroup->type()];
+  same_type.erase(std::find(same_type.begin(), same_type.end(), subgroup));
+  delete subgroup;
 }
 
 void
@@ -651,7 +724,8 @@ LibertyComplexAttr::firstValue() const
 ////////////////////////////////////////////////////////////////
 
 LibertyAttrValue::LibertyAttrValue(std::string &&value) :
-  string_value_(std::move(value))
+  string_value_(std::move(value)),
+  string_(true)
 {
 }
 
@@ -678,6 +752,13 @@ bool
 LibertyAttrValue::isString() const
 {
   return !string_value_.empty();
+}
+
+// OpenROAD fork: liberty writers.
+bool
+LibertyAttrValue::isEmptyString() const
+{
+  return string_ && string_value_.empty();
 }
 
 // ---- OpenROAD fork: binary liberty support (begin) ----

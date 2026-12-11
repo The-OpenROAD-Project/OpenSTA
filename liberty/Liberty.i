@@ -30,6 +30,8 @@
 #include "LibertyWriter.hh"
 #include "liberty/LibertyBinaryReader.hh"
 #include "liberty/LibertyBinaryWriter.hh"
+#include "liberty/LibertyFilter.hh"
+#include "liberty/LibertyTextWriter.hh"
 #include "Sta.hh"
 
 using namespace sta;
@@ -117,10 +119,12 @@ private:
 
 bool
 read_liberty_cmd(char *filename,
-                 bool infer_latches)
+                 bool infer_latches,
+                 const char *filter)
 {
   Sta *sta = Sta::sta();
-  LibertyLibrary *lib = sta->readLiberty(filename, infer_latches);
+  LibertyLibrary *lib = sta->readLiberty(filename, infer_latches,
+                                         libertyFilter(filter, sta->report()));
   return (lib != nullptr);
 }
 
@@ -137,6 +141,16 @@ write_liberty_binary_cmd(const char *in_filename,
                          const char *out_filename)
 {
   writeLibertyBinary(in_filename, out_filename, Sta::sta()->report());
+}
+
+void
+write_liberty_text_cmd(const char *in_filename,
+                       const char *out_filename,
+                       const char *filter)
+{
+  Report *report = Sta::sta()->report();
+  writeLibertyText(in_filename, out_filename, libertyFilter(filter, report),
+                   report);
 }
 
 // Format version, source file and source hash (16 hex digits) of a .blib.

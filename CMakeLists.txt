@@ -110,6 +110,8 @@ set(STA_SOURCE
   liberty/LibertyBuilder.cc
   liberty/LibertyBinaryWriter.cc
   liberty/LibertyBinaryReader.cc
+  liberty/LibertyFilter.cc
+  liberty/LibertyTextWriter.cc
   liberty/LibertyGenClk.cc
   liberty/LibExprReader.cc
   liberty/LibertyParser.cc

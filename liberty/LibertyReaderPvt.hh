@@ -69,7 +69,8 @@ public:
   LibertyReader(std::string_view filename,
                 bool infer_latches,
                 Network *network);
-  LibertyLibrary *readLibertyFile(std::string_view filename);
+  LibertyLibrary *readLibertyFile(std::string_view filename,
+                                  LibertyFilter filter = LibertyFilter::none);
   LibertyLibrary *library() { return library_; }
   const LibertyLibrary *library() const { return library_; }
 

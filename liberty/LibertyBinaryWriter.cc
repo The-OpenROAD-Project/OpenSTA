@@ -5,6 +5,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -88,7 +89,8 @@ isLibertyBinaryFile(const char *filename)
 void
 writeLibertyBinary(const char *in_filename,
                    const char *out_filename,
-                   Report *report)
+                   Report *report,
+                   size_t buffer_size)
 {
   // Opening the output truncates it, so writing over the source would destroy
   // it before it is parsed. equivalent() also catches a different spelling of
@@ -115,7 +117,6 @@ writeLibertyBinary(const char *in_filename,
     throw FileNotWritable(out_filename);
 
   try {
-    LibertyBinaryWriter writer(&out_stream);
     // Write the magic number and version.
     out_stream.write(liberty_binary_magic, liberty_binary_magic_size);
     uint32_t version = liberty_binary_version;
@@ -129,7 +130,9 @@ writeLibertyBinary(const char *in_filename,
     uint64_t string_table_offset_location = out_stream.tellp();
     writeRaw(&out_stream, string_table_offset);
 
+    LibertyBinaryWriter writer(&out_stream, buffer_size);
     parseLibertyFile(in_filename, &writer, report);
+    writer.flush();
 
     // Write EOF tag.
     writeRaw(&out_stream, static_cast<uint8_t>(LibertyBinaryTag::eof));
@@ -167,25 +170,47 @@ writeLibertyBinary(const char *in_filename,
   }
 }
 
-LibertyBinaryWriter::LibertyBinaryWriter(std::ostream *stream) :
-  stream_(stream)
+LibertyBinaryWriter::LibertyBinaryWriter(std::ostream *stream,
+                                         size_t buffer_size) :
+  stream_(stream),
+  buffer_offset_(stream->tellp()),
+  buffer_size_(buffer_size)
 {
+  buffer_.reserve(buffer_size_);
+}
+
+void
+LibertyBinaryWriter::put(const char *bytes,
+                         size_t size)
+{
+  buffer_.append(bytes, size);
+  if (buffer_.size() >= buffer_size_)
+    flush();
+}
+
+void
+LibertyBinaryWriter::flush()
+{
+  stream_->write(buffer_.data(), buffer_.size());
+  buffer_offset_ += buffer_.size();
+  buffer_.clear();
 }
 
 void
 LibertyBinaryWriter::begin(const LibertyGroup *group,
                            LibertyGroup *)
 {
-  depth_++;
   writeTag(LibertyBinaryTag::group_begin);
   writeLine(group->line());
   writeString(group->type());
 
   const LibertyAttrValueSeq &params = group->params();
   uint32_t param_count = params.size();
-  writeRaw(stream_, param_count);
+  put(param_count);
   for (const LibertyAttrValue *val : params)
     writeValue(val);
+  length_offsets_.push_back(buffer_offset_ + buffer_.size());
+  put(uint64_t(0));
 }
 
 void
@@ -193,18 +218,33 @@ LibertyBinaryWriter::end(const LibertyGroup *group,
                          LibertyGroup *parent_group)
 {
   writeTag(LibertyBinaryTag::group_end);
-  depth_--;
-  // LibertyParser retains the whole group tree as it parses. Once a top-level
-  // group (a cell, table template, etc. directly under the library) has been
-  // fully serialized, its subtree is no longer needed, so release it to bound
-  // peak memory. This mirrors LibertyReader::endCell clearing library_group,
-  // and lets large libraries stream with ~one-cell memory instead of holding
-  // the entire (uncompressed) file in RAM.
-  if (depth_ == 1)
-    parent_group->clear();
+  // Lines after a group are deltas from its first line, so a reader that
+  // skips the group still knows them.
+  last_line_ = group->line();
+  uint64_t length_offset = length_offsets_.back();
+  length_offsets_.pop_back();
+  uint64_t end_offset = buffer_offset_ + buffer_.size();
+  uint64_t length = end_offset - (length_offset + sizeof(uint64_t));
+  if (length_offset >= buffer_offset_)
+    std::memcpy(buffer_.data() + (length_offset - buffer_offset_), &length,
+                sizeof(length));
+  else {
+    flush();
+    stream_->seekp(length_offset);
+    writeRaw(stream_, length);
+    stream_->seekp(0, std::ios::end);
+  }
+  // A group is serialized when it ends, so free its parse tree then and
+  // bound peak memory by the largest group still open, not by the library.
+  // A group a filter replays after later siblings is freed with its parent.
+  if (parent_group) {
+    const LibertyGroupSeq &siblings = parent_group->subgroups();
+    if (!siblings.empty() && siblings.back() == group)
+      parent_group->deleteSubgroup(group);
+  }
   // The parser pops the library group with no owner and the visitor is the
   // last to see it; the text reader's endLibrary deletes it the same way.
-  else if (!parent_group)
+  else
     delete group;
 }
 
@@ -215,7 +255,7 @@ LibertyBinaryWriter::visitAttr(const LibertySimpleAttr *attr)
   writeLine(attr->line());
   writeString(attr->name());
   uint32_t count = 1;
-  writeRaw(stream_, count);
+  put(count);
   writeValue(&attr->value());
 }
 
@@ -228,7 +268,7 @@ LibertyBinaryWriter::visitAttr(const LibertyComplexAttr *attr)
 
   const LibertyAttrValueSeq &values = attr->values();
   uint32_t count = values.size();
-  writeRaw(stream_, count);
+  put(count);
   bool float_seq_attr = isFloatSeqAttr(attr->name());
   std::vector<float> float_values;
   for (const LibertyAttrValue *val : values) {
@@ -257,13 +297,13 @@ LibertyBinaryWriter::visitVariable(LibertyVariable *variable)
 void
 LibertyBinaryWriter::writeTag(LibertyBinaryTag tag)
 {
-  writeRaw(stream_, static_cast<uint8_t>(tag));
+  put(static_cast<uint8_t>(tag));
 }
 
 void
 LibertyBinaryWriter::writeType(LibertyBinaryValueType type)
 {
-  writeRaw(stream_, static_cast<uint8_t>(type));
+  put(static_cast<uint8_t>(type));
 }
 
 void
@@ -278,10 +318,10 @@ void
 LibertyBinaryWriter::writeVarint(uint32_t val)
 {
   while (val >= 0x80) {
-    writeRaw(stream_, static_cast<uint8_t>(val | 0x80));
+    put(static_cast<uint8_t>(val | 0x80));
     val >>= 7;
   }
-  writeRaw(stream_, static_cast<uint8_t>(val));
+  put(static_cast<uint8_t>(val));
 }
 
 void
@@ -298,20 +338,20 @@ LibertyBinaryWriter::writeString(std::string_view str)
     offset = string_table_.size();
     string_table_.emplace(std::string(str), offset);
   }
-  writeRaw(stream_, offset);
+  put(offset);
 }
 
 void
 LibertyBinaryWriter::writeFloat(float val)
 {
   writeType(LibertyBinaryValueType::value_float);
-  writeRaw(stream_, val);
+  put(val);
 }
 
 void
 LibertyBinaryWriter::writeValue(const LibertyAttrValue *value)
 {
-  if (value->isString())
+  if (value->isString() || value->isEmptyString())
     writeString(value->stringValue());
   else if (value->isFloatSeq())
     writeFloatSeq(value->floatSeq());
@@ -324,10 +364,9 @@ LibertyBinaryWriter::writeFloatSeq(const std::vector<float> &floats)
 {
   writeType(LibertyBinaryValueType::value_float_seq);
   uint32_t count = floats.size();
-  writeRaw(stream_, count);
+  put(count);
   if (count > 0)
-    stream_->write(reinterpret_cast<const char*>(floats.data()),
-                   count * sizeof(float));
+    put(reinterpret_cast<const char*>(floats.data()), count * sizeof(float));
 }
 
 } // namespace sta
