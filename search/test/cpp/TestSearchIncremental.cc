@@ -6,6 +6,7 @@
 #include "Scene.hh"
 #include "Sta.hh"
 #include "Sdc.hh"
+#include "ExceptionPath.hh"
 #include "ReportTcl.hh"
 #include "Network.hh"
 #include "Liberty.hh"
@@ -1766,6 +1767,56 @@ TEST_F(IncrementalTimingTest, BulkDeleteInvalidatedBuffersPreservesTiming) {
     sta_->deleteNet(net);
   EXPECT_TRUE(search->arrivalsValid());
   checkExactCleanResolve();
+}
+
+TEST_F(IncrementalTimingTest, DeletePinCleansPortDelays) {
+  Network *network = sta_->cmdNetwork();
+  Sdc *sdc = sta_->cmdSdc();
+  Instance *top = network->topInstance();
+  Clock *clk = sdc->findClock("clk");
+  LibertyCell *buf_x1 = network->findLibertyCell("BUF_X1");
+  ASSERT_TRUE(clk && buf_x1);
+
+  Instance *tmp_buf = sta_->makeInstance("tmp_pd_buf", buf_x1, top);
+  Net *tmp_in = sta_->makeNet("tmp_pd_in", top);
+  Net *tmp_out = sta_->makeNet("tmp_pd_out", top);
+  sta_->connectPin(tmp_buf, buf_x1->findLibertyPort("A"), tmp_in);
+  sta_->connectPin(tmp_buf, buf_x1->findLibertyPort("Z"), tmp_out);
+  Pin *buf_a = network->findPin(tmp_buf, "A");
+  Pin *buf_z = network->findPin(tmp_buf, "Z");
+  ASSERT_TRUE(buf_a && buf_z);
+
+  sta_->setInputDelay(buf_z, RiseFallBoth::riseFall(), clk, RiseFall::rise(),
+                      nullptr, false, false, MinMaxAll::all(), false, 0.25f, sdc);
+  sta_->setOutputDelay(buf_a, RiseFallBoth::riseFall(), clk, RiseFall::rise(),
+                       nullptr, false, false, MinMaxAll::all(), false, 0.25f, sdc);
+  PinSet *thru_pins = new PinSet(network);
+  thru_pins->insert(buf_z);
+  ExceptionThruSeq *thrus = new ExceptionThruSeq;
+  thrus->push_back(sta_->makeExceptionThru(thru_pins, nullptr, nullptr,
+                                           RiseFallBoth::riseFall(), sdc));
+  sta_->makeFalsePath(nullptr, thrus, nullptr, MinMaxAll::all(), "", sdc);
+
+  EXPECT_TRUE(sdc->hasPortDelays(buf_z));
+  EXPECT_TRUE(sdc->hasPortDelays(buf_a));
+  EXPECT_TRUE(sdc->isInputDelayInternal(buf_z));
+  const size_t base_in_cnt = sdc->inputDelayPinMap().size();
+  const size_t base_out_cnt = sdc->outputDelaysPinMap().size();
+  const size_t base_in_delays = sdc->inputDelays().size();
+  const size_t base_out_delays = sdc->outputDelays().size();
+  const size_t base_exc_cnt = sdc->exceptions().size();
+  ASSERT_GE(base_exc_cnt, 1u);
+  sta_->updateTiming(false);
+
+  sta_->deleteInstance(tmp_buf);
+  sta_->deleteNet(tmp_in);
+  sta_->deleteNet(tmp_out);
+  EXPECT_EQ(sdc->inputDelayPinMap().size(), base_in_cnt - 1);
+  EXPECT_EQ(sdc->outputDelaysPinMap().size(), base_out_cnt - 1);
+  EXPECT_EQ(sdc->inputDelays().size(), base_in_delays - 1);
+  EXPECT_EQ(sdc->outputDelays().size(), base_out_delays - 1);
+  EXPECT_EQ(sdc->exceptions().size(), base_exc_cnt - 1);
+  EXPECT_FALSE(std::isnan(sta_->worstSlack(MinMax::max())));
 }
 
 } // namespace sta
