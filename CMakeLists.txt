@@ -171,6 +171,7 @@ set(STA_SOURCE
   sdc/Variables.cc
   sdc/WriteSdc.cc
   
+  otd/OtdWriter.cc
   sdf/ReportAnnotation.cc
   sdf/SdfReader.cc
   sdf/SdfWriter.cc
@@ -283,6 +284,7 @@ set(STA_TCL_FILES
   power/Power.tcl
   sdc/Sdc.tcl
   sdc/Variables.tcl
+  otd/Otd.tcl
   sdf/Sdf.tcl
   search/Search.tcl
   spice/WriteSpice.tcl
@@ -502,6 +504,7 @@ set(SWIG_FILES
   ${STA_HOME}/parasitics/Parasitics.i
   ${STA_HOME}/power/Power.i
   ${STA_HOME}/sdc/Sdc.i
+  ${STA_HOME}/otd/Otd.i
   ${STA_HOME}/sdf/Sdf.i
   ${STA_HOME}/search/Property.i
   ${STA_HOME}/search/Search.i
@@ -749,6 +752,7 @@ if(BUILD_TESTS)
   add_subdirectory(graph/test)
   add_subdirectory(network/test)
   add_subdirectory(sdc/test)
+  add_subdirectory(otd/test)
   add_subdirectory(sdf/test)
   add_subdirectory(dcalc/test)
   add_subdirectory(search/test)
