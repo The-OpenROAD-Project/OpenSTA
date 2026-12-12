@@ -457,6 +457,12 @@ ConcreteNetwork::addLibrary(ConcreteLibrary *library)
   library_map_[library->name()] = library;
 }
 
+void
+ConcreteNetwork::addLibertyLibrary(LibertyLibrary *library)
+{
+  addLibrary(library);
+}
+
 Library *
 ConcreteNetwork::findLibrary(std::string_view name)
 {
@@ -691,10 +697,33 @@ ConcreteNetwork::setDirection(Port *port,
   cport->setDirection(dir);
 }
 
+static thread_local ObjectId *thread_object_id_counter = nullptr;
+
 ObjectId
 ConcreteNetwork::nextObjectId()
 {
-  return object_id_++;
+  ObjectId id;
+  if (thread_object_id_counter)
+    id = (*thread_object_id_counter)++;
+  else
+    id = object_id_++;
+  return id;
+}
+
+ObjectId *
+ConcreteNetwork::setThreadObjectIdCounter(ObjectId *counter)
+{
+  ObjectId *prev = thread_object_id_counter;
+  thread_object_id_counter = counter;
+  return prev;
+}
+
+ObjectId
+ConcreteNetwork::reserveObjectIds(ObjectId count)
+{
+  ObjectId first = object_id_;
+  object_id_ += count;
+  return first;
 }
 
 ////////////////////////////////////////////////////////////////

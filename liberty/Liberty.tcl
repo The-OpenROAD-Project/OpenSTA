@@ -27,7 +27,7 @@
 namespace eval sta {
 
 define_cmd_args "read_liberty" \
-  {-min] [-max] [-infer_latches] filename} \
+  {-min] [-max] [-infer_latches] filename...} \
   -help {The `read_liberty` command reads a Liberty format library file. The first library that is read sets the units used by SDC/Tcl commands and reporting. The include_file attribute is supported.
 
 Liberty `generated_clock` groups are installed as generated clocks when the design is linked with `link_design`.
@@ -65,21 +65,28 @@ cell (inferred_latch) {
 
 In this example a positive level-sensitive latch is inferred.
 
-Files compressed with gzip are automatically uncompressed.} \
+Files compressed with gzip are automatically uncompressed. Several files are read in the order given, as one read_liberty each would read them, with the binary liberty files among them parsed at the same time on up to `set_thread_count` threads.} \
   -arg_help {
     -min {Use the library for min-delay (hold) analysis.}
     -max {Use the library for max-delay (setup) analysis.}
-    filename {The Liberty file name to read.}
+    filename {The Liberty file names to read.}
     -infer_latches {Infer latches from timing arcs when the Liberty file has no latch groups.}
   }
 
 proc_redirect read_liberty {
   parse_key_args "read_liberty" args keys {} \
     flags {-infer_latches}
+  set infer_latches [info exists flags(-infer_latches)]
+  if { [llength $args] > 1 } {
+    set filenames {}
+    foreach filename $args {
+      lappend filenames [file_tilde_expand $filename]
+    }
+    return [read_liberty_files_cmd $filenames $infer_latches]
+  }
   check_argc_eq1 "read_liberty" $args
 
   set filename [file_tilde_expand [lindex $args 0]]
-  set infer_latches [info exists flags(-infer_latches)]
   read_liberty_cmd $filename $infer_latches
 }
 
