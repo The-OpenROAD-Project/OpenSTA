@@ -1,0 +1,62 @@
+###############################################################################
+# Created by write_sdc
+###############################################################################
+current_design sdc_write_order
+###############################################################################
+# Timing Constraints
+###############################################################################
+create_clock -name z_clk -add -period 10.0000 [get_ports {clk}]
+create_clock -name m_clk -add -period 10.0000 [get_ports {clk}]
+create_clock -name a_clk -add -period 10.0000 [get_ports {clk}]
+set_clock_uncertainty 0.1000 [get_pins {a_reg/CK}]
+set_clock_uncertainty 0.1000 [get_pins {m_reg/CK}]
+set_clock_uncertainty 0.1000 [get_pins {z_reg/CK}]
+###############################################################################
+# Environment
+###############################################################################
+set_timing_derate -net_delay -early 0.9000 [get_nets {a_net}]
+set_timing_derate -net_delay -early 0.9000 [get_nets {m_net}]
+set_timing_derate -net_delay -early 0.9000 [get_nets {z_net}]
+set_timing_derate -cell_delay -early 0.9000 [get_cells {a_buf}]
+set_timing_derate -cell_delay -early 0.9000 [get_cells {m_buf}]
+set_timing_derate -cell_delay -early 0.9000 [get_cells {z_buf}]
+set_timing_derate -cell_delay -early 0.9000 [get_lib_cells {NangateOpenCellLibrary/BUF_X1}]
+set_timing_derate -cell_delay -early 0.9000 [get_lib_cells {NangateOpenCellLibrary/BUF_X2}]
+set_timing_derate -cell_delay -early 0.9000 [get_lib_cells {NangateOpenCellLibrary/BUF_X4}]
+set_voltage 1.100
+set_voltage -object_list a_net 1.100
+set_voltage -object_list m_net 1.100
+set_voltage -object_list z_net 1.100
+###############################################################################
+# Design Rules
+###############################################################################
+set_min_pulse_width 0.5000 [get_pins {a_reg/CK}]
+set_min_pulse_width 0.5000 [get_pins {m_reg/CK}]
+set_min_pulse_width 0.5000 [get_pins {z_reg/CK}]
+set_min_pulse_width 0.5000 [get_cells {a_reg}]
+set_min_pulse_width 0.5000 [get_cells {m_reg}]
+set_min_pulse_width 0.5000 [get_cells {z_reg}]
+set_min_pulse_width 0.5000 [get_clocks {a_clk}]
+set_min_pulse_width 0.5000 [get_clocks {m_clk}]
+set_min_pulse_width 0.5000 [get_clocks {z_clk}]
+set_max_time_borrow 0.2000 [get_pins {a_reg/D}]
+set_max_time_borrow 0.2000 [get_pins {m_reg/D}]
+set_max_time_borrow 0.2000 [get_pins {z_reg/D}]
+set_max_time_borrow 0.2000 [get_cells {a_reg}]
+set_max_time_borrow 0.2000 [get_cells {m_reg}]
+set_max_time_borrow 0.2000 [get_cells {z_reg}]
+set_max_time_borrow 0.2000 [get_clocks {a_clk}]
+set_max_time_borrow 0.2000 [get_clocks {m_clk}]
+set_max_time_borrow 0.2000 [get_clocks {z_clk}]
+set_min_capacitance 0.0100 [get_ports {a_out}]
+set_min_capacitance 0.0100 [get_ports {m_out}]
+set_min_capacitance 0.0100 [get_ports {z_out}]
+set_min_capacitance 0.0100 [get_pins {a_buf/Z}]
+set_min_capacitance 0.0100 [get_pins {m_buf/Z}]
+set_min_capacitance 0.0100 [get_pins {z_buf/Z}]
+set_max_capacitance 0.2000 [get_ports {a_out}]
+set_max_capacitance 0.2000 [get_ports {m_out}]
+set_max_capacitance 0.2000 [get_ports {z_out}]
+set_max_capacitance 0.2000 [get_pins {a_buf/Z}]
+set_max_capacitance 0.2000 [get_pins {m_buf/Z}]
+set_max_capacitance 0.2000 [get_pins {z_buf/Z}]
