@@ -90,6 +90,13 @@ INDEX   "*"{POS_INTEGER}
 
 %%
 
+%{
+	if (nets_only_) {
+	  nets_only_ = false;
+	  return token::NETS_ONLY;
+	}
+%}
+
 "*BUS_DELIMITER" { return token::BUS_DELIMITER; }
 "*C2_R1_C1" { return token::C2_R1_C1; }
 "*C" { return token::KW_C; }

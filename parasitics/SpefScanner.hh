@@ -44,6 +44,7 @@ class SpefScanner : public SpefFlexLexer
 public:
   SpefScanner(std::istream *stream,
               std::string_view filename,
+              bool nets_only,
               SpefReader *reader,
               Report *report);
   virtual int lex(SpefParse::semantic_type *yylval,
@@ -59,6 +60,7 @@ public:
 
 private:
   std::string_view filename_;
+  bool nets_only_;
   SpefReader *reader_;
   Report *report_;
   std::string token_;

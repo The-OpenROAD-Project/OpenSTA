@@ -24,10 +24,14 @@
 
 #pragma once
 
+#include <istream>
 #include <map>
 #include <string>
 #include <string_view>
+#include <unordered_map>
+#include <vector>
 
+#include "Format.hh"
 #include "NetworkClass.hh"
 #include "ParasiticsClass.hh"
 #include "StaState.hh"
@@ -44,6 +48,61 @@ class Scene;
 class SpefScanner;
 
 using SpefNameMap = std::map<int, std::string>;
+using SpefInstanceMap = std::unordered_map<std::string_view, Instance*>;
+using SpefNetMap = std::unordered_map<std::string_view, Net*>;
+
+enum class SpefCommandType { dspf_begin,
+                             dspf_finish,
+                             capacitor,
+                             coupling_capacitor,
+                             resistor,
+                             rspf_begin,
+                             rspf_drvr_begin,
+                             rspf_load,
+                             rspf_drvr_finish,
+                             warning };
+
+struct SpefNodeRef {
+  bool exists() const { return pin != nullptr || net != nullptr; }
+
+  const Pin *pin{nullptr};
+  const Net *net{nullptr};
+  uint32_t id{0};
+};
+
+struct SpefCommand {
+  SpefCommandType type;
+  uint32_t id{0};
+  Net *net{nullptr};
+  SpefNodeRef node1;
+  SpefNodeRef node2;
+  // Coupling capacitor nodes connected to the *D_NET net.
+  bool connected1{false};
+  bool connected2{false};
+  float values[3]{0.0, 0.0, 0.0};
+  Parasitic *parasitic{nullptr};
+};
+
+struct SpefWarning {
+  int id;
+  int line;
+  std::string msg;
+};
+
+using SpefCommandSeq = std::vector<SpefCommand>;
+using SpefWarningSeq = std::vector<SpefWarning>;
+
+struct SpefChunk {
+  explicit SpefChunk(std::string text) : text(std::move(text)) {}
+
+  std::string text;
+  size_t line_count{0};
+  bool failed{false};
+  SpefCommandSeq commands;
+  SpefWarningSeq warnings;
+};
+
+using SpefChunkSeq = std::vector<SpefChunk>;
 
 class SpefReader : public StaState
 {
@@ -59,6 +118,8 @@ public:
              const MinMaxAll *min_max,
              Parasitics *parasitics,
              StaState *sta);
+  SpefReader(const SpefReader *reader,
+             SpefChunk *chunk);
   ~SpefReader() override = default;
   bool read();
   char divider() const { return divider_; }
@@ -108,28 +169,70 @@ public:
                     SpefTriple *res);
   const PortDirection *portDirection(std::string_view spef_dir);
   int warnLine() const;
+  void fileError(int id,
+                 int line,
+                 std::string_view msg);
   template <typename... Args>
   void warn(int id,
             std::string_view fmt,
             Args &&...args)
   {
-    report_->fileWarn(id, filename_, warnLine(), fmt,
-                     std::forward<Args>(args)...);
+    if (chunk_)
+      recordWarning(id, sta::vformat(fmt, sta::make_format_args(args...)));
+    else
+      report_->fileWarn(id, filename_, warnLine(), fmt,
+                        std::forward<Args>(args)...);
   }
 
 private:
+  bool parse(std::string_view text,
+             std::istream *stream_rest,
+             bool nets_only,
+             int line_offset);
+  bool readThreaded(gzstream::igzstream &stream);
+  void dispatchChunks(SpefChunkSeq &chunks) const;
+  void parseChunk(SpefChunk &chunk) const;
+  int applyChunks(SpefChunkSeq &chunks,
+                  size_t count,
+                  int line);
+  void applyChunk(const SpefChunk &chunk,
+                  int first_line);
+  void execute(const SpefCommand &command);
+  void apply(const SpefCommand &command);
+  void applyDspfBegin(Net *net);
+  void applyDspfFinish();
+  bool canApplyThreaded(SpefChunkSeq &chunks,
+                        size_t first,
+                        size_t last);
+  void prepareChunk(SpefChunk &chunk,
+                    int first_line);
+  void applyElements(const SpefChunk &chunk) const;
+  void applyElement(const SpefCommand &command,
+                    Parasitic *parasitic) const;
+  void applyCouplingCap(const SpefCommand &command,
+                        Parasitic *parasitic) const;
+  ParasiticNode *ensureNode(Parasitic *parasitic,
+                            const SpefNodeRef &node) const;
+  SpefNodeRef findNode(std::string_view name,
+                       bool local_only);
   Pin *findPinRelative(std::string_view name);
   Pin *findPortPinRelative(std::string_view name);
   Net *findNetRelative(std::string_view name);
   Instance *findInstanceRelative(std::string_view name);
+  Instance *findInstanceMapped(std::string_view mapped_name,
+                               std::string_view name);
+  Net *findNetMapped(std::string_view mapped_name,
+                     std::string_view name);
   std::string stripped(std::string_view spef_name) const;
-  ParasiticNode *findParasiticNode(std::string_view name,
-                                   bool local_only);
-  bool connectedToNet(const ParasiticNode *node) const;
+  void recordWarning(int id,
+                     std::string msg);
+  bool connectedToNet(const SpefNodeRef &node) const;
   const Net *dspefNet(const Net *net);
 
   std::string_view filename_;
   SpefScanner *scanner_{nullptr};
+  SpefChunk *chunk_{nullptr};
+  int line_offset_{0};
   Instance *instance_{nullptr};
   bool pin_cap_included_{false};
   bool keep_coupling_caps_{false};
@@ -152,6 +255,9 @@ private:
   float res_scale_{1.0};
   float induct_scale_{1.0};
   SpefNameMap name_map_;
+  const SpefNameMap *lookup_name_map_{nullptr};
+  SpefInstanceMap mapped_instances_;
+  SpefNetMap mapped_nets_;
   StringSeq design_flow_;
   Parasitics *parasitics_{nullptr};
   Parasitic *parasitic_{nullptr};
