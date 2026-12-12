@@ -576,12 +576,6 @@ Sdc::deleteInstanceBefore(const Instance *inst)
 }
 
 void
-Sdc::makeSceneBefore()
-{
-  removeNetLoadCaps();
-}
-
-void
 Sdc::setAnnotatedSlew(const Pin *pin,
                       const RiseFallBoth *rf,
                       const MinMaxAll *min_max,

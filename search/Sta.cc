@@ -2702,7 +2702,6 @@ Sta::makeScene(const std::string &name,
       report_->error(1559, "Spef file {} not found.", spef_max_file);
   }
 
-  mode->sdc()->makeSceneBefore();
   Scene *scene = makeScene(name, mode, parasitics_min, parasitics_max);
   updateComponentsState();
   if (graph_)
