@@ -73,6 +73,12 @@ public:
   GateTableModel(LibertyCell *cell,
                  TableModels *delay_models,
                  TableModels *slew_models);
+  // Slew models shared by the arcs to one output.
+  GateTableModel(LibertyCell *cell,
+                 TableModels *delay_models,
+                 std::shared_ptr<TableModels> slew_models,
+                 ReceiverModelPtr receiver_model,
+                 OutputWaveforms *output_waveforms);
   void gateDelay(const Pvt *pvt,
                  float in_slew,
                  float load_cap,
@@ -139,7 +145,7 @@ protected:
   static bool checkAxis(const TableAxis *axis);
 
   std::unique_ptr<TableModels> delay_models_;
-  std::unique_ptr<TableModels> slew_models_;
+  std::shared_ptr<TableModels> slew_models_;
   ReceiverModelPtr receiver_model_;
   std::unique_ptr<OutputWaveforms> output_waveforms_;
 };

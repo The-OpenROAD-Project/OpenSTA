@@ -136,6 +136,7 @@ MakeTimingModel::makeTimingModel()
   findClkedOutputPaths();
   findClkTreeDelays();
 
+  output_load_tables_.clear();
   cell_->finish(false, report_, debug_);
   restoreSdc();
 
@@ -1341,6 +1342,7 @@ MakeTimingModel::findTimingFromInputs()
       else
         makeSetupHoldTimingArcs(input_pin, ClockEdgeDelays());
       makeInputOutputTimingArcs(input_pin, output_delays[input_pin]);
+      output_delays.erase(input_pin);
     }
   }
 }
@@ -1720,6 +1722,36 @@ MakeTimingModel::makeGateModelTable(const Pin *output_pin,
                                     Delay delay,
                                     const RiseFall *rf)
 {
+  const OutputLoadTable &load_table = outputLoadTable(output_pin, rf);
+  if (load_table.slew_models == nullptr)
+    return makeGateModelScalar(delay, load_table.slew, rf);
+  FloatSeq load_values;
+  load_values.reserve(load_table.gate_delays.size());
+  for (float gate_delay : load_table.gate_delays) {
+    // Remove the self delay driving the output pin net load cap.
+    load_values.push_back(delayAsFloat(delay)
+                          + gate_delay
+                          - load_table.drvr_self_delay);
+  }
+  TablePtr delay_table =
+      std::make_shared<Table>(std::move(load_values), load_table.load_axis);
+  TableModel *delay_model = new TableModel(std::move(delay_table),
+                                           load_table.model_template,
+                                           ScaleFactorType::cell, rf);
+  return new GateTableModel(cell_, new TableModels(delay_model),
+                            load_table.slew_models, nullptr, nullptr);
+}
+
+const OutputLoadTable &
+MakeTimingModel::outputLoadTable(const Pin *output_pin,
+                                 const RiseFall *rf)
+{
+  // unordered_map values do not move, so the reference stays valid.
+  std::optional<OutputLoadTable> &load_table_ref =
+      output_load_tables_[output_pin][rf->index()];
+  if (load_table_ref)
+    return *load_table_ref;
+  OutputLoadTable &load_table = load_table_ref.emplace();
   const Pvt *pvt = sdc_->operatingConditions(min_max_);
   PinSet *drvrs = network_->drivers(network_->net(network_->term(output_pin)));
   DcalcAPIndex ap_index = scene_->dcalcAnalysisPtIndex(min_max_);
@@ -1754,45 +1786,30 @@ MakeTimingModel::makeGateModelTable(const Pin *output_pin,
               const TableAxis *drvr_load_axis = loadCapacitanceAxis(drvr_table);
               if (drvr_load_axis) {
                 const FloatSeq &drvr_axis_values = drvr_load_axis->values();
-                FloatSeq *load_values = new FloatSeq;
                 FloatSeq *slew_values = new FloatSeq;
                 for (float load_cap : drvr_axis_values) {
                   // get slew from driver input pin
                   float gate_delay, gate_slew;
                   drvr_gate_model->gateDelay(pvt, in_slew1, load_cap,
                                              gate_delay, gate_slew);
-                  // Remove the self delay driving the output pin net load cap.
-                  load_values->push_back(delayAsFloat(delay)
-                                         + gate_delay
-                                         - drvr_self_delay);
+                  load_table.gate_delays.push_back(gate_delay);
                   slew_values->push_back(delayAsFloat(gate_slew));
                 }
+                load_table.drvr_self_delay = drvr_self_delay;
 
                 FloatSeq axis_values = drvr_axis_values;
-                TableAxisPtr load_axis = std::make_shared<TableAxis>(
+                load_table.load_axis = std::make_shared<TableAxis>(
                     TableAxisVariable::total_output_net_capacitance,
                     std::move(axis_values));
-
-                TablePtr delay_table =
-                    std::make_shared<Table>(load_values, load_axis);
                 TablePtr slew_table =
-                    std::make_shared<Table>(slew_values, load_axis);
-
-                TableTemplate *model_template =
-                    ensureTableTemplate(drvr_template, load_axis);
-                TableModel *delay_model = new TableModel(std::move(delay_table),
-                                                         model_template,
-                                                         ScaleFactorType::cell, rf);
-                TableModels *delay_models = new TableModels(delay_model);
-                TableModel *slew_model = new TableModel(std::move(slew_table),
-                                                        model_template,
-                                                        ScaleFactorType::cell, rf);
-                TableModels *slew_models = new TableModels(slew_model);
-                GateTableModel *gate_model = new GateTableModel(cell_,
-                                                                delay_models,
-                                                                slew_models,
-                                                                nullptr, nullptr);
-                return gate_model;
+                    std::make_shared<Table>(slew_values, load_table.load_axis);
+                load_table.model_template =
+                    ensureTableTemplate(drvr_template, load_table.load_axis);
+                TableModel *slew_model =
+                    new TableModel(std::move(slew_table), load_table.model_template,
+                                   ScaleFactorType::cell, rf);
+                load_table.slew_models = std::make_shared<TableModels>(slew_model);
+                return load_table;
               }
             }
           }
@@ -1801,8 +1818,8 @@ MakeTimingModel::makeGateModelTable(const Pin *output_pin,
     }
   }
   Vertex *output_vertex = graph_->pinLoadVertex(output_pin);
-  Slew slew = graph_->slew(output_vertex, rf, ap_index);
-  return makeGateModelScalar(delay, slew, rf);
+  load_table.slew = graph_->slew(output_vertex, rf, ap_index);
+  return load_table;
 }
 
 TableTemplate *
