@@ -32,6 +32,7 @@
 #include <string_view>
 #include <vector>
 #include <unordered_map>
+#include <unordered_set>
 
 #include "StringUtil.hh"
 #include "MinMax.hh"
@@ -63,6 +64,87 @@ using LibertyPortGroupMap = std::map<const LibertyGroup*, LibertyPortSeq,
                                      LibertyGroupLineLess>;
 using OutputWaveformSeq = std::vector<OutputWaveform>;
 
+// Tables and axes with equal contents.
+class TableAxisValueHash
+{
+public:
+  size_t operator()(const TableAxisPtr &axis) const;
+};
+
+class TableAxisValueEqual
+{
+public:
+  bool operator()(const TableAxisPtr &axis1,
+                  const TableAxisPtr &axis2) const;
+};
+
+class TableValueHash
+{
+public:
+  size_t operator()(const TablePtr &table) const;
+};
+
+class TableValueEqual
+{
+public:
+  bool operator()(const TablePtr &table1,
+                  const TablePtr &table2) const;
+};
+
+// A transition TableModel: its table, template, scale factor type and edge.
+struct SlewModelsKey
+{
+  const Table *table;
+  const TableTemplate *tbl_template;
+  int scale_factor_type;
+  int rf_index;
+  bool operator==(const SlewModelsKey &key) const = default;
+};
+
+class SlewModelsKeyHash
+{
+public:
+  size_t operator()(const SlewModelsKey &key) const
+  {
+    return std::hash<const void*>()(key.table)
+      ^ (std::hash<const void*>()(key.tbl_template) << 1)
+      ^ (static_cast<size_t>(key.scale_factor_type) << 3)
+      ^ static_cast<size_t>(key.rf_index);
+  }
+};
+
+using SlewModelsInternMap = std::unordered_map<SlewModelsKey,
+                                               std::shared_ptr<TableModels>,
+                                               SlewModelsKeyHash>;
+
+using TableAxisInternSet = std::unordered_set<TableAxisPtr, TableAxisValueHash,
+                                              TableAxisValueEqual>;
+using TableInternSet = std::unordered_set<TablePtr, TableValueHash,
+                                          TableValueEqual>;
+
+// Timing group attributes most timing groups do not have.
+class PendingTimingRare
+{
+public:
+  std::string when;
+  int when_line{0};
+  bool has_related_output_pin{false};
+  std::string related_output_pin;
+  int related_output_pin_line{0};
+  StringSeq related_bus_pins;
+};
+
+// A timing group read as it is parsed, waiting for the cell's ports.
+class PendingTiming
+{
+public:
+  TimingArcAttrsPtr attrs;
+  StringSeq related_pins;
+  int line{0};
+  std::unique_ptr<PendingTimingRare> rare;
+};
+using PendingTimingSeq = std::vector<PendingTiming>;
+
 class LibertyReader : public LibertyGroupVisitor
 {
 public:
@@ -86,8 +168,12 @@ public:
   void end(const LibertyGroup *group,
            LibertyGroup *parent_group) override;
 
+  void beginCell(const LibertyGroup *group,
+                 LibertyGroup *library_group);
   void endCell(const LibertyGroup *group,
                LibertyGroup *library_group);
+  void endTiming(const LibertyGroup *group,
+                 LibertyGroup *pin_group);
   void endScaledCell(const LibertyGroup *group,
                      LibertyGroup *library_group);
   void checkScaledCell(LibertyCell *scaled_cell,
@@ -110,6 +196,18 @@ public:
                                 std::string_view name_attr);
 
 protected:
+  bool isCellPortTiming() const;
+  PendingTiming makePendingTiming(const LibertyGroup *timing_group);
+  void makeTimingArcs(LibertyCell *cell,
+                      const LibertyPortSeq &ports,
+                      const TimingArcAttrsPtr &timing_attrs,
+                      LibertyPort *related_output_port,
+                      const StringSeq &related_port_names,
+                      const StringSeq &related_bus_names,
+                      int line);
+  void readTimingSdfConds(const LibertyGroup *timing_group,
+                          TimingArcAttrs &timing_attrs);
+
   // Library gruops.
   void makeLibrary(const LibertyGroup *library_group);
   void readLibraryAttributes(const LibertyGroup *library_group);
@@ -530,6 +628,12 @@ protected:
   LibertyLibrary *library_{nullptr};
   LibraryGroupVisitorMap group_begin_map_;
   LibraryGroupVisitorMap group_end_map_;
+  std::vector<const LibertyGroup*> group_stack_;
+  LibertyCell *cell_{nullptr};
+  std::unordered_map<const LibertyGroup*, PendingTimingSeq> pending_timings_;
+  TableAxisInternSet axis_intern_;
+  TableInternSet table_intern_;
+  SlewModelsInternMap slew_models_intern_;
 
   float time_scale_{0.0};
   float cap_scale_{0.0};

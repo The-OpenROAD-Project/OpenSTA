@@ -89,6 +89,19 @@ GateTableModel::GateTableModel(LibertyCell *cell,
 {
 }
 
+GateTableModel::GateTableModel(LibertyCell *cell,
+                               TableModels *delay_models,
+                               std::shared_ptr<TableModels> slew_models,
+                               ReceiverModelPtr receiver_model,
+                               OutputWaveforms *output_waveforms) :
+  GateTimingModel(cell),
+  delay_models_(delay_models),
+  slew_models_(std::move(slew_models)),
+  receiver_model_(std::move(receiver_model)),
+  output_waveforms_(output_waveforms)
+{
+}
+
 const TableModel *
 GateTableModel::delayModel() const
 {
@@ -683,24 +696,18 @@ CheckTableModel::checkAxis(const TableAxis *axis)
 ////////////////////////////////////////////////////////////////
 
 TableModels::TableModels() :
-  model_(nullptr),
-  sigma_{},
-  std_dev_(nullptr),
-  mean_shift_(nullptr),
-  skewness_(nullptr)
+  model_(nullptr)
 {
 }
 
 TableModels::TableModels(TableModel *model) :
-  model_(model),
-  sigma_{},
-  std_dev_(nullptr),
-  mean_shift_(nullptr),
-  skewness_(nullptr)
+  model_(model)
 {
 }
 
-TableModels::~TableModels()
+TableModels::~TableModels() = default;
+
+TableModels::Statistics::~Statistics()
 {
   TableModel *sigma_early = sigma_[EarlyLate::earlyIndex()];
   TableModel *sigma_late  = sigma_[EarlyLate::lateIndex()];
@@ -712,6 +719,14 @@ TableModels::~TableModels()
   }
 }
 
+TableModels::Statistics &
+TableModels::statistics()
+{
+  if (statistics_ == nullptr)
+    statistics_ = std::make_unique<Statistics>();
+  return *statistics_;
+}
+
 void
 TableModels::setModel(TableModel *model)
 {
@@ -721,32 +736,54 @@ TableModels::setModel(TableModel *model)
 TableModel *
 TableModels::sigma(const EarlyLate *early_late) const
 {
-  return sigma_[early_late->index()];
+  return statistics_ ? statistics_->sigma_[early_late->index()] : nullptr;
 }
 
 void
 TableModels::setSigma(TableModel *table,
                       const EarlyLate *early_late)
 {
-  sigma_[early_late->index()] = table;
+  if (table || statistics_)
+    statistics().sigma_[early_late->index()] = table;
+}
+
+TableModel *
+TableModels::meanShift() const
+{
+  return statistics_ ? statistics_->mean_shift_.get() : nullptr;
 }
 
 void
 TableModels::setMeanShift(TableModel *table)
 {
-  mean_shift_.reset(table);
+  if (table || statistics_)
+    statistics().mean_shift_.reset(table);
+}
+
+TableModel *
+TableModels::skewness() const
+{
+  return statistics_ ? statistics_->skewness_.get() : nullptr;
 }
 
 void
 TableModels::setSkewness(TableModel *table)
 {
-  skewness_.reset(table);
+  if (table || statistics_)
+    statistics().skewness_.reset(table);
+}
+
+TableModel *
+TableModels::stdDev() const
+{
+  return statistics_ ? statistics_->std_dev_.get() : nullptr;
 }
 
 void
 TableModels::setStdDev(TableModel *table)
 {
-  std_dev_.reset(table);
+  if (table || statistics_)
+    statistics().std_dev_.reset(table);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -916,7 +953,7 @@ Table::clear()
   if (order_ == 1)
     values1_.clear();
   else if (order_ == 2 || order_ == 3)
-    values_table_.clear();
+    high_->values_table_.clear();
 }
 
 FloatSeq *
@@ -928,13 +965,37 @@ Table::values() const
 FloatTable *
 Table::values3()
 {
-  return (order_ >= 2) ? &values_table_ : nullptr;
+  return (order_ >= 2) ? &high_->values_table_ : nullptr;
 }
 
 const FloatTable *
 Table::values3() const
 {
-  return (order_ >= 2) ? &values_table_ : nullptr;
+  return (order_ >= 2) ? &high_->values_table_ : nullptr;
+}
+
+const TableAxis *
+Table::axis2() const
+{
+  return high_ ? high_->axis2_.get() : nullptr;
+}
+
+const TableAxis *
+Table::axis3() const
+{
+  return high_ ? high_->axis3_.get() : nullptr;
+}
+
+TableAxisPtr
+Table::axis2ptr() const
+{
+  return high_ ? high_->axis2_ : nullptr;
+}
+
+TableAxisPtr
+Table::axis3ptr() const
+{
+  return high_ ? high_->axis3_ : nullptr;
 }
 
 Table::Table() :
@@ -973,9 +1034,9 @@ Table::Table(FloatTable &&values,
              TableAxisPtr axis2) :
   order_(2),
   value_(0.0),
-  values_table_(std::move(values)),
   axis1_(std::move(axis1)),
-  axis2_(std::move(axis2))
+  high_(std::make_unique<HighOrder>(HighOrder{std::move(values),
+                                              std::move(axis2), nullptr}))
 {
 }
 
@@ -985,10 +1046,10 @@ Table::Table(FloatTable &&values,
              TableAxisPtr axis3) :
   order_(3),
   value_(0.0),
-  values_table_(std::move(values)),
   axis1_(std::move(axis1)),
-  axis2_(std::move(axis2)),
-  axis3_(std::move(axis3))
+  high_(std::make_unique<HighOrder>(HighOrder{std::move(values),
+                                              std::move(axis2),
+                                              std::move(axis3)}))
 {
 }
 
@@ -996,14 +1057,21 @@ Table::Table(Table &&table) noexcept :
   order_(table.order_),
   value_(table.value_),
   values1_(std::move(table.values1_)),
-  values_table_(std::move(table.values_table_)),
   axis1_(std::move(table.axis1_)),
-  axis2_(std::move(table.axis2_)),
-  axis3_(std::move(table.axis3_))
+  high_(std::move(table.high_))
 {
 }
 
-Table::Table(const Table &table) = default;
+Table::Table(const Table &table) :
+  order_(table.order_),
+  value_(table.value_),
+  values1_(table.values1_),
+  axis1_(table.axis1_),
+  high_(table.high_ ? std::make_unique<HighOrder>(*table.high_) : nullptr)
+{
+}
+
+Table::~Table() = default;
 
 Table &
 Table::operator=(Table &&table) noexcept
@@ -1012,10 +1080,13 @@ Table::operator=(Table &&table) noexcept
     order_ = table.order_;
     value_ = table.value_;
     values1_ = std::move(table.values1_);
-    values_table_ = std::move(table.values_table_);
     axis1_ = table.axis1_;
-    axis2_ = table.axis2_;
-    axis3_ = table.axis3_;
+    if (table.high_)
+      high_ = std::make_unique<HighOrder>(
+        HighOrder{std::move(table.high_->values_table_), table.high_->axis2_,
+                  table.high_->axis3_});
+    else
+      high_.reset();
   }
   return *this;
 }
@@ -1040,10 +1111,10 @@ Table::value(size_t axis_idx1,
   if (order_ == 1)
     return values1_[axis_idx1];
   if (order_ == 2)
-    return values_table_[axis_idx1][axis_idx2];
+    return high_->values_table_[axis_idx1][axis_idx2];
   // order_ == 3
-  size_t row = axis_idx1 * axis2_->size() + axis_idx2;
-  return values_table_[row][axis_idx3];
+  size_t row = axis_idx1 * high_->axis2_->size() + axis_idx2;
+  return high_->values_table_[row][axis_idx3];
 }
 
 float
@@ -1058,7 +1129,7 @@ float
 Table::value(size_t axis_index1,
              size_t axis_index2) const
 {
-  return values_table_[axis_index1][axis_index2];
+  return high_->values_table_[axis_index1][axis_index2];
 }
 
 float
@@ -1081,15 +1152,15 @@ Table::findValueOrder2(float axis_value1,
                        float axis_value2) const
 {
   size_t size1 = axis1_->size();
-  size_t size2 = axis2_->size();
+  size_t size2 = high_->axis2_->size();
   if (size1 == 1) {
     if (size2 == 1)
       return value(0, 0);
-    size_t axis_index2 = axis2_->findAxisIndex(axis_value2);
+    size_t axis_index2 = high_->axis2_->findAxisIndex(axis_value2);
     double x2 = axis_value2;
     double y00 = value(0, axis_index2);
-    double x2l = axis2_->axisValue(axis_index2);
-    double x2u = axis2_->axisValue(axis_index2 + 1);
+    double x2l = high_->axis2_->axisValue(axis_index2);
+    double x2u = high_->axis2_->axisValue(axis_index2 + 1);
     double dx2 = (x2 - x2l) / (x2u - x2l);
     double y01 = value(0, axis_index2 + 1);
     return (1 - dx2) * y00 + dx2 * y01;
@@ -1105,7 +1176,7 @@ Table::findValueOrder2(float axis_value1,
     return (1 - dx1) * y00 + dx1 * y10;
   }
   size_t axis_index1 = axis1_->findAxisIndex(axis_value1);
-  size_t axis_index2 = axis2_->findAxisIndex(axis_value2);
+  size_t axis_index2 = high_->axis2_->findAxisIndex(axis_value2);
   double x1 = axis_value1;
   double x2 = axis_value2;
   double y00 = value(axis_index1, axis_index2);
@@ -1114,8 +1185,8 @@ Table::findValueOrder2(float axis_value1,
   double dx1 = (x1 - x1l) / (x1u - x1l);
   double y10 = value(axis_index1 + 1, axis_index2);
   double y11 = value(axis_index1 + 1, axis_index2 + 1);
-  double x2l = axis2_->axisValue(axis_index2);
-  double x2u = axis2_->axisValue(axis_index2 + 1);
+  double x2l = high_->axis2_->axisValue(axis_index2);
+  double x2u = high_->axis2_->axisValue(axis_index2 + 1);
   double dx2 = (x2 - x2l) / (x2u - x2l);
   double y01 = value(axis_index1, axis_index2 + 1);
   return (1 - dx1) * (1 - dx2) * y00
@@ -1130,8 +1201,8 @@ Table::findValueOrder3(float axis_value1,
                        float axis_value3) const
 {
   size_t axis_index1 = axis1_->findAxisIndex(axis_value1);
-  size_t axis_index2 = axis2_->findAxisIndex(axis_value2);
-  size_t axis_index3 = axis3_->findAxisIndex(axis_value3);
+  size_t axis_index2 = high_->axis2_->findAxisIndex(axis_value2);
+  size_t axis_index3 = high_->axis3_->findAxisIndex(axis_value3);
   double x1 = axis_value1;
   double x2 = axis_value2;
   double x3 = axis_value3;
@@ -1152,25 +1223,25 @@ Table::findValueOrder3(float axis_value1,
     double x1u = axis1_->axisValue(axis_index1 + 1);
     dx1 = (x1 - x1l) / (x1u - x1l);
     y100 = value(axis_index1 + 1, axis_index2, axis_index3);
-    if (axis3_->size() != 1)
+    if (high_->axis3_->size() != 1)
       y101 = value(axis_index1 + 1, axis_index2, axis_index3 + 1);
-    if (axis2_->size() != 1) {
+    if (high_->axis2_->size() != 1) {
       y110 = value(axis_index1 + 1, axis_index2 + 1, axis_index3);
-      if (axis3_->size() != 1)
+      if (high_->axis3_->size() != 1)
         y111 = value(axis_index1 + 1, axis_index2 + 1, axis_index3 + 1);
     }
   }
-  if (axis2_->size() != 1) {
-    double x2l = axis2_->axisValue(axis_index2);
-    double x2u = axis2_->axisValue(axis_index2 + 1);
+  if (high_->axis2_->size() != 1) {
+    double x2l = high_->axis2_->axisValue(axis_index2);
+    double x2u = high_->axis2_->axisValue(axis_index2 + 1);
     dx2 = (x2 - x2l) / (x2u - x2l);
     y010 = value(axis_index1, axis_index2 + 1, axis_index3);
-    if (axis3_->size() != 1)
+    if (high_->axis3_->size() != 1)
       y011 = value(axis_index1, axis_index2 + 1, axis_index3 + 1);
   }
-  if (axis3_->size() != 1) {
-    double x3l = axis3_->axisValue(axis_index3);
-    double x3u = axis3_->axisValue(axis_index3 + 1);
+  if (high_->axis3_->size() != 1) {
+    double x3l = high_->axis3_->axisValue(axis_index3);
+    double x3u = high_->axis3_->axisValue(axis_index3 + 1);
     dx3 = (x3 - x3l) / (x3u - x3l);
     y001 = value(axis_index1, axis_index2, axis_index3 + 1);
   }
@@ -1341,7 +1412,7 @@ Table::reportValueOrder2(std::string_view result_name,
 {
   const Units *units = cell->libertyLibrary()->units();
   const Unit *unit1 = axis1_->unit(units);
-  const Unit *unit2 = axis2_->unit(units);
+  const Unit *unit2 = high_->axis2_->unit(units);
   std::string result = "------- ";
   result += axis1_->variableString();
   result += " = ";
@@ -1349,24 +1420,24 @@ Table::reportValueOrder2(std::string_view result_name,
   result.append(comment1);
   result += '\n';
   result += "|       ";
-  result += axis2_->variableString();
+  result += high_->axis2_->variableString();
   result += " = ";
   result += unit2->asString(value2, digits);
   result += '\n';
   size_t index1 = axis1_->findAxisIndex(value1);
-  size_t index2 = axis2_->findAxisIndex(value2);
+  size_t index2 = high_->axis2_->findAxisIndex(value2);
   result += "|        ";
-  result += unit2->asString(axis2_->axisValue(index2), digits);
-  if (axis2_->size() != 1) {
+  result += unit2->asString(high_->axis2_->axisValue(index2), digits);
+  if (high_->axis2_->size() != 1) {
     result += "     ";
-    result += unit2->asString(axis2_->axisValue(index2 + 1), digits);
+    result += unit2->asString(high_->axis2_->axisValue(index2 + 1), digits);
   }
   result += '\n';
   result += "v      --------------------\n";
   result += unit1->asString(axis1_->axisValue(index1), digits);
   result += " | ";
   result += table_unit->asString(value(index1, index2), digits);
-  if (axis2_->size() != 1) {
+  if (high_->axis2_->size() != 1) {
     result += "     ";
     result += table_unit->asString(value(index1, index2 + 1), digits);
   }
@@ -1375,7 +1446,7 @@ Table::reportValueOrder2(std::string_view result_name,
     result += unit1->asString(axis1_->axisValue(index1 + 1), digits);
     result += " | ";
     result += table_unit->asString(value(index1 + 1, index2), digits);
-    if (axis2_->size() != 1) {
+    if (high_->axis2_->size() != 1) {
       result += "     ";
       result += table_unit->asString(value(index1 + 1, index2 + 1), digits);
     }
@@ -1400,8 +1471,8 @@ Table::reportValueOrder3(std::string_view result_name,
 {
   const Units *units = cell->libertyLibrary()->units();
   const Unit *unit1 = axis1_->unit(units);
-  const Unit *unit2 = axis2_->unit(units);
-  const Unit *unit3 = axis3_->unit(units);
+  const Unit *unit2 = high_->axis2_->unit(units);
+  const Unit *unit3 = high_->axis3_->unit(units);
   std::string result = "   --------- ";
   result += axis1_->variableString();
   result += " = ";
@@ -1409,23 +1480,23 @@ Table::reportValueOrder3(std::string_view result_name,
   result.append(comment1);
   result += '\n';
   result += "   |    ---- ";
-  result += axis2_->variableString();
+  result += high_->axis2_->variableString();
   result += " = ";
   result += unit2->asString(value2, digits);
   result += '\n';
   result += "   |    |    ";
-  result += axis3_->variableString();
+  result += high_->axis3_->variableString();
   result += " = ";
   result += unit3->asString(value3, digits);
   result += '\n';
   size_t axis_index1 = axis1_->findAxisIndex(value1);
-  size_t axis_index2 = axis2_->findAxisIndex(value2);
-  size_t axis_index3 = axis3_->findAxisIndex(value3);
+  size_t axis_index2 = high_->axis2_->findAxisIndex(value2);
+  size_t axis_index3 = high_->axis3_->findAxisIndex(value3);
   result += "   |    |    ";
-  result += unit3->asString(axis3_->axisValue(axis_index3), digits);
-  if (axis3_->size() != 1) {
+  result += unit3->asString(high_->axis3_->axisValue(axis_index3), digits);
+  if (high_->axis3_->size() != 1) {
     result += "     ";
-    result += unit3->asString(axis3_->axisValue(axis_index3 + 1), digits);
+    result += unit3->asString(high_->axis3_->axisValue(axis_index3 + 1), digits);
   }
   result += '\n';
   result += "   v    |    --------------------\n";
@@ -1435,7 +1506,7 @@ Table::reportValueOrder3(std::string_view result_name,
     result += "   v   / ";
     result += table_unit->asString(value(axis_index1 + 1, axis_index2, axis_index3),
                                    digits);
-    if (axis3_->size() != 1) {
+    if (high_->axis3_->size() != 1) {
       result += "     ";
       result += table_unit->asString(
           value(axis_index1 + 1, axis_index2, axis_index3 + 1), digits);
@@ -1448,21 +1519,21 @@ Table::reportValueOrder3(std::string_view result_name,
   result += '\n';
   result += unit1->asString(axis1_->axisValue(axis_index1), digits);
   result += "  ";
-  result += unit2->asString(axis2_->axisValue(axis_index2), digits);
+  result += unit2->asString(high_->axis2_->axisValue(axis_index2), digits);
   result += " | ";
   result +=
       table_unit->asString(value(axis_index1, axis_index2, axis_index3), digits);
-  if (axis3_->size() != 1) {
+  if (high_->axis3_->size() != 1) {
     result += "     ";
     result += table_unit->asString(value(axis_index1, axis_index2, axis_index3 + 1),
                                    digits);
   }
   result += '\n';
   result += "           |/ ";
-  if (axis1_->size() != 1 && axis2_->size() != 1) {
+  if (axis1_->size() != 1 && high_->axis2_->size() != 1) {
     result += table_unit->asString(
         value(axis_index1 + 1, axis_index2 + 1, axis_index3), digits);
-    if (axis3_->size() != 1) {
+    if (high_->axis3_->size() != 1) {
       result += "     ";
       result += table_unit->asString(
           value(axis_index1 + 1, axis_index2 + 1, axis_index3 + 1), digits);
@@ -1470,12 +1541,12 @@ Table::reportValueOrder3(std::string_view result_name,
   }
   result += '\n';
   result += "      ";
-  result += unit2->asString(axis2_->axisValue(axis_index2 + 1), digits);
+  result += unit2->asString(high_->axis2_->axisValue(axis_index2 + 1), digits);
   result += " | ";
-  if (axis2_->size() != 1) {
+  if (high_->axis2_->size() != 1) {
     result += table_unit->asString(value(axis_index1, axis_index2 + 1, axis_index3),
                                    digits);
-    if (axis3_->size() != 1) {
+    if (high_->axis3_->size() != 1) {
       result += "     ";
       result += table_unit->asString(
           value(axis_index1, axis_index2 + 1, axis_index3 + 1), digits);
@@ -1519,19 +1590,19 @@ Table::report(const Units *units,
   }
   if (order_ == 2) {
     const Unit *unit1 = axis1_->unit(units);
-    const Unit *unit2 = axis2_->unit(units);
-    report->report("{}", tableVariableString(axis2_->variable()));
+    const Unit *unit2 = high_->axis2_->unit(units);
+    report->report("{}", tableVariableString(high_->axis2_->variable()));
     report->report("     ------------------------------");
     std::string line = "     ";
-    for (size_t index2 = 0; index2 < axis2_->size(); index2++) {
-      line += unit2->asString(axis2_->axisValue(index2), digits);
+    for (size_t index2 = 0; index2 < high_->axis2_->size(); index2++) {
+      line += unit2->asString(high_->axis2_->axisValue(index2), digits);
       line += ' ';
     }
     report->reportLine(line);
     for (size_t index1 = 0; index1 < axis1_->size(); index1++) {
       line = unit1->asString(axis1_->axisValue(index1), digits);
       line += " |";
-      for (size_t index2 = 0; index2 < axis2_->size(); index2++) {
+      for (size_t index2 = 0; index2 < high_->axis2_->size(); index2++) {
         line += table_unit->asString(value(index1, index2), digits);
         line += ' ';
       }
@@ -1541,23 +1612,23 @@ Table::report(const Units *units,
   }
   // order_ == 3
   const Unit *unit1 = axis1_->unit(units);
-  const Unit *unit2 = axis2_->unit(units);
-  const Unit *unit3 = axis3_->unit(units);
+  const Unit *unit2 = high_->axis2_->unit(units);
+  const Unit *unit3 = high_->axis3_->unit(units);
   for (size_t axis_index1 = 0; axis_index1 < axis1_->size(); axis_index1++) {
     report->report("{} {}", tableVariableString(axis1_->variable()),
                    unit1->asString(axis1_->axisValue(axis_index1), digits));
-    report->report("{}", tableVariableString(axis3_->variable()));
+    report->report("{}", tableVariableString(high_->axis3_->variable()));
     report->report("     ------------------------------");
     std::string line = "     ";
-    for (size_t axis_index3 = 0; axis_index3 < axis3_->size(); axis_index3++) {
-      line += unit3->asString(axis3_->axisValue(axis_index3), digits);
+    for (size_t axis_index3 = 0; axis_index3 < high_->axis3_->size(); axis_index3++) {
+      line += unit3->asString(high_->axis3_->axisValue(axis_index3), digits);
       line += ' ';
     }
     report->reportLine(line);
-    for (size_t axis_index2 = 0; axis_index2 < axis2_->size(); axis_index2++) {
-      line = unit2->asString(axis2_->axisValue(axis_index2), digits);
+    for (size_t axis_index2 = 0; axis_index2 < high_->axis2_->size(); axis_index2++) {
+      line = unit2->asString(high_->axis2_->axisValue(axis_index2), digits);
       line += " |";
-      for (size_t axis_index3 = 0; axis_index3 < axis3_->size(); axis_index3++) {
+      for (size_t axis_index3 = 0; axis_index3 < high_->axis3_->size(); axis_index3++) {
         line += table_unit->asString(value(axis_index1, axis_index2, axis_index3),
                                      digits);
         line += ' ';

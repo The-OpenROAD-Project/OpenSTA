@@ -102,35 +102,76 @@ TimingArcAttrs::setCond(FuncExpr *cond)
   cond_ = cond;
 }
 
+static const std::string timing_arc_attrs_empty_string;
+
+TimingArcAttrs::Strings &
+TimingArcAttrs::strings()
+{
+  if (strings_ == nullptr)
+    strings_ = std::make_unique<Strings>();
+  return *strings_;
+}
+
+const std::string &
+TimingArcAttrs::sdfCond() const
+{
+  return strings_ ? strings_->sdf_cond_ : timing_arc_attrs_empty_string;
+}
+
+const std::string &
+TimingArcAttrs::sdfCondStart() const
+{
+  return strings_ ? strings_->sdf_cond_start_ : timing_arc_attrs_empty_string;
+}
+
+const std::string &
+TimingArcAttrs::sdfCondEnd() const
+{
+  return strings_ ? strings_->sdf_cond_end_ : timing_arc_attrs_empty_string;
+}
+
+const std::string &
+TimingArcAttrs::modeName() const
+{
+  return strings_ ? strings_->mode_name_ : timing_arc_attrs_empty_string;
+}
+
+const std::string &
+TimingArcAttrs::modeValue() const
+{
+  return strings_ ? strings_->mode_value_ : timing_arc_attrs_empty_string;
+}
+
 void
 TimingArcAttrs::setSdfCond(std::string_view cond)
 {
-  sdf_cond_ = cond;
-  sdf_cond_start_ = sdf_cond_end_ = sdf_cond_;
+  Strings &strs = strings();
+  strs.sdf_cond_ = cond;
+  strs.sdf_cond_start_ = strs.sdf_cond_end_ = strs.sdf_cond_;
 }
 
 void
 TimingArcAttrs::setSdfCondStart(std::string_view cond)
 {
-  sdf_cond_start_ = cond;
+  strings().sdf_cond_start_ = cond;
 }
 
 void
 TimingArcAttrs::setSdfCondEnd(std::string_view cond)
 {
-  sdf_cond_end_ = cond;
+  strings().sdf_cond_end_ = cond;
 }
 
 void
 TimingArcAttrs::setModeName(std::string_view name)
 {
-  mode_name_ = name;
+  strings().mode_name_ = name;
 }
 
 void
 TimingArcAttrs::setModeValue(std::string_view value)
 {
-  mode_value_ = value;
+  strings().mode_value_ = value;
 }
 
 TimingModel *
@@ -572,13 +613,9 @@ TimingArc::TimingArc(TimingArcSet *set,
   index_ = set->addTimingArc(this);
 }
 
-TimingArc::~TimingArc()
-{
-  // The models referenced by scaled_models_ are owned by the scaled
-  // cells and are deleted by ~LibertyCell.
-  delete scaled_models_;
-  delete scaled_retain_models_;
-}
+// The models referenced by scaled_models_ are owned by the scaled
+// cells and are deleted by ~LibertyCell.
+TimingArc::~TimingArc() = default;
 
 std::string
 TimingArc::to_string() const
@@ -636,11 +673,11 @@ TimingArc::model(const Scene *scene,
   const TimingArc *scene_arc = sceneArc(scene->libertyIndex(min_max));
   const OperatingConditions *op_cond =
     scene->sdc()->operatingConditions(min_max);
+  const ScaledModels *scaled = scene_arc->scaled_models_.get();
   // Liberty retaining_* tables are contamination delay (min).
   if (min_max == MinMax::min()) {
-    ScaledTimingModelMap *scaled_retain = scene_arc->scaled_retain_models_;
-    if (scaled_retain) {
-      TimingModel *scaled_model = findKey(*scaled_retain, op_cond);
+    if (scaled) {
+      TimingModel *scaled_model = findKey(scaled->retain_models_, op_cond);
       if (scaled_model)
         return scaled_model;
     }
@@ -648,9 +685,8 @@ TimingArc::model(const Scene *scene,
     if (retain_model)
       return retain_model;
   }
-  ScaledTimingModelMap *scaled_models = scene_arc->scaled_models_;
-  if (scaled_models) {
-    TimingModel *scaled_model = findKey(*scaled_models, op_cond);
+  if (scaled) {
+    TimingModel *scaled_model = findKey(scaled->models_, op_cond);
     if (scaled_model)
       return scaled_model;
   }
@@ -668,17 +704,17 @@ TimingArc::addScaledModel(const OperatingConditions *op_cond,
                           TimingModel *scaled_model)
 {
   if (scaled_models_ == nullptr)
-    scaled_models_ = new ScaledTimingModelMap;
-  (*scaled_models_)[op_cond] = scaled_model;
+    scaled_models_ = std::make_unique<ScaledModels>();
+  scaled_models_->models_[op_cond] = scaled_model;
 }
 
 void
 TimingArc::addScaledRetainModel(const OperatingConditions *op_cond,
                                 TimingModel *scaled_model)
 {
-  if (scaled_retain_models_ == nullptr)
-    scaled_retain_models_ = new ScaledTimingModelMap;
-  (*scaled_retain_models_)[op_cond] = scaled_model;
+  if (scaled_models_ == nullptr)
+    scaled_models_ = std::make_unique<ScaledModels>();
+  scaled_models_->retain_models_[op_cond] = scaled_model;
 }
 
 bool

@@ -73,6 +73,12 @@ public:
   GateTableModel(LibertyCell *cell,
                  TableModels *delay_models,
                  TableModels *slew_models);
+  // Slew models shared by the arcs to one output.
+  GateTableModel(LibertyCell *cell,
+                 TableModels *delay_models,
+                 std::shared_ptr<TableModels> slew_models,
+                 ReceiverModelPtr receiver_model,
+                 OutputWaveforms *output_waveforms);
   void gateDelay(const Pvt *pvt,
                  float in_slew,
                  float load_cap,
@@ -139,7 +145,7 @@ protected:
   static bool checkAxis(const TableAxis *axis);
 
   std::unique_ptr<TableModels> delay_models_;
-  std::unique_ptr<TableModels> slew_models_;
+  std::shared_ptr<TableModels> slew_models_;
   ReceiverModelPtr receiver_model_;
   std::unique_ptr<OutputWaveforms> output_waveforms_;
 };
@@ -247,17 +253,18 @@ public:
         TableAxisPtr axis3);
   Table(Table &&table) noexcept;
   Table(const Table &table);
+  ~Table();
   Table &operator=(Table &&table) noexcept;
 
   void setIsScaled(bool is_scaled);
   void setScaleFactorType(ScaleFactorType type);
   int order() const { return order_; }
   const TableAxis *axis1() const { return axis1_.get(); }
-  const TableAxis *axis2() const { return axis2_.get(); }
-  const TableAxis *axis3() const { return axis3_.get(); }
+  const TableAxis *axis2() const;
+  const TableAxis *axis3() const;
   TableAxisPtr axis1ptr() const { return axis1_; }
-  TableAxisPtr axis2ptr() const { return axis2_; }
-  TableAxisPtr axis3ptr() const { return axis3_; }
+  TableAxisPtr axis2ptr() const;
+  TableAxisPtr axis3ptr() const;
 
   float value(size_t axis_idx1,
               size_t axis_idx2,
@@ -337,13 +344,20 @@ private:
                                 const Unit *table_unit,
                                 int digits) const;
 
+  // Order 2 and 3 values and axes, kept out of line so the common
+  // order 0 and 1 tables are small.
+  struct HighOrder
+  {
+    FloatTable values_table_;
+    TableAxisPtr axis2_;
+    TableAxisPtr axis3_;
+  };
+
   int order_;
   float value_;              // order 0 only
   FloatSeq values1_;         // order 1 only
-  FloatTable values_table_;  // order 2 and 3
   TableAxisPtr axis1_;
-  TableAxisPtr axis2_;
-  TableAxisPtr axis3_;
+  std::unique_ptr<HighOrder> high_;
 };
 
 // Wrapper class for Table to apply scale factors.
@@ -417,20 +431,29 @@ public:
   TableModel *sigma(const EarlyLate *early_late) const;
   void setSigma(TableModel *table,
                 const EarlyLate *early_late);
-  TableModel *meanShift() const { return mean_shift_.get(); }
+  TableModel *meanShift() const;
   void setMeanShift(TableModel *table);
-  TableModel *skewness() const { return skewness_.get(); }
+  TableModel *skewness() const;
   void setSkewness(TableModel *table);
-  TableModel *stdDev() const { return std_dev_.get(); }
+  TableModel *stdDev() const;
   void setStdDev(TableModel *table);
+  bool hasStatistics() const { return statistics_ != nullptr; }
 
 protected:
+  // ocv/lvf models, which most libraries do not have.
+  struct Statistics
+  {
+    ~Statistics();
+    // Note early/late can point to the same model.
+    std::array<TableModel*, EarlyLate::index_count> sigma_{};
+    std::unique_ptr<TableModel> std_dev_;
+    std::unique_ptr<TableModel> mean_shift_;
+    std::unique_ptr<TableModel> skewness_;
+  };
+  Statistics &statistics();
+
   std::unique_ptr<TableModel> model_;
-  // Note early/late can point to the same model.
-  std::array<TableModel*, EarlyLate::index_count> sigma_;
-  std::unique_ptr<TableModel> std_dev_;
-  std::unique_ptr<TableModel> mean_shift_;
-  std::unique_ptr<TableModel> skewness_;
+  std::unique_ptr<Statistics> statistics_;
 };
 
 ////////////////////////////////////////////////////////////////
