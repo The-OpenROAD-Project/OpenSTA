@@ -50,6 +50,7 @@ sta_tcl_test(check_setup_launch_edge)
 sta_tcl_test(check_setup_launch_edge_modes)
 sta_tcl_test(timing_model_clktree_macro)
 sta_tcl_test(timing_model_mixed_output)
+sta_tcl_test(write_timing_model_clk_edge_order)
 sta_tcl_test(write_timing_model_template_order)
 
 # Auto-detect example tests: register all *.tcl files in examples/
