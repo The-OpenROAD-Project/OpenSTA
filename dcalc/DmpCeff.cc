@@ -80,24 +80,6 @@ gateModelRd(const LibertyCell *cell,
 
 ////////////////////////////////////////////////////////////////
 
-class DmpError : public Exception
-{
-public:
-  explicit DmpError(std::string_view what);
-  const char *what() const noexcept override { return what_.c_str(); }
-
-private:
-  std::string what_;
-};
-
-DmpError::DmpError(std::string_view what) :
-  what_(what)
-{
-  //sta::print(stdout, "DmpError {}\n", what);
-}
-
-////////////////////////////////////////////////////////////////
-
 DmpAlg::DmpAlg(int nr_order,
                StaState *sta) :
   StaState(sta),
@@ -135,7 +117,7 @@ DmpAlg::init(const LibertyLibrary *drvr_library,
 }
 
 // Find Ceff, delta_t and t0 for the driver.
-void
+const char *
 DmpAlg::findDriverParams(double ceff)
 {
   Eigen::Vector3d x = Eigen::Vector3d::Zero();
@@ -147,16 +129,20 @@ DmpAlg::findDriverParams(double ceff)
   double t0 = t_vth + std::log(1.0 - vth_) * rd_ * ceff - vth_ * dt;
   x[DmpParam::dt] = dt;
   x[DmpParam::t0] = t0;
-  newtonRaphson(x);
-  t0_ = x[DmpParam::t0];
-  dt_ = x[DmpParam::dt];
-  if (nr_order_ == 3)
-    ceff_ = x[DmpParam::ceff];
-  debugPrint(debug_, "dmp_ceff", 3, "    t0 = {} dt = {} ceff = {}",
-             units_->timeUnit()->asString(t0_), units_->timeUnit()->asString(dt_),
-             units_->capacitanceUnit()->asString(ceff_));
-  if (debug_->check("dmp_ceff", 4))
-    showVo();
+  const char *err = newtonRaphson(x);
+  if (!err) {
+    t0_ = x[DmpParam::t0];
+    dt_ = x[DmpParam::dt];
+    if (nr_order_ == 3)
+      ceff_ = x[DmpParam::ceff];
+    debugPrint(debug_, "dmp_ceff", 3, "    t0 = {} dt = {} ceff = {}",
+               units_->timeUnit()->asString(t0_),
+               units_->timeUnit()->asString(dt_),
+               units_->capacitanceUnit()->asString(ceff_));
+    if (debug_->check("dmp_ceff", 4))
+      showVo();
+  }
+  return err;
 }
 
 std::pair<double, double>
@@ -274,34 +260,44 @@ DmpAlg::showJacobian(const Eigen::Matrix3d &fjac)
   }
 }
 
-std::pair<double, double>
-DmpAlg::findDriverDelaySlew()
+const char *
+DmpAlg::findDriverDelaySlew(double &delay,
+                            double &slew)
 {
   double t_upper = voCrossingUpperBound();
-  double delay = findVoCrossing(vth_, t0_, t_upper);
-  double tl = findVoCrossing(vl_, t0_, delay);
-  double th = findVoCrossing(vh_, delay, t_upper);
+  double tl = 0.0;
+  double th = 0.0;
+  const char *err = findVoCrossing(vth_, t0_, t_upper, delay);
+  if (!err)
+    err = findVoCrossing(vl_, t0_, delay, tl);
+  if (!err)
+    err = findVoCrossing(vh_, delay, t_upper, th);
   // Convert measured slew to table slew.
-  double slew = (th - tl) / slew_derate_;
-  return {delay, slew};
+  if (!err)
+    slew = (th - tl) / slew_derate_;
+  return err;
 }
 
 // Find t such that vo(t)=v.
-double
+const char *
 DmpAlg::findVoCrossing(double vth,
                        double t_lower,
-                       double t_upper)
+                       double t_upper,
+                       double &t_vth)
 {
   FindRootFunc vo_func = [&](double t, double &y, double &dy) {
     auto [vo, dvo_dt] = Vo(t);
     y = vo - vth;
     dy = dvo_dt;
   };
-  auto [t_vth, failed] = findRoot(vo_func, t_lower, t_upper, vth_time_tol_,
-                                  find_root_max_iter_);
-  if (failed)
-    throw DmpError("find Vo crossing failed");
-  return t_vth;
+  auto [root, failed] =
+      findRoot(vo_func, t_lower, t_upper, vth_time_tol_, find_root_max_iter_);
+  if (failed) {
+    t_vth = 0.0;
+    return "find Vo crossing failed";
+  }
+  t_vth = root;
+  return nullptr;
 }
 
 std::pair<double, double>
@@ -357,20 +353,27 @@ DmpAlg::loadDelaySlew(const Pin *,
   }
   // Use the driver thresholds and rely on thresholdAdjust to
   // convert the delay and slew to the load's thresholds.
-  try {
-    elmore_ = elmore;
-    p3_ = 1.0 / elmore;
-    if (debug_->check("dmp_ceff", 4))
-      showVl();
-    double t_lower = t0_;
-    double t_upper = vlCrossingUpperBound();
-    double load_delay = findVlCrossing(vth_, t_lower, t_upper);
-    double tl = findVlCrossing(vl_, t_lower, load_delay);
-    double th = findVlCrossing(vh_, load_delay, t_upper);
+  elmore_ = elmore;
+  p3_ = 1.0 / elmore;
+  if (debug_->check("dmp_ceff", 4))
+    showVl();
+  double t_lower = t0_;
+  double t_upper = vlCrossingUpperBound();
+  double load_delay = 0.0;
+  double tl = 0.0;
+  double th = 0.0;
+  const char *err = findVlCrossing(vth_, t_lower, t_upper, load_delay);
+  if (!err)
+    err = findVlCrossing(vl_, t_lower, load_delay, tl);
+  if (!err)
+    err = findVlCrossing(vh_, load_delay, t_upper, th);
+  double delay = 0.0;
+  double slew = 0.0;
+  if (!err) {
     // Measure delay from Vo, the load dependent source excitation.
-    double delay = load_delay - vo_delay_;
+    delay = load_delay - vo_delay_;
     // Convert measured slew to reported/table slew.
-    double slew = (th - tl) / slew_derate_;
+    slew = (th - tl) / slew_derate_;
     if (delay < 0.0) {
       // Only report a problem if the difference is significant.
       if (-delay > vth_time_tol_ * vo_delay_)
@@ -384,31 +387,35 @@ DmpAlg::loadDelaySlew(const Pin *,
         fail("load slew less than driver slew");
       slew = drvr_slew_;
     }
-    return {delay, slew};
-  } catch (DmpError &error) {
-    fail(error.what());
-    double delay = elmore_;
-    double slew = drvr_slew_;
-    return {delay, slew};
   }
+  else {
+    fail(err);
+    delay = elmore_;
+    slew = drvr_slew_;
+  }
+  return {delay, slew};
 }
 
 // Find t such that vl(t)=v.
-double
+const char *
 DmpAlg::findVlCrossing(double vth,
                        double t_lower,
-                       double t_upper)
+                       double t_upper,
+                       double &t_vth)
 {
   FindRootFunc vl_func = [&](double t, double &y, double &dy) {
     auto [vl, vl_dt] = Vl(t);
     y = vl - vth;
     dy = vl_dt;
   };
-  auto [t_vth, failed] = findRoot(vl_func, t_lower, t_upper, vth_time_tol_,
-                                  find_root_max_iter_);
-  if (failed)
-    throw DmpError("find Vl crossing failed");
-  return t_vth;
+  auto [root, failed] =
+      findRoot(vl_func, t_lower, t_upper, vth_time_tol_, find_root_max_iter_);
+  if (failed) {
+    t_vth = 0.0;
+    return "find Vl crossing failed";
+  }
+  t_vth = root;
+  return nullptr;
 }
 
 double
@@ -508,11 +515,12 @@ DmpCap::loadDelaySlew(const Pin *,
   return {delay, slew};
 }
 
-void
+const char *
 DmpCap::evalDmpEqns(Eigen::Vector3d &,
                     Eigen::Vector3d &,
                     Eigen::Matrix3d &)
 {
+  return nullptr;
 }
 
 std::pair<double, double>
@@ -588,25 +596,29 @@ DmpPi::gateDelaySlew()
   driver_valid_ = false;
   double delay = 0.0;
   double slew = 0.0;
-  try {
-    findDriverParamsPi();
+  const char *err = findDriverParamsPi();
+  if (!err) {
     auto [table_delay, table_slew] = gateCapDelaySlew(ceff_);
     delay = table_delay;
     // slew = table_slew;
-    try {
-      auto [vo_delay, vo_slew] = findDriverDelaySlew();
+    double vo_delay = 0.0;
+    double vo_slew = 0.0;
+    const char *vo_err = findDriverDelaySlew(vo_delay, vo_slew);
+    if (!vo_err) {
       driver_valid_ = true;
       // Save Vo delay to measure load wire delay waveform.
       vo_delay_ = vo_delay;
       // delay = vo_delay;
       slew = vo_slew;
-    } catch (DmpError &error) {
-      fail(error.what());
+    }
+    else {
+      fail(vo_err);
       // Fall back to table slew.
       slew = table_slew;
     }
-  } catch (DmpError &error) {
-    fail(error.what());
+  }
+  else {
+    fail(err);
     // Driver calculation failed - use Ceff=c1+c2.
     ceff_ = c1_ + c2_;
     std::tie(delay, slew) = gateCapDelaySlew(ceff_);
@@ -615,19 +627,18 @@ DmpPi::gateDelaySlew()
   return {delay, slew};
 }
 
-void
+const char *
 DmpPi::findDriverParamsPi()
 {
-  try {
-    findDriverParams(c2_ + c1_);
-  } catch (DmpError &) {
-    findDriverParams(c2_);
-  }
+  const char *err = findDriverParams(c2_ + c1_);
+  if (err)
+    err = findDriverParams(c2_);
+  return err;
 }
 
 // Given x_ as a vector of input parameters, fill fvec_ with the
 // equations evaluated at x_ and fjac_ with the jacobian evaluated at x_.
-void
+const char *
 DmpPi::evalDmpEqns(Eigen::Vector3d &x,
                    Eigen::Vector3d &fvec,
                    Eigen::Matrix3d &fjac)
@@ -638,18 +649,18 @@ DmpPi::evalDmpEqns(Eigen::Vector3d &x,
 
   // Validate bounds to prevent mathematical domain errors.
   if (ceff < 0.0) {
-    throw DmpError("eqn eval failed: ceff < 0");
+    return "eqn eval failed: ceff < 0";
   }
   if (ceff > (c1_ + c2_)) {
-    throw DmpError("eqn eval failed: ceff > c2 + c1");
+    return "eqn eval failed: ceff > c2 + c1";
   }
   if (dt <= 0.0) {
-    throw DmpError("eqn eval failed: dt < 0");
+    return "eqn eval failed: dt < 0";
   }
 
   auto [t_vth, t_vl, slew] = gateDelays(ceff);
   if (slew == 0.0) {
-    throw DmpError("eqn eval failed: slew = 0");
+    return "eqn eval failed: slew = 0";
   }
 
   // ceff_time is bounded by 1.4 * dt.
@@ -709,6 +720,7 @@ DmpPi::evalDmpEqns(Eigen::Vector3d &x,
     showJacobian(fjac);
     report_->report(".................");
   }
+  return nullptr;
 }
 
 // Eqn 13, Eqn 14.
@@ -770,7 +782,7 @@ DmpOnePole::DmpOnePole(StaState *sta) :
 {
 }
 
-void
+const char *
 DmpOnePole::evalDmpEqns(Eigen::Vector3d &x,
                         Eigen::Vector3d &fvec,
                         Eigen::Matrix3d &fjac)
@@ -804,6 +816,7 @@ DmpOnePole::evalDmpEqns(Eigen::Vector3d &x,
     showJacobian(fjac);
     report_->report(".................");
   }
+  return nullptr;
 }
 
 double
@@ -850,15 +863,17 @@ DmpZeroC2::gateDelaySlew()
 {
   double delay = 0.0;
   double slew = 0.0;
-  try {
-    findDriverParams(c1_);
+  const char *err = findDriverParams(c1_);
+  if (!err) {
     ceff_ = c1_;
-    std::tie(delay, slew) = findDriverDelaySlew();
+    err = findDriverDelaySlew(delay, slew);
+  }
+  if (!err) {
     driver_valid_ = true;
     vo_delay_ = delay;
   }
-  catch (DmpError &error) {
-    fail(error.what());
+  else {
+    fail(err);
     // Fall back to table slew.
     driver_valid_ = false;
     ceff_ = c1_;
@@ -901,38 +916,40 @@ DmpZeroC2::voCrossingUpperBound()
 // Newton-Raphson iteration to find zeros of a function.
 // driver_param_tol_ is the scale that all changes in x must be under (1.0 = 100%).
 // evalDmpEqns() fills fvec_ and fjac_.
-void
+const char *
 DmpAlg::newtonRaphson(Eigen::Vector3d &x)
 {
   Eigen::Vector3d fvec = Eigen::Vector3d::Zero();
   Eigen::Matrix3d fjac = Eigen::Matrix3d::Zero();
   Eigen::Vector3d p = Eigen::Vector3d::Zero();
 
-  for (int k = 0; k < newton_raphson_max_iter_; k++) {
-    evalDmpEqns(x, fvec, fjac);
+  const char *err = nullptr;
+  for (int k = 0; k < newton_raphson_max_iter_ && !err; k++) {
+    err = evalDmpEqns(x, fvec, fjac);
+    if (!err)
+      err = solveNewtonStep(fjac, fvec, p);
+    if (!err) {
+      // Note: 'auto' on Eigen expressions captures the expression template
+      // and doesn't form a temporary vector/matrix, avoiding extra
+      // allocations.
+      auto p_abs = p.head(nr_order_).array().abs();
+      auto x_tol = x.head(nr_order_).array().abs() * driver_param_tol_;
+      bool all_under_x_tol = (p_abs <= x_tol).all();
+      x.head(nr_order_) += p.head(nr_order_);
 
-    p = solveNewtonStep(fjac, fvec);
-
-    // Note: 'auto' on Eigen expressions captures the expression template
-    // and doesn't form a temporary vector/matrix, avoiding extra
-    // allocations.
-    auto p_abs = p.head(nr_order_).array().abs();
-    auto x_tol = x.head(nr_order_).array().abs() * driver_param_tol_;
-    bool all_under_x_tol = (p_abs <= x_tol).all();
-    x.head(nr_order_) += p.head(nr_order_);
-
-    if (all_under_x_tol) {
-      return;
+      if (all_under_x_tol) {
+        return nullptr;
+      }
     }
   }
-  throw DmpError("Newton-Raphson max iterations exceeded");
+  return err ? err : "Newton-Raphson max iterations exceeded";
 }
 
 // Solves the linear system J * p = -f (Jacobian * step = -residuals) for the Newton step.
 //
 // This implementation uses a "Determinant Guarded" solver:
 // 1. Manually computes/checks the determinant of the Jacobian (safety guard).
-// 2. If the determinant is dangerously close to zero (< 1e-12), throws a DmpError.
+// 2. If the determinant is dangerously close to zero (< 1e-12), returns an error.
 // 3. Otherwise, uses Eigen's highly optimized analytical inverse (fast path).
 //
 // Performance Note:
@@ -946,42 +963,43 @@ DmpAlg::newtonRaphson(Eigen::Vector3d &x)
 // of precision), it can be TRIVIALLY swapped back to a robust LU decomposition
 // with partial pivoting by replacing the body of this function with:
 //
-//   Eigen::Vector3d p = Eigen::Vector3d::Zero();
+//   p.setZero();
 //   if (nr_order_ == 2) {
 //     auto lu = fjac.topLeftCorner<2, 2>().partialPivLu();
 //     if (std::abs(lu.matrixLU().diagonal().prod()) < 1e-12) {
-//       throw DmpError("Jacobian is singular (order 2)");
+//       return "Jacobian is singular (order 2)";
 //     }
 //     p.head<2>() = lu.solve(-fvec.head<2>());
-//     return p;
+//     return nullptr;
 //   }
 //   auto lu = fjac.partialPivLu();
 //   if (std::abs(lu.matrixLU().diagonal().prod()) < 1e-12) {
-//     throw DmpError("Jacobian is singular (order 3)");
+//     return "Jacobian is singular (order 3)";
 //   }
 //   p = lu.solve(-fvec);
-//   return p;
+//   return nullptr;
 //
-Eigen::Vector3d
+const char *
 DmpAlg::solveNewtonStep(const Eigen::Matrix3d &fjac,
-                        const Eigen::Vector3d &fvec)
+                        const Eigen::Vector3d &fvec,
+                        Eigen::Vector3d &p)
 {
-  Eigen::Vector3d p = Eigen::Vector3d::Zero();
+  p.setZero();
   if (nr_order_ == 2) {
     double det = fjac.topLeftCorner<2, 2>().determinant();
     if (std::abs(det) < 1e-12) {
-      throw DmpError("Jacobian is singular (order 2)");
+      return "Jacobian is singular (order 2)";
     }
     p.head<2>() = fjac.topLeftCorner<2, 2>().inverse() * -fvec.head<2>();
-    return p;
+    return nullptr;
   }
 
   double det = fjac.determinant();
   if (std::abs(det) < 1e-12) {
-    throw DmpError("Jacobian is singular (order 3)");
+    return "Jacobian is singular (order 3)";
   }
   p = fjac.inverse() * -fvec;
-  return p;
+  return nullptr;
 }
 
 ////////////////////////////////////////////////////////////////

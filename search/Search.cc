@@ -30,6 +30,8 @@
 
 // OpenROAD fork: analysis_corner support.
 #include "AnalysisCorner.hh"
+// OpenROAD fork: lazy-indexed invalid vertex queue.
+#include "InvalidVertexQueue.hh"
 
 #include "Bfs.hh"
 #include "ClkInfo.hh"
@@ -226,11 +228,14 @@ Search::Search(StaState *sta) :
   search_adj_(new SearchAdj(this)),
   eval_pred_(new EvalPred(this)),
 
+  // OpenROAD fork: lazy-indexed invalid vertex queues.
+  invalid_arrivals_(new InvalidVertexQueue()),
   arrival_iter_(new BfsFwdIterator(BfsIndex::arrival,
                                    nullptr,
                                    this)),
   arrival_visitor_(new ArrivalVisitor(this)),
 
+  invalid_requireds_(new InvalidVertexQueue()),
   required_iter_(new BfsBkwdIterator(BfsIndex::required, search_adj_, this)),
 
   invalid_tns_(graph_),
@@ -280,7 +285,9 @@ Search::~Search()
   delete search_adj_;
   delete eval_pred_;
   delete arrival_visitor_;
+  delete invalid_arrivals_;
   delete arrival_iter_;
+  delete invalid_requireds_;
   delete required_iter_;
   delete visit_path_ends_;
   delete gated_clk_;
@@ -299,9 +306,9 @@ Search::clear()
   requireds_seeded_ = false;
   tns_exists_ = false;
   clearWorstSlack();
-  clearInvalidVertices(invalid_arrivals_, BfsIndex::arrival_invalid);
+  clearInvalidVertices(*invalid_arrivals_, BfsIndex::arrival_invalid);
   arrival_iter_->clear();
-  clearInvalidVertices(invalid_requireds_, BfsIndex::required_invalid);
+  clearInvalidVertices(*invalid_requireds_, BfsIndex::required_invalid);
   invalid_tns_.clear();
   required_iter_->clear();
   endpointsInvalid();
@@ -547,8 +554,7 @@ Search::deleteFilteredArrivals()
         arrivalInvalid(vertex);
         requiredInvalid(vertex);
       }
-      bool check_filter_arrivals = false;
-      if (check_filter_arrivals) {
+      if (debug_->check("filter_arrivals", 1)) {
         VertexIterator vertex_iter(graph_);
         while (vertex_iter.hasNext()) {
           Vertex *vertex = vertex_iter.next();
@@ -777,12 +783,13 @@ Search::seedFilterStarts()
 ////////////////////////////////////////////////////////////////
 
 void
-Search::clearInvalidVertices(VertexSeq &vertices, BfsIndex flag)
+Search::clearInvalidVertices(InvalidVertexQueue &vertices,
+                             BfsIndex flag)
 {
   if (graph_) {
-    for (Vertex *vertex : vertices) {
+    vertices.forEach([flag](Vertex *vertex) {
       vertex->setBfsInQueue(flag, false);
-    }
+    });
   }
   vertices.clear();
 }
@@ -795,7 +802,7 @@ Search::deleteVertexBefore(Vertex *vertex)
     arrival_iter_->deleteVertexBefore(vertex);
     if (vertex->bfsInQueue(BfsIndex::arrival_invalid)) {
       vertex->setBfsInQueue(BfsIndex::arrival_invalid, false);
-      std::erase(invalid_arrivals_, vertex);
+      invalid_arrivals_->erase(vertex);
     }
     filtered_arrivals_.erase(vertex);
   }
@@ -803,7 +810,7 @@ Search::deleteVertexBefore(Vertex *vertex)
     required_iter_->deleteVertexBefore(vertex);
     if (vertex->bfsInQueue(BfsIndex::required_invalid)) {
       vertex->setBfsInQueue(BfsIndex::required_invalid, false);
-      std::erase(invalid_requireds_, vertex);
+      invalid_requireds_->erase(vertex);
     }
     invalid_tns_.erase(vertex);
   }
@@ -829,7 +836,7 @@ Search::deleteEdgeBefore(Edge *edge)
 bool
 Search::arrivalsValid()
 {
-  return arrivals_exist_ && invalid_arrivals_.empty();
+  return arrivals_exist_ && invalid_arrivals_->empty();
 }
 
 void
@@ -852,8 +859,8 @@ Search::arrivalsInvalid()
     arrival_iter_->clear();
     required_iter_->clear();
     // No need to keep track of incremental updates any more.
-    clearInvalidVertices(invalid_arrivals_, BfsIndex::arrival_invalid);
-    clearInvalidVertices(invalid_requireds_, BfsIndex::required_invalid);
+    clearInvalidVertices(*invalid_arrivals_, BfsIndex::arrival_invalid);
+    clearInvalidVertices(*invalid_requireds_, BfsIndex::required_invalid);
     tns_exists_ = false;
     clearWorstSlack();
     invalid_tns_.clear();
@@ -866,7 +873,7 @@ Search::requiredsInvalid()
   debugPrint(debug_, "search", 1, "requireds invalid");
   requireds_exist_ = false;
   requireds_seeded_ = false;
-  clearInvalidVertices(invalid_requireds_, BfsIndex::required_invalid);
+  clearInvalidVertices(*invalid_requireds_, BfsIndex::required_invalid);
   tns_exists_ = false;
   clearWorstSlack();
   invalid_tns_.clear();
@@ -880,10 +887,8 @@ Search::arrivalInvalid(Vertex *vertex)
                vertex->to_string(this));
     if (!arrival_iter_->inQueue(vertex)
         && !vertex->bfsInQueue(BfsIndex::arrival_invalid)
-        && vertex->trySetBfsInQueue(BfsIndex::arrival_invalid)) {
-      LockGuard lock(invalid_arrivals_lock_);
-      invalid_arrivals_.push_back(vertex);
-    }
+        && vertex->trySetBfsInQueue(BfsIndex::arrival_invalid))
+      invalid_arrivals_->insert(vertex);
     tnsInvalid(vertex);
   }
 }
@@ -968,10 +973,8 @@ Search::requiredInvalid(Vertex *vertex)
                vertex->to_string(this));
     if (!required_iter_->inQueue(vertex)
         && !vertex->bfsInQueue(BfsIndex::required_invalid)
-        && vertex->trySetBfsInQueue(BfsIndex::required_invalid)) {
-      LockGuard lock(invalid_requireds_lock_);
-      invalid_requireds_.push_back(vertex);
-    }
+        && vertex->trySetBfsInQueue(BfsIndex::required_invalid))
+      invalid_requireds_->insert(vertex);
     tnsInvalid(vertex);
   }
 }
@@ -1005,10 +1008,10 @@ Search::enqueueClkRoots()
 void
 Search::enqueueInvalidClks()
 {
-  if (!invalid_arrivals_.empty()) {
+  if (!invalid_arrivals_->empty()) {
     for (Mode *mode : modes_)
       mode->clkNetwork()->ensureClkNetwork();
-    std::erase_if(invalid_arrivals_, [this](Vertex *vertex) {
+    invalid_arrivals_->eraseIf([this](Vertex *vertex) {
       for (Mode *mode : modes_) {
         if (mode->clkNetwork()->isClock(vertex)) {
           vertex->setBfsInQueue(BfsIndex::arrival_invalid, false);
@@ -1034,13 +1037,11 @@ Search::clockInsertion(const Clock *clk,
   bool exists;
   // ---- OpenROAD fork: analysis_corner support (begin) ----
   // Corner overlay insertion (set_clock_latency -source) wins when the
-  // caller has scene context and the overlay defines a value.
-  if (scene) {
-    cornerClockInsertion(scene, clk, pin, rf, min_max, early_late,
-                         insert, exists);
-    if (exists)
-      return insert;
-  }
+  // overlay defines a value.
+  cornerClockInsertion(scene, clk, pin, rf, min_max, early_late,
+                       insert, exists);
+  if (exists)
+    return insert;
   // ---- OpenROAD fork: analysis_corner support (end) ----
   mode->sdc()->clockInsertion(clk, pin, rf, min_max, early_late, insert, exists);
   if (exists)
@@ -1537,11 +1538,11 @@ Search::findClockVertices(VertexSet &vertices)
 void
 Search::seedInvalidArrivals()
 {
-  for (Vertex *vertex : invalid_arrivals_) {
+  invalid_arrivals_->forEach([this](Vertex *vertex) {
     vertex->setBfsInQueue(BfsIndex::arrival_invalid, false);
     arrival_iter_->enqueue(vertex);
-  }
-  invalid_arrivals_.clear();
+  });
+  invalid_arrivals_->clear();
 }
 
 // Find all of the clock leaf pins.
@@ -3176,8 +3177,11 @@ Search::findTag(Scene *scene,
             states, false);
   if (tag_cache) {
     Tag *tag = findKey(*tag_cache, &probe);
-    if (tag)
+    if (tag) {
+      if (own_states)
+        delete states;
       return tag;
+    }
   }
 
   LockGuard lock(tag_lock_);
@@ -3574,11 +3578,11 @@ Search::endpointsInvalid()
 void
 Search::seedInvalidRequireds()
 {
-  for (Vertex *vertex : invalid_requireds_) {
+  invalid_requireds_->forEach([this](Vertex *vertex) {
     vertex->setBfsInQueue(BfsIndex::required_invalid, false);
     required_iter_->enqueue(vertex);
-  }
-  invalid_requireds_.clear();
+  });
+  invalid_requireds_->clear();
 }
 
 ////////////////////////////////////////////////////////////////
@@ -4207,7 +4211,7 @@ Search::wnsTnsPreamble()
   findAllArrivals();
   // Required times are only needed at endpoints.
   if (requireds_seeded_) {
-    std::erase_if(invalid_requireds_, [this](Vertex *vertex) {
+    invalid_requireds_->eraseIf([this](Vertex *vertex) {
       debugPrint(debug_, "search", 2, "tns update required {}",
                  vertex->to_string(this));
       if (isEndpoint(vertex)) {

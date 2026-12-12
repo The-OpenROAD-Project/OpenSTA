@@ -15,6 +15,7 @@ sta_module_tests("power"
     tie_when
     activity_sim
     activity_sim_full
+    activity_sim_parallel
     slow_slew
     parasitics_update
     clock_gate_test

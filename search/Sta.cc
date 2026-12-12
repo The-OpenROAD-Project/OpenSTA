@@ -3872,7 +3872,7 @@ Sta::ensureLibLinked()
     report_->error(1571, "No network has been linked.");
   // OpenROAD db is inherently linked but may not have associated
   // liberty files so check for them here.
-  if (network_->defaultLibertyLibrary() == nullptr)
+  if (network_ && network_->defaultLibertyLibrary() == nullptr)
     report_->error(2141, "No liberty libraries found.");
   // Return cmd/sdc network.
   return cmd_network_;
@@ -4430,8 +4430,6 @@ Sta::setAnnotatedSlew(const Pin *pin,
   mode->sdc()->setAnnotatedSlew(pin, rf, min_max, slew);
   graph_->verticesApply(pin, [this, mode, min_max, rf, slew](Vertex *vertex) {
     vertex->setSlewAnnotated(true);
-    // Invalidating the driver instead recomputes the whole net per
-    // annotated load.
     for (const Scene *scene : mode->scenes()) {
       for (const MinMax *mm : min_max->range()) {
         DcalcAPIndex ap_index = scene->dcalcAnalysisPtIndex(mm);
@@ -4439,7 +4437,7 @@ Sta::setAnnotatedSlew(const Pin *pin,
           graph_->setSlew(vertex, rf1, ap_index, slew);
       }
     }
-    graph_delay_calc_->delayInvalid(vertex);
+    delaysInvalidFrom(vertex);
   });
 }
 
@@ -4777,7 +4775,8 @@ Sta::reportParasiticAnnotation(const std::string &spef_name,
   }
   else
     parasitics = cmd_scene_->parasitics(MinMax::max());
-  sta::reportParasiticAnnotation(parasitics, report_unannotated, cmd_scene_, this);
+  if (parasitics)
+    sta::reportParasiticAnnotation(parasitics, report_unannotated, cmd_scene_, this);
 }
 
 void
@@ -5195,14 +5194,16 @@ Sta::makePortPin(const char *port_name,
                  const PortDirection *dir)
 {
   ensureLinked();
-  NetworkReader *network = dynamic_cast<NetworkReader *>(network_);
-  Instance *top_inst = network->topInstance();
-  std::string escaped = escapeBrackets(port_name, network);
-  Cell *top_cell = network->cell(top_inst);
-  Port *port = network->makePort(top_cell, escaped);
-  network->setDirection(port, dir);
-  Pin *pin = network->makePin(top_inst, port, nullptr);
-  makePortPinAfter(pin);
+  NetworkReader *network = networkReader();
+  if (network) {
+    Instance *top_inst = network->topInstance();
+    std::string escaped = escapeBrackets(port_name, network);
+    Cell *top_cell = network->cell(top_inst);
+    Port *port = network->makePort(top_cell, escaped);
+    network->setDirection(port, dir);
+    Pin *pin = network->makePin(top_inst, port, nullptr);
+    makePortPinAfter(pin);
+  }
 }
 
 ////////////////////////////////////////////////////////////////

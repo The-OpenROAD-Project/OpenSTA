@@ -62,6 +62,8 @@ class WorstSlacks;
 class VisitPathEnds;
 class GatedClk;
 class CheckCrpr;
+// OpenROAD fork: lazy-indexed invalid vertex queue.
+class InvalidVertexQueue;
 class Scene;
 
 using ClkInfoSet = std::set<const ClkInfo*, ClkInfoLess>;
@@ -423,7 +425,8 @@ protected:
   void deleteTags();
   void deleteTagsPrev();
   void deleteUnusedTagGroups();
-  void clearInvalidVertices(VertexSeq &vertices, BfsIndex flag);
+  void clearInvalidVertices(InvalidVertexQueue &vertices,
+                            BfsIndex flag);
   void seedInvalidArrivals();
   void seedArrivals();
   void findClockVertices(VertexSet &vertices);
@@ -603,8 +606,8 @@ protected:
   // Arrivals at start points have been initialized.
   bool arrivals_seeded_{false};
   // Vertices with invalid arrival times to update and search from.
-  VertexSeq invalid_arrivals_;
-  std::mutex invalid_arrivals_lock_;
+  // OpenROAD fork: lazy-indexed invalid vertex queue.
+  InvalidVertexQueue *invalid_arrivals_;
   BfsFwdIterator *arrival_iter_;
   ArrivalVisitor *arrival_visitor_;
 
@@ -613,8 +616,8 @@ protected:
   // Requireds have been seeded by searching arrivals to all endpoints.
   bool requireds_seeded_{false};
   // Vertices with invalid required times to update and search from.
-  VertexSeq invalid_requireds_;
-  std::mutex invalid_requireds_lock_;
+  // OpenROAD fork: lazy-indexed invalid vertex queue.
+  InvalidVertexQueue *invalid_requireds_;
   BfsBkwdIterator *required_iter_;
 
   bool tns_exists_{false};
@@ -829,21 +832,21 @@ protected:
                                    bool is_clk);
   bool hasPendingLoopPaths(Edge *edge) const;
 
-  bool always_to_endpoints_;
-  bool always_save_prev_paths_;
-  bool clks_only_;
-  TagGroupBldr *tag_bldr_;
-  TagGroupBldr *tag_bldr_no_crpr_;
+  bool always_to_endpoints_{false};
+  bool always_save_prev_paths_{false};
+  bool clks_only_{false};
+  TagGroupBldr *tag_bldr_{nullptr};
+  TagGroupBldr *tag_bldr_no_crpr_{nullptr};
   // Tag groups this thread has found, so that it takes tag_group_lock_
   // only for a group it has not seen. Copies made for a parallel visit
   // have one; tag groups are not deleted while they live.
-  TagGroupSet *tag_group_cache_;
+  TagGroupSet *tag_group_cache_{nullptr};
   // Vertices with a filter tag this thread set arrivals on, added to
   // Search's filtered arrivals when the copy is deleted, after the visit.
-  VertexSeq *filtered_arrivals_;
-  SearchPred *search_adj_;
-  bool crpr_active_;
-  bool has_fanin_one_;
+  VertexSeq *filtered_arrivals_{nullptr};
+  SearchPred *search_adj_{nullptr};
+  bool crpr_active_{false};
+  bool has_fanin_one_{false};
 };
 
 class RequiredCmp

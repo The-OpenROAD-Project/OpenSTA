@@ -57,6 +57,7 @@
 #include "Graph.hh"
 #include "Liberty.hh"
 #include "Network.hh"
+#include "PortDirection.hh"
 
 namespace sta {
 
@@ -4591,6 +4592,115 @@ TEST_F(StaDesignTest, UserPropertyClearValues) {
   props->clearUserPropertyValues();
   EXPECT_TRUE(props->isUserProperty("cell", "keep_me"));
   EXPECT_EQ(props->stringProperty(cell, "keep_me"), "");
+}
+
+// Deleting an instance drops its values, so an instance made later at the
+// same address does not take them.
+TEST_F(StaDesignTest, UserPropertyDeleteInstance) {
+  Properties *props = sta_->properties();
+  Network *network = sta_->cmdNetwork();
+  Instance *child = firstChildInstance(network);
+  ASSERT_NE(child, nullptr);
+  LibertyCell *lib_cell = network->libertyCell(child);
+  ASSERT_NE(lib_cell, nullptr);
+  Instance *inst = sta_->makeInstance("prop_inst", lib_cell,
+                                      network->topInstance());
+  ASSERT_NE(inst, nullptr);
+
+  props->defineProperty<Instance>("instance", "src_attr", "string");
+  props->setProperty(child, "instance", "src_attr", "kept");
+  props->setProperty(inst, "instance", "src_attr", "deleted");
+  ASSERT_EQ(props->stringProperty(inst, "src_attr"), "deleted");
+
+  const Instance *deleted = inst;
+  sta_->deleteInstance(inst);
+  // The address is only a key here; the instance is not dereferenced.
+  EXPECT_EQ(props->stringProperty(deleted, "src_attr"), "");
+  EXPECT_EQ(props->stringProperty(child, "src_attr"), "kept");
+}
+
+// Deleting a hierarchical instance drops the values of everything inside
+// it: the instance, its pins, its child instances, their pins and its nets.
+TEST_F(StaDesignTest, UserPropertyDeleteHierInstance) {
+  Properties *props = sta_->properties();
+  Network *network = sta_->cmdNetwork();
+  NetworkReader *reader = sta_->networkReader();
+  Instance *top = network->topInstance();
+  Instance *kept_inst = firstChildInstance(network);
+  ASSERT_NE(kept_inst, nullptr);
+  LibertyCell *lib_cell = network->libertyCell(kept_inst);
+  ASSERT_NE(lib_cell, nullptr);
+
+  Library *lib = reader->makeLibrary("prop_hier_lib", "");
+  Cell *mid_cell = reader->makeCell(lib, "prop_mid", false, "");
+  Port *mid_port = reader->makePort(mid_cell, "A");
+  reader->setDirection(mid_port, PortDirection::input());
+  Instance *mid = reader->makeInstance(mid_cell, "prop_mid1", top);
+  ASSERT_NE(mid, nullptr);
+  Net *outer = sta_->makeNet("prop_outer", top);
+  sta_->connectPin(mid, mid_port, outer);
+  Pin *mid_pin = network->findPin(mid, mid_port);
+  ASSERT_NE(mid_pin, nullptr);
+
+  Instance *leaf = sta_->makeInstance("prop_leaf", lib_cell, mid);
+  ASSERT_NE(leaf, nullptr);
+  Port *leaf_port = nullptr;
+  CellPortIterator *port_iter = network->portIterator(network->cell(leaf));
+  while (port_iter->hasNext() && leaf_port == nullptr) {
+    Port *port = port_iter->next();
+    if (network->direction(port)->isInput())
+      leaf_port = port;
+  }
+  delete port_iter;
+  ASSERT_NE(leaf_port, nullptr);
+  Net *inner = sta_->makeNet("prop_inner", mid);
+  sta_->connectPin(leaf, leaf_port, inner);
+  Pin *leaf_pin = network->findPin(leaf, leaf_port);
+  ASSERT_NE(leaf_pin, nullptr);
+
+  props->defineProperty<Instance>("instance", "tag", "string");
+  props->defineProperty<Pin>("pin", "tag", "string");
+  props->defineProperty<Net>("net", "tag", "string");
+  props->setProperty(kept_inst, "instance", "tag", "kept");
+  props->setProperty(outer, "net", "tag", "kept");
+  props->setProperty(mid, "instance", "tag", "mid");
+  props->setProperty(mid_pin, "pin", "tag", "mid_pin");
+  props->setProperty(leaf, "instance", "tag", "leaf");
+  props->setProperty(leaf_pin, "pin", "tag", "leaf_pin");
+  props->setProperty(inner, "net", "tag", "inner");
+  ASSERT_EQ(props->getProperty(inner, "tag").stringValue(), "inner");
+
+  // The addresses are only keys here; the objects are not dereferenced.
+  const Instance *deleted_mid = mid;
+  const Pin *deleted_mid_pin = mid_pin;
+  const Instance *deleted_leaf = leaf;
+  const Pin *deleted_leaf_pin = leaf_pin;
+  const Net *deleted_inner = inner;
+  sta_->deleteInstance(mid);
+  EXPECT_EQ(props->stringProperty(deleted_mid, "tag"), "");
+  EXPECT_EQ(props->stringProperty(deleted_mid_pin, "tag"), "");
+  EXPECT_EQ(props->stringProperty(deleted_leaf, "tag"), "");
+  EXPECT_EQ(props->stringProperty(deleted_leaf_pin, "tag"), "");
+  EXPECT_EQ(props->getProperty(deleted_inner, "tag").type(),
+            PropertyValue::Type::none);
+  EXPECT_EQ(props->stringProperty(kept_inst, "tag"), "kept");
+  EXPECT_EQ(props->getProperty(outer, "tag").stringValue(), "kept");
+}
+
+// Deleting a net drops its values.
+TEST_F(StaDesignTest, UserPropertyDeleteNet) {
+  Properties *props = sta_->properties();
+  Network *network = sta_->cmdNetwork();
+  Net *net = sta_->makeNet("prop_net", network->topInstance());
+  ASSERT_NE(net, nullptr);
+  props->defineProperty<Net>("net", "tag", "string");
+  props->setProperty(net, "net", "tag", "deleted");
+  ASSERT_EQ(props->getProperty(net, "tag").stringValue(), "deleted");
+
+  const Net *deleted = net;
+  sta_->deleteNet(net);
+  EXPECT_EQ(props->getProperty(deleted, "tag").type(),
+            PropertyValue::Type::none);
 }
 
 // Setting a property that was never declared is an error (STA-2211).

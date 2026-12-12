@@ -62,23 +62,23 @@ public:
                                                   double elmore);
   double ceff() { return ceff_; }
 
-  virtual void
-  evalDmpEqns(Eigen::Vector3d &x,
-              Eigen::Vector3d &fvec,
-              Eigen::Matrix3d &fjac) = 0;
+  [[nodiscard]] virtual const char *evalDmpEqns(Eigen::Vector3d &x,
+                                                Eigen::Vector3d &fvec,
+                                                Eigen::Matrix3d &fjac) = 0;
   // Output response to vs(t) ramp driving pi model load (vo, dvo_dt).
   std::pair<double, double> Vo(double t);
   // Load response to driver waveform (vl, dvl/dt).
   std::pair<double, double> Vl(double t);
 
 protected:
-  void newtonRaphson(Eigen::Vector3d &x);
+  [[nodiscard]] const char *newtonRaphson(Eigen::Vector3d &x);
   // Solves J * p = -f using a fast analytical solver with singularity checks.
   // Can be easily swapped to LU with partial pivoting if needed.
-  Eigen::Vector3d solveNewtonStep(const Eigen::Matrix3d &fjac,
-                                  const Eigen::Vector3d &fvec);
+  [[nodiscard]] const char *solveNewtonStep(const Eigen::Matrix3d &fjac,
+                                            const Eigen::Vector3d &fvec,
+                                            Eigen::Vector3d &p);
   // Find driver parameters t0, delta_t, Ceff.
-  void findDriverParams(double ceff);
+  [[nodiscard]] const char *findDriverParams(double ceff);
   std::pair<double, double> gateCapDelaySlew(double ceff);
   std::tuple<double, double, double> gateDelays(double ceff);
   // Partial derivatives of y(t) jacobian (dydt0, dyddt, dydcl).
@@ -93,14 +93,19 @@ protected:
   void showX(const Eigen::Vector3d &x);
   void showFvec(const Eigen::Vector3d &fvec);
   void showJacobian(const Eigen::Matrix3d &fjac);
-  std::pair<double, double> findDriverDelaySlew();
-  double findVoCrossing(double vth,
-                        double t_lower,
-                        double t_upper);
+  [[nodiscard]] const char *findDriverDelaySlew(double &delay,
+                                                double &slew);
+  // On failure, sets t_vth to 0.0 and returns an error message.
+  [[nodiscard]] const char *findVoCrossing(double vth,
+                                           double t_lower,
+                                           double t_upper,
+                                           double &t_vth);
   void showVo();
-  double findVlCrossing(double vth,
-                        double t_lower,
-                        double t_upper);
+  // On failure, sets t_vth to 0.0 and returns an error message.
+  [[nodiscard]] const char *findVlCrossing(double vth,
+                                           double t_lower,
+                                           double t_upper,
+                                           double &t_vth);
   void showVl();
   void fail(std::string_view reason);
 
@@ -124,30 +129,30 @@ protected:
   double vlCrossingUpperBound();
 
   // Inputs to the delay calculator.
-  const LibertyCell *drvr_cell_;
-  const LibertyLibrary *drvr_library_;
-  const Pvt *pvt_;
-  const GateTableModel *gate_model_;
-  double in_slew_;
+  const LibertyCell *drvr_cell_{nullptr};
+  const LibertyLibrary *drvr_library_{nullptr};
+  const Pvt *pvt_{nullptr};
+  const GateTableModel *gate_model_{nullptr};
+  double in_slew_{0.0};
   double c2_{0.0};
   double rpi_{0.0};
   double c1_{0.0};
 
-  double rd_;
+  double rd_{0.0};
   // Logic threshold (percentage of supply voltage).
-  double vth_;
+  double vth_{0.0};
   // Slew lower limit (percentage of supply voltage).
-  double vl_;
+  double vl_{0.0};
   // Slew upper limit (percentage of supply voltage).
-  double vh_;
+  double vh_{0.0};
   // Table slews are scaled by slew_derate to get
   // measured slews from vl to vh.
-  double slew_derate_;
+  double slew_derate_{0.0};
 
   // Driver parameters calculated by this algorithm.
-  double t0_;
-  double dt_;
-  double ceff_;
+  double t0_{0.0};
+  double dt_{0.0};
+  double ceff_{0.0};
 
   // Driver parameter Newton-Raphson state.
   int nr_order_;
@@ -157,13 +162,13 @@ protected:
 
 
   // Driver slew used to check load delay.
-  double drvr_slew_;
-  double vo_delay_;
+  double drvr_slew_{0.0};
+  double vo_delay_{0.0};
   // True if the driver parameters are valid for finding the load delays.
-  bool driver_valid_;
+  bool driver_valid_{false};
   // Load rspf elmore delay.
-  double elmore_;
-  double p3_;
+  double elmore_{0.0};
+  double p3_{0.0};
 
   // Tolerance (as a scale of value) for driver parameters (Ceff, delta t, t0).
   static constexpr double driver_param_tol_ = .01;
@@ -195,10 +200,9 @@ public:
   std::pair<double, double> gateDelaySlew() override;
   std::pair<double, double> loadDelaySlew(const Pin *,
                                            double elmore) override;
-  void
-  evalDmpEqns(Eigen::Vector3d &x,
-              Eigen::Vector3d &fvec,
-              Eigen::Matrix3d &fjac) override;
+  [[nodiscard]] const char *evalDmpEqns(Eigen::Vector3d &x,
+                                        Eigen::Vector3d &fvec,
+                                        Eigen::Matrix3d &fjac) override;
 
 protected:
   double voCrossingUpperBound() override;
@@ -223,10 +227,9 @@ public:
             double rpi,
             double c1) override;
   std::pair<double, double> gateDelaySlew() override;
-  void
-  evalDmpEqns(Eigen::Vector3d &x,
-              Eigen::Vector3d &fvec,
-              Eigen::Matrix3d &fjac) override;
+  [[nodiscard]] const char *evalDmpEqns(Eigen::Vector3d &x,
+                                        Eigen::Vector3d &fvec,
+                                        Eigen::Matrix3d &fjac) override;
 
 protected:
   double voCrossingUpperBound() override;
@@ -234,7 +237,7 @@ protected:
   std::pair<double, double> Vl0(double t) override;
 
 private:
-  void findDriverParamsPi();
+  [[nodiscard]] const char *findDriverParamsPi();
   double ipiIceff(double t0,
                   double dt,
                   double ceff_time,
@@ -262,10 +265,9 @@ class DmpOnePole : public DmpAlg
 {
 public:
   DmpOnePole(StaState *sta);
-  void
-  evalDmpEqns(Eigen::Vector3d &x,
-              Eigen::Vector3d &fvec,
-              Eigen::Matrix3d &fjac) override;
+  [[nodiscard]] const char *evalDmpEqns(Eigen::Vector3d &x,
+                                        Eigen::Vector3d &fvec,
+                                        Eigen::Matrix3d &fjac) override;
 
 protected:
   double voCrossingUpperBound() override;
@@ -355,7 +357,7 @@ protected:
                         double rpi,
                         double c1);
 
-  const Parasitics *parasitics_;
+  const Parasitics *parasitics_{nullptr};
   static bool unsuppored_model_warned_;
 
 private:

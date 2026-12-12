@@ -144,6 +144,7 @@ record_public_tests {
   bidirect_pad_fanout
   clock_delete_inst
   dcalc_cond_disabled_slew
+  dcalc_incr_annotated_load_slew
   dcalc_incr_out_to_out_arc
   define_scene_conflicting_args
   disable_clock_gating_check_cell
@@ -234,6 +235,8 @@ record_public_tests {
   set_path_margin6
   sim_incr_const_func_drvr
   slash_port_test
+  spef_escaped_names
+  spef_hier_coupling
   spef_hier_reduce
   sta_cmd_unknown
   suppress_msg
