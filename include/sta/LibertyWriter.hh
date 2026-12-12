@@ -24,6 +24,8 @@
 
 #pragma once
 
+#include <ostream>
+
 #include "LibertyClass.hh"
 
 namespace sta {
@@ -33,6 +35,13 @@ class StaState;
 void
 writeLiberty(LibertyLibrary *lib,
              const char *filename,
+             StaState *sta);
+
+// lib as Liberty text on stream; filename names it in messages.
+void
+writeLiberty(LibertyLibrary *lib,
+             const char *filename,
+             std::ostream &stream,
              StaState *sta);
 
 } // namespace sta
