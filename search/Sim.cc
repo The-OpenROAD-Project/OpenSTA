@@ -337,8 +337,10 @@ Sim::findNetlistConstants()
 void
 Sim::seedInvalidConstants()
 {
-  for (const Instance *inst : invalid_insts_)
+  for (const Instance *inst : invalid_insts_) {
     eval_queue_.push(inst);
+    instances_to_annotate_.insert(inst);
+  }
 }
 
 void
@@ -510,8 +512,10 @@ Sim::invalidateClockGateTestLoads(const Pin *drvr_pin)
 void
 Sim::pinSetFuncAfter(const Pin *pin)
 {
-  if (incremental_)
+  if (incremental_) {
     valid_ = false;
+    invalid_insts_.insert(network_->instance(pin));
+  }
   // Incrementally update const_func_pins_.
   const_func_pins_.erase(pin);
   recordConstPinFunc(pin);
