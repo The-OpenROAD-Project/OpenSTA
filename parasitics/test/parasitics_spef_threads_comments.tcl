@@ -47,6 +47,7 @@ proc write_variant { name pattern replacement } {
 }
 
 set fake_nets "\n*D_NET fake 1.0\n*CONN\n*END\n\"*D_NET quoted 1.0\n"
+set string_nets "flow\n*D_NET fake 1.0\n*CONN\n*END\n"
 set long_comment "/* mid file[string repeat $fake_nets 400] */"
 # The first net ends with "32.1327 \n*END" and the next net starts
 # with "*D_NET *2".
@@ -55,6 +56,7 @@ set variants [list \
   number_comment "32.1327 " "32.1327/* c$fake_nets*/ " \
   name_comment "*I *505:D I" "*I *505:D/* c$fake_nets*/ I" \
   adjacent_comments "\n*END\n" "\n*END\n/* a *//* c$fake_nets*/\n" \
+  header_string "\"PIN_CAP NONE\"" "\"PIN_CAP NONE\" \"$string_nets\"" \
   mid_comment "\n*D_NET *150 " "\n$long_comment\n*D_NET *150 " \
   mid_error "\n*D_NET *200 " "\n*D_NET *200 *CONN *CONN " \
 ]

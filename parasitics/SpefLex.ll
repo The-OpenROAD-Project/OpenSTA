@@ -112,8 +112,8 @@ INDEX   "*"{POS_INTEGER}
 "*DESIGN_FLOW" { return token::DESIGN_FLOW; }
 "*DIVIDER" { return token::DIVIDER; }
 "*DRIVER" { return token::DRIVER; }
-"*D_NET" { if (stopAtNet()) yyterminate(); return token::D_NET; }
-"*D_PNET" { if (stopAtNet()) yyterminate(); return token::D_PNET; }
+"*D_NET" { if (atPrefixEnd()) yyterminate(); else return token::D_NET; }
+"*D_PNET" { if (atPrefixEnd()) yyterminate(); else return token::D_PNET; }
 "*D" { return token::KW_D; }
 "*END" { return token::END; }
 "*GROUND_NETS" { return token::GROUND_NETS; }
@@ -134,8 +134,8 @@ INDEX   "*"{POS_INTEGER}
 "*Q" { return token::KW_Q; }
 "*RC" { return token::RC; }
 "*RES" { return token::RES; }
-"*R_NET" { if (stopAtNet()) yyterminate(); return token::R_NET; }
-"*R_PNET" { if (stopAtNet()) yyterminate(); return token::R_PNET; }
+"*R_NET" { if (atPrefixEnd()) yyterminate(); else return token::R_NET; }
+"*R_PNET" { if (atPrefixEnd()) yyterminate(); else return token::R_PNET; }
 "*R_UNIT" { return token::R_UNIT; }
 "*S" { return token::KW_S; }
 "*T_UNIT" { return token::T_UNIT; }

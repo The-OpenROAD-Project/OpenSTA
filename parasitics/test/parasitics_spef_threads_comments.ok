@@ -3,6 +3,7 @@ end_comment: matches original: threaded matches
 number_comment: matches original: threaded matches
 name_comment: matches original: threaded matches
 adjacent_comments: matches original: threaded matches
+header_string: matches original: threaded matches
 mid_comment: matches original: threaded matches
 mid_error: threaded matches
   read_spef failed: Error: 1670 mid_error.spef line 16382, syntax error

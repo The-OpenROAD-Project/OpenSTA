@@ -56,14 +56,16 @@ public:
   void error(std::string_view msg);
   int line() const {  return yylineno; }
   // Stop before the second net and save its offset in prefixEnd().
-  void stopAtSecondNet() { stop_at_second_net_ = true; }
+  void stopAtSecondNet();
   size_t prefixEnd() const { return prefix_end_; }
-  bool stopAtNet();
 
   // Get rid of override virtual function warning.
   using FlexLexer::yylex;
 
 private:
+  // Return true at the second net when stopAtSecondNet() was called.
+  bool atPrefixEnd();
+
   std::string_view filename_;
   bool nets_only_;
   SpefReader *reader_;

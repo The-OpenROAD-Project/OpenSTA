@@ -350,15 +350,22 @@ SpefTextReader::pending()
 class SpefTaskGuard
 {
 public:
-  explicit SpefTaskGuard(DispatchQueue *dispatch_queue) :
-    dispatch_queue_(dispatch_queue)
-  {
-  }
-  ~SpefTaskGuard() { dispatch_queue_->finishTasks(); }
+  explicit SpefTaskGuard(DispatchQueue *dispatch_queue);
+  ~SpefTaskGuard();
 
 private:
   DispatchQueue *dispatch_queue_;
 };
+
+SpefTaskGuard::SpefTaskGuard(DispatchQueue *dispatch_queue) :
+  dispatch_queue_(dispatch_queue)
+{
+}
+
+SpefTaskGuard::~SpefTaskGuard()
+{
+  dispatch_queue_->finishTasks();
+}
 
 bool
 SpefReader::readThreaded(gzstream::igzstream &stream)
@@ -1321,8 +1328,14 @@ SpefScanner::error(std::string_view msg)
   reader_->fileError(1658, lineno(), msg);
 }
 
+void
+SpefScanner::stopAtSecondNet()
+{
+  stop_at_second_net_ = true;
+}
+
 bool
-SpefScanner::stopAtNet()
+SpefScanner::atPrefixEnd()
 {
   bool stop = false;
   if (stop_at_second_net_) {
