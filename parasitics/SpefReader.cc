@@ -25,6 +25,7 @@
 #include "SpefReader.hh"
 
 #include <algorithm>
+#include <exception>
 #include <filesystem>
 #include <istream>
 #include <streambuf>
@@ -345,6 +346,20 @@ SpefTextReader::pending()
   return std::move(pending_);
 }
 
+// Waits for dispatched tasks before the chunks they use are destroyed.
+class SpefTaskGuard
+{
+public:
+  explicit SpefTaskGuard(DispatchQueue *dispatch_queue) :
+    dispatch_queue_(dispatch_queue)
+  {
+  }
+  ~SpefTaskGuard() { dispatch_queue_->finishTasks(); }
+
+private:
+  DispatchQueue *dispatch_queue_;
+};
+
 bool
 SpefReader::readThreaded(gzstream::igzstream &stream)
 {
@@ -366,6 +381,8 @@ SpefReader::readThreaded(gzstream::igzstream &stream)
   int line = 1 + text_reader.erasePrefix(scanner.prefixEnd());
   size_t batch_size = thread_count * 2;
   SpefChunkSeq chunks;
+  SpefChunkSeq next;
+  SpefTaskGuard task_guard(dispatch_queue_);
   if (success) {
     chunks = text_reader.readChunks(batch_size);
     dispatchChunks(chunks);
@@ -378,19 +395,23 @@ SpefReader::readThreaded(gzstream::igzstream &stream)
     while (ready < chunks.size() && !chunks[ready].failed)
       ready++;
     failed = ready < chunks.size();
-    SpefChunkSeq next;
     if (!failed) {
       next = text_reader.readChunks(batch_size);
       dispatchChunks(next);
     }
     line = applyChunks(chunks, ready, line);
     dispatch_queue_->finishTasks();
+    for (size_t i = 0; i < ready; i++) {
+      if (chunks[i].exception)
+        std::rethrow_exception(chunks[i].exception);
+    }
     if (failed) {
       for (size_t i = ready; i < chunks.size(); i++)
         rest += chunks[i].text;
       rest += text_reader.pending();
     }
     chunks = std::move(next);
+    next.clear();
   }
   if (success && failed)
     success = parse(rest, &stream, true, line - 1);
@@ -408,7 +429,12 @@ SpefReader::applyChunks(SpefChunkSeq &chunks,
       line += chunks[i].line_count;
       SpefChunk *chunk = &chunks[i];
       dispatch_queue_->dispatch([this, chunk] (int) {
-        applyElements(*chunk);
+        try {
+          applyElements(*chunk);
+        }
+        catch (...) {
+          chunk->exception = std::current_exception();
+        }
       });
     }
   }
@@ -1063,7 +1089,13 @@ SpefReader::applyElement(const SpefCommand &command,
                                 node1, node2);
     break;
   }
-  default:
+  case SpefCommandType::dspf_begin:
+  case SpefCommandType::dspf_finish:
+  case SpefCommandType::rspf_begin:
+  case SpefCommandType::rspf_drvr_begin:
+  case SpefCommandType::rspf_load:
+  case SpefCommandType::rspf_drvr_finish:
+  case SpefCommandType::warning:
     break;
   }
 }

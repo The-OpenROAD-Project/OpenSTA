@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <exception>
 #include <istream>
 #include <map>
 #include <string>
@@ -100,6 +101,7 @@ struct SpefChunk {
   bool failed{false};
   SpefCommandSeq commands;
   SpefWarningSeq warnings;
+  std::exception_ptr exception;
 };
 
 using SpefChunkSeq = std::vector<SpefChunk>;
