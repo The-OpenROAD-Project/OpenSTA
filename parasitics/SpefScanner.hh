@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <string>
 #include <string_view>
 
 #include "SpefLocation.hh"
@@ -54,6 +55,10 @@ public:
 
   void error(std::string_view msg);
   int line() const {  return yylineno; }
+  // Stop before the second net and save its offset in prefixEnd().
+  void stopAtSecondNet() { stop_at_second_net_ = true; }
+  size_t prefixEnd() const { return prefix_end_; }
+  bool stopAtNet();
 
   // Get rid of override virtual function warning.
   using FlexLexer::yylex;
@@ -64,6 +69,10 @@ private:
   SpefReader *reader_;
   Report *report_;
   std::string token_;
+  bool stop_at_second_net_{false};
+  bool net_seen_{false};
+  size_t consumed_{0};
+  size_t prefix_end_{std::string::npos};
 };
 
 } // namespace sta

@@ -189,6 +189,8 @@ private:
              std::istream *stream_rest,
              bool nets_only,
              int line_offset);
+  bool parse(SpefScanner &scanner,
+             int line_offset);
   bool readThreaded(gzstream::igzstream &stream);
   void dispatchChunks(SpefChunkSeq &chunks) const;
   void parseChunk(SpefChunk &chunk) const;

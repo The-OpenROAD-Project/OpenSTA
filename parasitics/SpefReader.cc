@@ -25,7 +25,6 @@
 #include "SpefReader.hh"
 
 #include <algorithm>
-#include <cctype>
 #include <filesystem>
 #include <istream>
 #include <streambuf>
@@ -176,27 +175,43 @@ isNetStart(std::string_view text,
     || line.starts_with("*R_PNET\t");
 }
 
-// Characters that can precede a '/' inside a SPEF name.
-static bool
-isIdentChar(char ch)
+class SpefTextReader
 {
-  return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_' || ch == '.'
-      || ch == '/' || ch == '|' || ch == ':' || ch == ']' || ch == '}' || ch == ')'
-      || ch == '>';
-}
+public:
+  SpefTextReader(std::istream &stream,
+                 size_t chunk_size);
+  std::string_view text() const { return pending_; }
+  void readBlock();
+  int erasePrefix(size_t end);
+  SpefChunkSeq readChunks(size_t count);
+  std::string rest();
+  std::string pending();
+
+private:
+  size_t findNetStart(size_t pos);
+
+  std::istream &stream_;
+  size_t chunk_size_;
+  std::string pending_;
+  bool eof_{false};
+};
 
 class SpefTextBuf : public std::streambuf
 {
 public:
   SpefTextBuf(std::string_view text,
               std::istream *stream);
+  // Reads the text reader's blocks and keeps them in its text.
+  explicit SpefTextBuf(SpefTextReader *reader);
 
 protected:
   int_type underflow() override;
 
 private:
-  std::istream *stream_;
+  std::istream *stream_{nullptr};
   std::vector<char> buffer_;
+  SpefTextReader *reader_{nullptr};
+  size_t reader_end_{0};
 };
 
 SpefTextBuf::SpefTextBuf(std::string_view text,
@@ -205,6 +220,11 @@ SpefTextBuf::SpefTextBuf(std::string_view text,
 {
   char *begin = const_cast<char*>(text.data());
   setg(begin, begin, begin + text.size());
+}
+
+SpefTextBuf::SpefTextBuf(SpefTextReader *reader) :
+  reader_(reader)
+{
 }
 
 SpefTextBuf::int_type
@@ -222,31 +242,19 @@ SpefTextBuf::underflow()
       ch = traits_type::to_int_type(*gptr());
     }
   }
+  else if (reader_) {
+    if (reader_end_ == reader_->text().size())
+      reader_->readBlock();
+    std::string_view text = reader_->text();
+    if (reader_end_ < text.size()) {
+      char *begin = const_cast<char*>(text.data());
+      setg(begin + reader_end_, begin + reader_end_, begin + text.size());
+      reader_end_ = text.size();
+      ch = traits_type::to_int_type(*gptr());
+    }
+  }
   return ch;
 }
-
-class SpefTextReader
-{
-public:
-  SpefTextReader(std::istream &stream,
-                 size_t chunk_size);
-  std::string prefix();
-  SpefChunkSeq readChunks(size_t count);
-  std::string rest();
-  std::string pending();
-
-private:
-  size_t findNetStart(size_t pos);
-  size_t findFirstOf(size_t pos,
-                     const char *chars);
-  void ensureSize(size_t size);
-  void readBlock();
-
-  std::istream &stream_;
-  size_t chunk_size_;
-  std::string pending_;
-  bool eof_{false};
-};
 
 SpefTextReader::SpefTextReader(std::istream &stream,
                                size_t chunk_size) :
@@ -295,108 +303,13 @@ SpefTextReader::findNetStart(size_t pos)
   return start;
 }
 
-void
-SpefTextReader::ensureSize(size_t size)
+int
+SpefTextReader::erasePrefix(size_t end)
 {
-  while (!eof_ && pending_.size() < size)
-    readBlock();
-}
-
-size_t
-SpefTextReader::findFirstOf(size_t pos,
-                            const char *chars)
-{
-  size_t found = pending_.find_first_of(chars, pos);
-  while (found == std::string::npos && !eof_) {
-    pos = std::max(pos, pending_.size());
-    readBlock();
-    found = pending_.find_first_of(chars, pos);
-  }
-  return found;
-}
-
-// The prefix is the header and the first net. It is parsed with no
-// fallback, so net statements inside comments and quoted strings must
-// not end it.
-std::string
-SpefTextReader::prefix()
-{
-  bool first_net = false;
-  bool block_comment = false;
-  bool quote = false;
-  size_t end = std::string::npos;
-  size_t pos = 0;
-  while (end == std::string::npos && pos != std::string::npos) {
-    if (block_comment) {
-      pos = findFirstOf(pos, "*");
-      if (pos != std::string::npos) {
-        ensureSize(pos + 2);
-        if (pending_.compare(pos, 2, "*/") == 0) {
-          block_comment = false;
-          pos += 2;
-        }
-        else
-          pos++;
-      }
-    }
-    else if (quote) {
-      pos = findFirstOf(pos, "\"\\");
-      if (pos != std::string::npos) {
-        if (pending_[pos] == '"') {
-          quote = false;
-          pos++;
-        }
-        else
-          // Escaped character.
-          pos += 2;
-      }
-    }
-    else {
-      pos = findFirstOf(pos, "\n\"/\\");
-      if (pos != std::string::npos) {
-        char ch = pending_[pos];
-        if (ch == '\n') {
-          ensureSize(pos + 9);
-          if (isNetStart(pending_, pos + 1)) {
-            if (first_net)
-              end = pos + 1;
-            first_net = true;
-          }
-          pos++;
-        }
-        else if (ch == '"') {
-          quote = true;
-          pos++;
-        }
-        else if (ch == '\\')
-          // Escaped character.
-          pos += 2;
-        else if (pos > 0 && isIdentChar(pending_[pos - 1]))
-          // Hierarchy divider inside a name.
-          pos++;
-        else {
-          ensureSize(pos + 2);
-          if (pending_.compare(pos, 2, "//") == 0)
-            // Line comment. Stop at the newline so the next line is checked.
-            pos = findFirstOf(pos + 2, "\n");
-          else if (pending_.compare(pos, 2, "/*") == 0) {
-            block_comment = true;
-            pos += 2;
-          }
-          else
-            pos++;
-        }
-      }
-    }
-  }
-  std::string text;
-  if (end == std::string::npos)
-    text = rest();
-  else {
-    text = pending_.substr(0, end);
-    pending_.erase(0, end);
-  }
-  return text;
+  end = std::min(end, pending_.size());
+  int line_count = std::count(pending_.begin(), pending_.begin() + end, '\n');
+  pending_.erase(0, end);
+  return line_count;
 }
 
 SpefChunkSeq
@@ -443,10 +356,14 @@ SpefReader::readThreaded(gzstream::igzstream &stream)
     chunk_size = std::clamp(file_size / (thread_count * 16),
                             spef_chunk_size_min, spef_chunk_size_max);
   SpefTextReader text_reader(stream, chunk_size);
-  std::string prefix = text_reader.prefix();
-  bool success = parse(prefix, nullptr, false, 0);
-  int line = 1 + std::count(prefix.begin(), prefix.end(), '\n');
-  prefix = std::string();
+  // The SPEF lexer finds the end of the header and first net, so comments
+  // and quoted strings cannot end them early.
+  SpefTextBuf prefix_buffer(&text_reader);
+  std::istream prefix_stream(&prefix_buffer);
+  SpefScanner scanner(&prefix_stream, filename_, false, this, report_);
+  scanner.stopAtSecondNet();
+  bool success = parse(scanner, 0);
+  int line = 1 + text_reader.erasePrefix(scanner.prefixEnd());
   size_t batch_size = thread_count * 2;
   SpefChunkSeq chunks;
   if (success) {
@@ -524,6 +441,13 @@ SpefReader::parse(std::string_view text,
   SpefTextBuf buffer(text, stream_rest);
   std::istream stream(&buffer);
   SpefScanner scanner(&stream, filename_, nets_only, this, report_);
+  return parse(scanner, line_offset);
+}
+
+bool
+SpefReader::parse(SpefScanner &scanner,
+                  int line_offset)
+{
   scanner_ = &scanner;
   line_offset_ = line_offset;
   SpefParse parser(&scanner, this);
@@ -1363,6 +1287,20 @@ void
 SpefScanner::error(std::string_view msg)
 {
   reader_->fileError(1658, lineno(), msg);
+}
+
+bool
+SpefScanner::stopAtNet()
+{
+  bool stop = false;
+  if (stop_at_second_net_) {
+    if (net_seen_) {
+      prefix_end_ = consumed_ - yyleng;
+      stop = true;
+    }
+    net_seen_ = true;
+  }
+  return stop;
 }
 
 }  // namespace sta

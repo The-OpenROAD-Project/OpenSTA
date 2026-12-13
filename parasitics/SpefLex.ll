@@ -39,7 +39,7 @@ sta::SpefScanner::lex(sta::SpefParse::semantic_type *const yylval, \
                       sta::SpefParse::location_type *loc)
 
 // update location on matching
-#define YY_USER_ACTION loc->step(); loc->columns(yyleng);
+#define YY_USER_ACTION loc->step(); loc->columns(yyleng); consumed_ += yyleng;
 
 typedef sta::SpefParse::token token;
 %}
@@ -112,8 +112,8 @@ INDEX   "*"{POS_INTEGER}
 "*DESIGN_FLOW" { return token::DESIGN_FLOW; }
 "*DIVIDER" { return token::DIVIDER; }
 "*DRIVER" { return token::DRIVER; }
-"*D_NET" { return token::D_NET; }
-"*D_PNET" { return token::D_PNET; }
+"*D_NET" { if (stopAtNet()) yyterminate(); return token::D_NET; }
+"*D_PNET" { if (stopAtNet()) yyterminate(); return token::D_PNET; }
 "*D" { return token::KW_D; }
 "*END" { return token::END; }
 "*GROUND_NETS" { return token::GROUND_NETS; }
@@ -134,8 +134,8 @@ INDEX   "*"{POS_INTEGER}
 "*Q" { return token::KW_Q; }
 "*RC" { return token::RC; }
 "*RES" { return token::RES; }
-"*R_NET" { return token::R_NET; }
-"*R_PNET" { return token::R_PNET; }
+"*R_NET" { if (stopAtNet()) yyterminate(); return token::R_NET; }
+"*R_PNET" { if (stopAtNet()) yyterminate(); return token::R_PNET; }
 "*R_UNIT" { return token::R_UNIT; }
 "*S" { return token::KW_S; }
 "*T_UNIT" { return token::T_UNIT; }
