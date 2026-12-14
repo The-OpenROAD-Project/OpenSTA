@@ -15,6 +15,7 @@
 #include "ReportTcl.hh"
 #include "Sta.hh"
 #include "liberty/LibertyBinaryWriter.hh"
+#include "liberty/LibertyBuilder.hh"
 
 namespace sta {
 
@@ -290,6 +291,26 @@ TEST_F(LibertyParallelReadTest, MatchesSerialRead)
   EXPECT_NE(parallel.find("already exists"), std::string::npos);
   EXPECT_EQ(parallel.find("1186"), std::string::npos);
   EXPECT_EQ(parallel, serial);
+}
+
+// A library with an id count of its own numbers its cells and ports from
+// it, while a library made on the same thread meanwhile takes the
+// network's ids.
+TEST_F(LibertyParallelReadTest, LibraryIdCount)
+{
+  ObjectId count = 0;
+  LibertyLibrary private_lib("par_private", "private.lib", &count);
+  LibertyBuilder builder(sta_->debug(), sta_->report());
+  LibertyCell *cell = builder.makeCell(&private_lib, "pcell", "private.lib");
+  LibertyPort *port = builder.makePort(cell, "A");
+  ObjectId next = ConcreteNetwork::reserveObjectIds(0);
+  LibertyLibrary *other =
+    sta_->networkReader()->makeLibertyLibrary("par_other", "other.lib");
+  EXPECT_EQ(private_lib.id(), 0u);
+  EXPECT_EQ(cell->id(), 1u);
+  EXPECT_EQ(port->id(), 2u);
+  EXPECT_EQ(count, 3u);
+  EXPECT_EQ(other->id(), next);
 }
 
 // A binary library with a scaled_cell is not read again on one thread.

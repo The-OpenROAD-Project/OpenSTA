@@ -132,11 +132,13 @@ public:
   LibertyReader(std::string_view filename,
                 bool infer_latches,
                 Network *network);
-  // The library is made outside any network and messages go to messages.
+  // The library is made outside any network, with its ids taken from
+  // id_count, and messages go to messages.
   LibertyReader(std::string_view filename,
                 bool infer_latches,
                 Debug *debug,
-                LibertyMessageBuffer *messages);
+                LibertyMessageBuffer *messages,
+                ObjectId *id_count);
   LibertyLibrary *readLibertyFile(std::string_view filename);
   LibertyLibrary *library() { return library_; }
   const LibertyLibrary *library() const { return library_; }
@@ -594,6 +596,7 @@ protected:
   Debug *debug_{nullptr};
   Network *network_{nullptr};
   LibertyMessageBuffer *messages_{nullptr};
+  ObjectId *id_count_{nullptr};
   LibertyBuilder builder_;
   LibertyVariableMap var_map_;
   LibertyLibrary *library_{nullptr};

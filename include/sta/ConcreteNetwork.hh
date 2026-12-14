@@ -236,9 +236,6 @@ public:
   void readNetlistBefore() override;
   void setLinkFunc(LinkNetworkFunc link) override;
   static ObjectId nextObjectId();
-  // While counter is set, nextObjectId on this thread takes its ids from
-  // counter instead of the network's. Returns the previous counter.
-  static ObjectId *setThreadObjectIdCounter(ObjectId *counter);
   // The first of count ids taken from the network's ids.
   static ObjectId reserveObjectIds(ObjectId count);
   void addLibertyLibrary(LibertyLibrary *library);

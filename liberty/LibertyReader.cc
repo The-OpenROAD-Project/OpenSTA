@@ -243,17 +243,15 @@ LibertyPrivateRead::~LibertyPrivateRead()
 void
 LibertyPrivateRead::parse()
 {
-  ObjectId *prev_counter =
-    ConcreteNetwork::setThreadObjectIdCounter(&id_count_);
   try {
-    LibertyReader reader(filename_, infer_latches_, debug_, messages_.get());
+    LibertyReader reader(filename_, infer_latches_, debug_, messages_.get(),
+                         &id_count_);
     library_ = reader.readLibertyFile(filename_);
     parsed_ = library_ != nullptr && !messages_->failed();
   }
   catch (...) {
     parsed_ = false;
   }
-  ConcreteNetwork::setThreadObjectIdCounter(prev_counter);
 }
 
 static void
@@ -323,6 +321,7 @@ LibertyPrivateRead::finish(ConcreteNetwork *network,
         cell->setId(cell->id() + first);
       for (ConcretePort *port : ports)
         port->setId(port->id() + first);
+      library_->setIdCount(nullptr);
       messages_->report(report, network);
       network->addLibertyLibrary(library_);
       library = library_;
@@ -351,13 +350,15 @@ LibertyReader::LibertyReader(std::string_view filename,
 LibertyReader::LibertyReader(std::string_view filename,
                              bool infer_latches,
                              Debug *debug,
-                             LibertyMessageBuffer *messages) :
+                             LibertyMessageBuffer *messages,
+                             ObjectId *id_count) :
   filename_(filename),
   infer_latches_(infer_latches),
   report_(messages),
   debug_(debug),
   network_(nullptr),
   messages_(messages),
+  id_count_(id_count),
   builder_(debug_, report_)
 {
   defineVisitors();
@@ -556,7 +557,7 @@ LibertyReader::makeLibrary(const LibertyGroup *library_group)
     }
     else {
       messages_->libraryExists(filename_, library_group->line(), lib_name);
-      library_ = new LibertyLibrary(lib_name, filename_);
+      library_ = new LibertyLibrary(lib_name, filename_, id_count_);
     }
     // 1ns default
     time_scale_ = 1E-9F;

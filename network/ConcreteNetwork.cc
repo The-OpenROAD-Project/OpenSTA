@@ -696,25 +696,10 @@ ConcreteNetwork::setDirection(Port *port,
   cport->setDirection(dir);
 }
 
-static thread_local ObjectId *thread_object_id_counter = nullptr;
-
 ObjectId
 ConcreteNetwork::nextObjectId()
 {
-  ObjectId id;
-  if (thread_object_id_counter)
-    id = (*thread_object_id_counter)++;
-  else
-    id = object_id_++;
-  return id;
-}
-
-ObjectId *
-ConcreteNetwork::setThreadObjectIdCounter(ObjectId *counter)
-{
-  ObjectId *prev = thread_object_id_counter;
-  thread_object_id_counter = counter;
-  return prev;
+  return object_id_++;
 }
 
 ObjectId

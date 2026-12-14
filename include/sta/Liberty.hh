@@ -205,8 +205,10 @@ timingSenseOpposite(TimingSense sense);
 class LibertyLibrary : public ConcreteLibrary
 {
 public:
+  // id_count as ConcreteLibrary's.
   LibertyLibrary(std::string_view name,
-                 std::string_view filename);
+                 std::string_view filename,
+                 ObjectId *id_count = nullptr);
   ~LibertyLibrary() override;
   bool hasCcsModels() const;
   LibertyCell *findLibertyCell(std::string_view name) const;
