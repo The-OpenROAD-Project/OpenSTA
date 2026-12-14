@@ -52,7 +52,7 @@ class LibertyWriter
 public:
   LibertyWriter(const LibertyLibrary *lib,
                 const char *filename,
-                std::ostream &stream,
+                std::ofstream &stream,
                 Report *report);
   void writeLibrary();
 
@@ -92,7 +92,7 @@ protected:
 
   const LibertyLibrary *library_;
   const char *filename_;
-  std::ostream &stream_;
+  std::ofstream &stream_;
   Report *report_;
   const Unit *time_unit_;
   const Unit *cap_unit_;
@@ -133,19 +133,9 @@ writeLiberty(LibertyLibrary *lib,
     throw FileNotWritable(filename);
 }
 
-void
-writeLiberty(LibertyLibrary *lib,
-             const char *filename,
-             std::ostream &stream,
-             StaState *sta)
-{
-  LibertyWriter writer(lib, filename, stream, sta->report());
-  writer.writeLibrary();
-}
-
 LibertyWriter::LibertyWriter(const LibertyLibrary *lib,
                              const char *filename,
-                             std::ostream &stream,
+                             std::ofstream &stream,
                              Report *report) :
   library_(lib),
   filename_(filename),

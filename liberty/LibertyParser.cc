@@ -97,7 +97,7 @@ LibertyInputStreambuf::xsgetn(char *dest,
 
 // Binary liberty files are recognized by their magic number, so every caller
 // of parseLibertyFile reads both formats.
-void
+static void
 parseLibertyStream(std::istream *stream,
                    std::string_view filename,
                    LibertyGroupVisitor *library_visitor,

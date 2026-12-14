@@ -25,7 +25,6 @@
 #pragma once
 
 #include <functional>
-#include <iosfwd>
 #include <string_view>
 #include <vector>
 #include <map>
@@ -292,11 +291,4 @@ void
 parseLibertyFile(std::string_view filename,
                  LibertyGroupVisitor *library_visitor,
                  Report *report);
-// Liberty text or binary liberty read from stream; filename names it in
-// messages.
-void
-parseLibertyStream(std::istream *stream,
-                   std::string_view filename,
-                   LibertyGroupVisitor *library_visitor,
-                   Report *report);
 } // namespace sta

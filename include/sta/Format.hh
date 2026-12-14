@@ -26,7 +26,6 @@
 
 #include <cstdio>
 #include <fstream>
-#include <ostream>
 #include <string>
 #include <string_view>
 
@@ -48,7 +47,7 @@ std::string format(std::format_string<Args...> fmt,
 }
 
 template <typename... Args>
-void print(std::ostream &stream,
+void print(std::ofstream &stream,
            std::format_string<Args...> fmt,
            Args &&...args) {
   stream << std::format(fmt, std::forward<Args>(args)...);
@@ -107,7 +106,7 @@ std::string format(fmt::format_string<Args...> fmt,
   return fmt::format(fmt, std::forward<Args>(args)...);
 }
 template <typename... Args>
-void print(std::ostream &stream,
+void print(std::ofstream &stream,
            fmt::format_string<Args...> fmt, 
            Args &&...args) {
   stream << fmt::format(fmt, std::forward<Args>(args)...);
