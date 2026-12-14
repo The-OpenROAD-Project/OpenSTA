@@ -4889,6 +4889,8 @@ Write the delay calculation delays for the design in SDF format to `filename`. I
 
 The `write_timing_model` command constructs a liberty timing model for the current design and writes it to filename. cell_name defaults to the cell name of the top level block in the design.
 
+A filename ending in `.blib` writes the model as binary liberty, the file `write_liberty_binary` makes of the Liberty text, which `read_liberty` loads faster. The text is written to a temporary file beside the output and removed. Any other filename writes Liberty text.
+
 The SDC used to extract the block should include the clock definitions. If the block contains a clock network `set_propagated_clock` should be used so the clock delays are included in the timing model. The following SDC commands are ignored when building the timing model.
 
 ```
