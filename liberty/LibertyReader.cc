@@ -235,23 +235,27 @@ LibertyPrivateRead::LibertyPrivateRead(std::string_view filename,
 
 LibertyPrivateRead::~LibertyPrivateRead()
 {
-  // A library left by a failed parse may be incomplete.
-  if (parsed_)
-    delete library_;
+  // finish() hands a library it adds to the network over; any other is
+  // this read's, complete or left by a failed parse.
+  delete library_;
 }
 
 void
 LibertyPrivateRead::parse()
 {
+  LibertyReader reader(filename_, infer_latches_, debug_, messages_.get(),
+                       &id_count_);
+  bool thrown = false;
   try {
-    LibertyReader reader(filename_, infer_latches_, debug_, messages_.get(),
-                         &id_count_);
-    library_ = reader.readLibertyFile(filename_);
-    parsed_ = library_ != nullptr && !messages_->failed();
+    reader.readLibertyFile(filename_);
   }
   catch (...) {
-    parsed_ = false;
+    // Not an error here: finish() has the file read again on the reading
+    // thread, which reports the error as a serial read does.
+    thrown = true;
   }
+  library_ = reader.library();
+  parsed_ = !thrown && library_ != nullptr && !messages_->failed();
 }
 
 static void

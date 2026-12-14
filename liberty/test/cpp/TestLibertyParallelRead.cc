@@ -1,7 +1,11 @@
 #include <gtest/gtest.h>
 
+#include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
+#include <functional>
+#include <iterator>
 #include <memory>
 #include <string>
 #include <vector>
@@ -9,11 +13,13 @@
 #include <tcl.h>
 
 #include "ConcreteNetwork.hh"
+#include "Error.hh"
 #include "Liberty.hh"
 #include "Network.hh"
 #include "Report.hh"
 #include "ReportTcl.hh"
 #include "Sta.hh"
+#include "liberty/LibertyBinaryCommon.hh"
 #include "liberty/LibertyBinaryWriter.hh"
 #include "liberty/LibertyBuilder.hh"
 
@@ -240,6 +246,41 @@ protected:
     return blib;
   }
 
+  // Replace the eof tag that ends the records with a group end, so the
+  // file fails to parse after its library is built.
+  static void corruptEof(const std::string &filename)
+  {
+    std::ifstream in(filename, std::ios::binary);
+    std::string bytes((std::istreambuf_iterator<char>(in)),
+                      std::istreambuf_iterator<char>());
+    in.close();
+    size_t offset = liberty_binary_magic_size + sizeof(uint32_t);
+    uint32_t path_length;
+    std::memcpy(&path_length, bytes.data() + offset, sizeof(path_length));
+    offset += sizeof(path_length) + path_length + sizeof(uint64_t);
+    uint64_t string_table_offset;
+    std::memcpy(&string_table_offset, bytes.data() + offset,
+                sizeof(string_table_offset));
+    ASSERT_EQ(bytes[string_table_offset - 1],
+              static_cast<char>(LibertyBinaryTag::eof));
+    bytes[string_table_offset - 1] =
+      static_cast<char>(LibertyBinaryTag::group_end);
+    std::ofstream(filename, std::ios::binary) << bytes;
+  }
+
+  // The error a read throws.
+  static std::string readError(const std::function<void()> &read)
+  {
+    std::string error;
+    try {
+      read();
+    }
+    catch (const Exception &e) {
+      error = e.what();
+    }
+    return error;
+  }
+
   std::string writeText(const std::string &name,
                         const std::string &text)
   {
@@ -326,6 +367,27 @@ TEST_F(LibertyParallelReadTest, ScaledCell)
   std::string serial = read(filenames, false);
   EXPECT_NE(parallel.find(" sbuf "), std::string::npos);
   EXPECT_EQ(parallel.find("1186"), std::string::npos);
+  EXPECT_EQ(parallel, serial);
+}
+
+// A binary file that fails to parse after its library is built throws
+// the error a serial read throws. Under LeakSanitizer (--config=asan
+// --test_env=ASAN_OPTIONS=detect_leaks=1) it also checks that the library
+// the failed parse built is freed.
+TEST_F(LibertyParallelReadTest, CorruptBinary)
+{
+  std::string good = writeBinary("comb_g", combLibrary("par_comb_g", 2));
+  std::string corrupt = writeBinary("corrupt", combLibrary("par_corrupt", 2));
+  corruptEof(corrupt);
+  sta_->setThreadCount(2);
+  std::string parallel = readError([&] {
+    sta_->readLibertyFiles({good, corrupt}, false);
+  });
+  std::string serial = readError([&] {
+    sta_->readLiberty(corrupt, false);
+  });
+  EXPECT_NE(parallel.find("is not a valid binary liberty file"),
+            std::string::npos);
   EXPECT_EQ(parallel, serial);
 }
 
