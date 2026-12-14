@@ -1176,7 +1176,7 @@ Report where a binary liberty (.blib) file came from.
 
 Returns a dict with the format `version`, the recorded source filename (`source_file`) and the FNV-1a 64-bit hash of that file's bytes as stored on disk, as 16 hex digits (`source_hash`).
 
-New files store only the source basename, without directory components, for reproducible output across checkouts. Older files may contain an absolute source path.
+New files store only the source basename, without directory components, for reproducible output across checkouts. Older files may contain an absolute source path. A file written by `write_timing_model` records `write_timing_model` as its source, with the hash of the Liberty text it converted; the text is not kept.
 
 ## link_design
 
@@ -4889,7 +4889,7 @@ Write the delay calculation delays for the design in SDF format to `filename`. I
 
 The `write_timing_model` command constructs a liberty timing model for the current design and writes it to filename. cell_name defaults to the cell name of the top level block in the design.
 
-A filename ending in `.blib` writes the model as binary liberty, the file `write_liberty_binary` makes of the Liberty text, which `read_liberty` loads faster. The text is written to a temporary file beside the output and removed. Any other filename writes Liberty text.
+A filename ending in `.blib` writes the model as binary liberty, the file `write_liberty_binary` makes of the Liberty text with `write_timing_model` recorded as its source (see `liberty_binary_info`), which `read_liberty` loads faster. The text is written to a temporary file beside the output and removed. Any other filename writes Liberty text.
 
 The SDC used to extract the block should include the clock definitions. If the block contains a clock network `set_propagated_clock` should be used so the clock delays are included in the timing model. The following SDC commands are ignored when building the timing model.
 

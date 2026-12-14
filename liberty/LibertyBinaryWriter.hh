@@ -73,8 +73,8 @@ writeLibertyBinary(const char *in_filename,
                    Report *report);
 
 // lib as binary liberty, through its Liberty text without keeping it: the
-// file write_liberty_binary makes of the text write_liberty writes, its
-// source recorded as out_filename with a .lib extension.
+// file write_liberty_binary makes of the text write_liberty writes, with
+// write_timing_model recorded as its source.
 void
 writeLibertyBinary(LibertyLibrary *lib,
                    const char *out_filename,

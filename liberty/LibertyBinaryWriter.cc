@@ -186,13 +186,12 @@ writeLibertyBinary(LibertyLibrary *lib,
 {
   // The text goes to a temporary file beside the output, which is removed
   // whether or not the conversion succeeds.
+  // The text is never kept, so the source recorded is the command that
+  // wrote it rather than a file name.
   std::string text_filename = std::string(out_filename) + ".tmp";
-  std::filesystem::path source_path(out_filename);
-  source_path.replace_extension(".lib");
   try {
     writeLiberty(lib, text_filename.c_str(), sta);
-    writeLibertyBinary(text_filename.c_str(),
-                       source_path.filename().string(),
+    writeLibertyBinary(text_filename.c_str(), "write_timing_model",
                        out_filename, sta->report());
   }
   catch (...) {

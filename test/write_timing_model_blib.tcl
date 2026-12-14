@@ -1,6 +1,7 @@
 # write_timing_model to a .blib writes the file write_liberty_binary makes of
-# the text write_timing_model writes, without the text, and the library read
-# from it matches the one read from the text.
+# the text write_timing_model writes, with write_timing_model recorded as the
+# source and no text left behind, and the library read from it matches the
+# one read from the text.
 source "helpers.tcl"
 read_liberty ../examples/nangate45_typ.lib.gz
 read_verilog write_timing_model8.v
@@ -29,13 +30,15 @@ proc read_liberty_new { lib_file } {
 
 set text_dir [make_result_file text]
 file mkdir $text_dir
-set text $text_dir/write_timing_model_blib.lib
+# Named so write_liberty_binary records the source write_timing_model does.
+set text $text_dir/write_timing_model
 set from_text $text_dir/write_timing_model_blib.blib
 set direct [make_result_file write_timing_model_blib.blib]
 write_timing_model -library_name blib_model $text
 write_liberty_binary $text $from_text
 write_timing_model -library_name blib_model $direct
 puts "source: [dict get [liberty_binary_info $direct] source_file]"
+puts "temporary text removed: [expr { ![file exists $direct.tmp] }]"
 if { [file_bytes $direct] eq [file_bytes $from_text] } {
   puts "direct .blib matches write_liberty_binary of the text"
 } else {
