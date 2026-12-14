@@ -99,6 +99,50 @@ static const char *seq_library = R"(library (par_seq) {
 }
 )";
 
+// A scaled_cell is made outside the library's cells, by its owner.
+static const char *scaled_library = R"(library (par_scaled) {
+  delay_model : table_lookup;
+  time_unit : "1ns";
+  capacitive_load_unit (1, pf);
+  nom_process : 1;
+  nom_voltage : 1;
+  nom_temperature : 25;
+  operating_conditions (slow) {
+    process : 1;
+    voltage : 0.9;
+    temperature : 125;
+  }
+  cell (sbuf) {
+    area : 1;
+    pin (A) {
+      direction : input;
+      capacitance : 0.1;
+    }
+    pin (Z) {
+      direction : output;
+      function : "A";
+      timing () {
+        related_pin : "A";
+      }
+    }
+  }
+  scaled_cell (sbuf, slow) {
+    area : 1;
+    pin (A) {
+      direction : input;
+      capacitance : 0.2;
+    }
+    pin (Z) {
+      direction : output;
+      function : "A";
+      timing () {
+        related_pin : "A";
+      }
+    }
+  }
+}
+)";
+
 static std::string
 combLibrary(const std::string &name,
             int cells)
@@ -136,6 +180,8 @@ idSignature(const LibertyLibrarySeq &libraries,
       std::vector<LibertyCell*> cells = {cell};
       if (cell->testCell())
         cells.push_back(cell->testCell());
+      for (const auto &[op_cond, scaled_cell] : cell->scaledCells())
+        cells.push_back(scaled_cell);
       for (LibertyCell *cell1 : cells) {
         signature += " " + cell1->name() + " "
           + std::to_string(cell1->id() - first) + "\n";
@@ -242,6 +288,22 @@ TEST_F(LibertyParallelReadTest, MatchesSerialRead)
   std::string serial = read(filenames, false);
   EXPECT_NE(parallel.find("sdff/test_cell"), std::string::npos);
   EXPECT_NE(parallel.find("already exists"), std::string::npos);
+  EXPECT_EQ(parallel.find("1186"), std::string::npos);
+  EXPECT_EQ(parallel, serial);
+}
+
+// A binary library with a scaled_cell is not read again on one thread.
+TEST_F(LibertyParallelReadTest, ScaledCell)
+{
+  StringSeq filenames = {
+    writeBinary("scaled", scaled_library),
+    writeBinary("comb_s", combLibrary("par_comb_s", 2)),
+  };
+  sta_->setThreadCount(2);
+  read(filenames, false);
+  std::string parallel = read(filenames, true);
+  std::string serial = read(filenames, false);
+  EXPECT_NE(parallel.find(" sbuf "), std::string::npos);
   EXPECT_EQ(parallel.find("1186"), std::string::npos);
   EXPECT_EQ(parallel, serial);
 }

@@ -284,6 +284,8 @@ privateCellObjects(LibertyCell *cell,
   TestCell *test_cell = cell->testCell();
   if (test_cell)
     privateCellObjects(test_cell, cells, ports);
+  for (const auto &[op_cond, scaled_cell] : cell->scaledCells())
+    privateCellObjects(scaled_cell, cells, ports);
 }
 
 LibertyLibrary *
