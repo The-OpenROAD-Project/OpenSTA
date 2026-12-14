@@ -1722,6 +1722,7 @@ protected:
                                 size_t thread_count,
                                 ConcreteNetwork *network,
                                 LibertyLibrarySeq &libraries);
+  // Scene map, network notice and default library of a library just read.
   void readLibertyFinish(LibertyLibrary *liberty);
   void delayCalcPreamble();
   void delaysInvalidFrom(const Port *port);

@@ -775,14 +775,6 @@ Sta::readLiberty(std::string_view filename,
 {
   Stats stats(debug_, report_);
   LibertyLibrary *library = readLibertyFile(filename, infer_latches);
-  if (library
-      // The default library is the first library read.
-      // This corresponds to a link_path of '*'.
-      && network_->defaultLibertyLibrary() == nullptr) {
-    network_->setDefaultLibertyLibrary(library);
-    // Set units from default (first) library.
-    *units_ = *library->units();
-  }
   stats.report("Read liberty");
   return library;
 }
@@ -792,15 +784,8 @@ Sta::readLibertyFile(std::string_view filename,
                      bool infer_latches)
 {
   LibertyLibrary *liberty = sta::readLibertyFile(filename, infer_latches, network_);
-  if (liberty) {
-    if (cmd_scene_->name() == "default") {
-      for (const MinMax *min_max : MinMax::range())
-        cmd_scene_->addLiberty(liberty, min_max);
-      LibertyLibrary::makeSceneMap(liberty, cmd_scene_, MinMaxAll::minMax(),
-                                   network_, report_);
-    }
-    network_->readLibertyAfter(liberty);
-  }
+  if (liberty)
+    readLibertyFinish(liberty);
   return liberty;
 }
 
@@ -903,8 +888,11 @@ Sta::readLibertyFinish(LibertyLibrary *liberty)
                                  network_, report_);
   }
   network_->readLibertyAfter(liberty);
+  // The default library is the first library read.
+  // This corresponds to a link_path of '*'.
   if (network_->defaultLibertyLibrary() == nullptr) {
     network_->setDefaultLibertyLibrary(liberty);
+    // Set units from default (first) library.
     *units_ = *liberty->units();
   }
 }
