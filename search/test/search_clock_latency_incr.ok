@@ -9,12 +9,18 @@ before ckbuf1/Z max=7.357368 min=-0.232726
 before ckbuf2/Z max=7.357368 min=1.823296
 before reg2/D max=9.378688 min=-0.232726
 before out1 max=7.357368 min=1.823296
+search: arrivals invalid
+search: delete paths
 PASS: prop set reg2/CK 0.25
 after_reg2 ckbuf1/Z max=9.577113 min=-0.431085
 after_reg2 ckbuf2/Z max=INF min=INF
 after_reg2 reg2/D max=9.577113 min=-0.431085
 after_reg2 out1 max=7.161556 min=2.024268
+search: arrivals invalid
+search: delete paths
 PASS: prop set reg1/CK -min 0.10
+search: arrivals invalid
+search: delete paths
 PASS: prop set reg1/CK -max 0.35
 after_both ckbuf1/Z max=INF min=INF
 after_both ckbuf2/Z max=INF min=INF
@@ -34,7 +40,15 @@ after_clk_groups_reg2 ckbuf1/Z max=9.577113 min=-0.431085
 after_clk_groups_reg2 ckbuf2/Z max=INF min=INF
 after_clk_groups_reg2 reg2/D max=9.577113 min=-0.431085
 after_clk_groups_reg2 out1 max=7.161556 min=2.024268
+--- propagated -> ideal followed by set_clock_groups (requiredsInvalid) ---
+PASS: prop->ideal then set_clock_groups reg2/CK
+after_cg2 ckbuf1/A max=9.577113
+after_cg2 ckbuf1/Z max=9.577113
+after_cg2 ckbuf2/A max=INF
+after_cg2 ckbuf2/Z max=INF
 --- data check ---
+search: arrivals invalid
+search: delete paths
 PASS: datacheck set reg1/CK 0.20
 PASS: datacheck unset reg1/CK
 --- fallback: set_input_delay -reference_pin ---
@@ -52,7 +66,14 @@ search: arrivals invalid
 search: delete paths
 PASS: genclk unset reg2/CK
 --- multi-mode ---
+search: arrivals invalid
+search: delete paths
 PASS: multimode safe set m1 reg2/CK
+search: arrivals invalid
+search: delete paths
+PASS: multimode safe incr set m1 reg2/CK
+search: arrivals invalid
+search: delete paths
 PASS: multimode safe unset m1 reg2/CK
 search: arrivals invalid
 search: delete paths
@@ -66,3 +87,8 @@ PASS: multimode m2 prop pin fallback
 search: arrivals invalid
 search: delete paths
 PASS: multimode m2 prop pin unset
+--- fallback: corner overlay set_input_delay -reference_pin ---
+Warning 1554: search_clock_latency_incr.tcl line 1, 'buf1/Z' is not a valid start point.
+ov_before buf1/Z=4.438442 reg1/D=4.438442
+ov_after buf1/Z=4.688442 reg1/D=4.688442
+PASS: overlay set_input_delay -reference_pin fallback

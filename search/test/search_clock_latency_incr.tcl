@@ -1,6 +1,7 @@
 # Test incremental leaf register clock-pin latency updates on a buffered
 # clock tree with reg-to-reg paths, CRPR, data checks, and fallbacks
 # (set_input_delay -reference_pin, generated clocks, multi-mode).
+source ../../test/helpers.tcl
 read_liberty ../../test/nangate45/Nangate45_typ.lib
 read_verilog search_crpr.v
 link_design search_crpr
@@ -135,6 +136,34 @@ report_key_slacks "after_clk_groups_reg2"
 unset_clock_latency [get_pins reg2/CK]
 unset_clock_groups -asynchronous -name cg1
 
+puts "--- propagated -> ideal followed by set_clock_groups (requiredsInvalid) ---"
+create_clock -name clk2 -period 7
+foreach name {ckbuf1/A ckbuf1/Z ckbuf2/A ckbuf2/Z} {
+  get_property [get_pins $name] slack_max
+}
+set_clock_latency 0.25 [get_pins reg2/CK]
+set_clock_groups -name cg2 -asynchronous -group {clk} -group {clk2}
+set incr [snapshot_timing]
+sta::find_timing -full_update
+set full [snapshot_timing]
+if { $incr eq $full } {
+  puts "PASS: prop->ideal then set_clock_groups reg2/CK"
+} else {
+  puts "FAIL: prop->ideal then set_clock_groups reg2/CK"
+  foreach a $incr b $full {
+    if { $a ne $b } {
+      puts "  incr: $a"
+      puts "  full: $b"
+    }
+  }
+}
+foreach name {ckbuf1/A ckbuf1/Z ckbuf2/A ckbuf2/Z} {
+  puts "after_cg2 $name max=[get_property [get_pins $name] slack_max]"
+}
+unset_clock_latency [get_pins reg2/CK]
+unset_clock_groups -asynchronous -name cg2
+delete_clock [get_clocks clk2]
+
 puts "--- data check ---"
 set_data_check -from [get_pins reg1/CK] -to [get_pins reg2/D] -setup 0.2
 set_data_check -from [get_pins reg1/CK] -to [get_pins reg2/D] -hold 0.1
@@ -204,6 +233,7 @@ proc check_incr_modes { label cmd } {
 }
 
 check_incr_modes "multimode safe set m1 reg2/CK" {set_clock_latency 0.25 [get_pins reg2/CK]}
+check_incr_modes "multimode safe incr set m1 reg2/CK" {set_clock_latency 0.35 [get_pins reg2/CK]}
 check_incr_modes "multimode safe unset m1 reg2/CK" {unset_clock_latency [get_pins reg2/CK]}
 
 set_mode m2
@@ -217,3 +247,34 @@ set_mode m2
 set_propagated_clock [get_pins reg1/CK]
 check_incr_modes "multimode m2 prop pin fallback" {set_clock_latency 0.15 [get_pins reg1/CK]}
 check_incr_modes "multimode m2 prop pin unset" {unset_clock_latency [get_pins reg1/CK]}
+
+puts "--- fallback: corner overlay set_input_delay -reference_pin ---"
+read_verilog search_crpr.v
+link_design search_crpr
+create_clock -name clk -period 10 [get_ports clk]
+set_propagated_clock [get_clocks clk]
+set_max_delay 5 -ignore_clock_latency -from [get_pins buf1/Z] -to [get_pins reg1/D]
+set ov_sdc [make_result_file search_clock_latency_incr_ov.sdc]
+set stream [open $ov_sdc "w"]
+puts $stream {set_input_delay -clock clk -reference_pin [get_pins reg1/CK] 0.5 [get_pins buf1/Z]}
+close $stream
+define_analysis_corner ov_c -liberty NangateOpenCellLibrary -sdc [list $ov_sdc]
+define_scene ov_s -analysis_corner ov_c
+set_scene ov_s
+puts "ov_before buf1/Z=[get_property [get_pins buf1/Z] slack_max] reg1/D=[get_property [get_pins reg1/D] slack_max]"
+set_clock_latency 0.25 [get_pins reg1/CK]
+set incr [snapshot_timing]
+puts "ov_after buf1/Z=[get_property [get_pins buf1/Z] slack_max] reg1/D=[get_property [get_pins reg1/D] slack_max]"
+sta::find_timing -full_update
+set full [snapshot_timing]
+if { $incr eq $full } {
+  puts "PASS: overlay set_input_delay -reference_pin fallback"
+} else {
+  puts "FAIL: overlay set_input_delay -reference_pin fallback"
+  foreach a $incr b $full {
+    if { $a ne $b } {
+      puts "  incr: $a"
+      puts "  full: $b"
+    }
+  }
+}

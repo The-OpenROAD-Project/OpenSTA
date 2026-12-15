@@ -207,6 +207,9 @@ public:
   EvalPred *evalPred() const { return eval_pred_; }
   Tag *tag(TagIndex index) const;
   TagIndex tagCount() const;
+  // OpenROAD fork: monotonic tag watermark and full-search baseline.
+  TagIndex tagNext() const { return tag_next_; }
+  TagIndex fullSearchTagNext() const { return full_search_tag_next_; }
   TagGroupIndex tagGroupCount() const;
   void reportTagGroups() const;
   void reportPathCountHistogram() const;
@@ -643,6 +646,8 @@ protected:
   TagSet *tag_set_;
   std::vector<Tag **> tags_prev_;
   TagIndex tag_next_{0};
+  // OpenROAD fork: tag_next_ recorded after the last full arrival search.
+  TagIndex full_search_tag_next_{0};
   std::mutex tag_lock_;
 
   // Capacity of tag_groups_.

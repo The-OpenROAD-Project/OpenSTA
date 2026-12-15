@@ -2,6 +2,17 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/14
+
+Added `Sdc::haveInputDelayRefPins()` and `Sdc::haveOutputDelayRefPins()` to report
+whether any `set_input_delay -reference_pin` or `set_output_delay -reference_pin`
+has been added to an `Sdc`. Both flags stay true after removing the delay until
+`Sdc::clear()`.
+
+Added `Search::tagNext()` and `Search::fullSearchTagNext()` to report the current
+monotonic tag watermark and the watermark recorded after the last full arrival
+search.
+
 ## 2026/06/22
 
 `Liberty::hasSequentials` has been renamed `isSequential`.
