@@ -1091,6 +1091,18 @@ LibertyCell::setIsIsolationCell(bool is_isolation_cell)
   is_isolation_cell_ = is_isolation_cell;
 }
 
+bool
+LibertyCell::isRetentionCell() const
+{
+  return !retention_cell_.empty();
+}
+
+void
+LibertyCell::setRetentionCell(std::string_view retention_cell)
+{
+  retention_cell_ = retention_cell;
+}
+
 void
 LibertyCell::setAlwaysOn(bool always_on)
 {
