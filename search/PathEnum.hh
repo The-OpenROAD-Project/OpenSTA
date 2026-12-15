@@ -92,6 +92,8 @@ private:
                    Path *after_div,
                    const Edge *div_edge,
                    const TimingArc *div_arc);
+  void reportNextPath(Vertex *vertex,
+                      Diversion *div);
   void reportDiversionPath(Diversion *div);
   void pruneDiversionQueue();
   void findNext();

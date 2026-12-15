@@ -73,15 +73,12 @@ public:
             Edge *div_edge,
             TimingArc *div_arc,
             const Slack &slack);
-  [[nodiscard]] PathEnd *pathEnd() const { return path_end_; }
+  PathEnd *pathEnd() const { return path_end_; }
   PathEnd *ensureMaterialized(PathEnum *path_enum);
-  [[nodiscard]] Vertex *endpointVertex(const StaState *sta) const
-  {
-    return (path_end_ ? path_end_ : parent_end_)->vertex(sta);
-  }
-  [[nodiscard]] Path *divPath() const { return after_div_; }
-  [[nodiscard]] bool isUnconstrained() const { return is_unconstrained_; }
-  [[nodiscard]] const Slack &slack() const { return slack_; }
+  Vertex *endpointVertex(const StaState *sta) const;
+  Path *divPath() const { return after_div_; }
+  bool isUnconstrained() const { return is_unconstrained_; }
+  const Slack &slack() const { return slack_; }
 
 private:
   PathEnd *path_end_;
@@ -129,15 +126,25 @@ PathEnd *
 Diversion::ensureMaterialized(PathEnum *path_enum)
 {
   if (path_end_ == nullptr) {
-    Path *div_path = nullptr;
-    Path *after_div_copy = nullptr;
-    path_enum->makeDivertedPath(parent_end_->path(), before_div_, after_div_,
-                                div_edge_, div_arc_, div_path, after_div_copy);
-    path_end_ = parent_end_->copy();
-    path_end_->setPath(div_path);
-    after_div_ = after_div_copy;
+    if (path_enum == nullptr)
+      criticalError(281, "null PathEnum for lazy diversion");
+    else {
+      Path *div_path = nullptr;
+      Path *after_div_copy = nullptr;
+      path_enum->makeDivertedPath(parent_end_->path(), before_div_, after_div_,
+                                  div_edge_, div_arc_, div_path, after_div_copy);
+      path_end_ = parent_end_->copy();
+      path_end_->setPath(div_path);
+      after_div_ = after_div_copy;
+    }
   }
   return path_end_;
+}
+
+Vertex *
+Diversion::endpointVertex(const StaState *sta) const
+{
+  return (path_end_ ? path_end_ : parent_end_)->vertex(sta);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -273,14 +280,7 @@ PathEnum::findNext()
 
     if (path_counts_[vertex] <= endpoint_path_count_) {
       PathEnd *path_end = div->ensureMaterialized(this);
-      if (debug_->check("path_enum", 2)) {
-        Path *path = path_end->path();
-        report_->report("path_enum: next path {} {} delay {} slack {}",
-                        path_counts_[vertex], path->to_string(this),
-                        delayAsString(path_end->dataArrivalTime(this), this),
-                        delayAsString(path_end->slack(this), this));
-        reportDiversionPath(div);
-      }
+      reportNextPath(vertex, div);
       // Add diversions for all arcs converging on the path up to the
       // diversion.
       makeDiversions(path_end, div->divPath());
@@ -292,19 +292,26 @@ PathEnum::findNext()
     else {
       // We have endpoint_path_count paths for this endpoint,
       // so we are done with it. Only materialize when debug logging needs it.
-      if (debug_->check("path_enum", 2)) {
-        PathEnd *path_end = div->ensureMaterialized(this);
-        Path *path = path_end->path();
-        report_->report("path_enum: next path {} {} delay {} slack {}",
-                        path_counts_[vertex], path->to_string(this),
-                        delayAsString(path_end->dataArrivalTime(this), this),
-                        delayAsString(path_end->slack(this), this));
-        reportDiversionPath(div);
-      }
+      reportNextPath(vertex, div);
       debugPrint(debug_, "path_enum", 1, "endpoint_path_count reached for {}",
                  vertex->to_string(this));
       deleteDiversionPathEnd(div);
     }
+  }
+}
+
+void
+PathEnum::reportNextPath(Vertex *vertex,
+                         Diversion *div)
+{
+  if (debug_->check("path_enum", 2)) {
+    PathEnd *path_end = div->ensureMaterialized(this);
+    Path *path = path_end->path();
+    report_->report("path_enum: next path {} {} delay {} slack {}",
+                    path_counts_[vertex], path->to_string(this),
+                    delayAsString(path_end->dataArrivalTime(this), this),
+                    delayAsString(path_end->slack(this), this));
+    reportDiversionPath(div);
   }
 }
 
@@ -617,6 +624,7 @@ PathEnumFaninVisitor::visitFromToPath(const Pin *,
           : delayDiff(arrival, parent_required_, this);
       if (owned_parent_end_ == nullptr)
         owned_parent_end_ = path_enum_->saveParentEnd(path_end_);
+      reportDiversion(edge, arc, from_path);
       Diversion *div = new Diversion(owned_parent_end_, before_div_,
                                      from_path, edge, arc, div_slack);
       path_enum_->insert(div);
@@ -814,7 +822,6 @@ PathEnum::makeDiversions(PathEnd *path_end,
     TimingArc *prev_arc = path->prevArc(this);
     const bool can_lazy_end =
         !unique_edges_
-        && !debug_->check("path_enum", 3)
         && !path_end->path()->tag(this)->isClock()
         && ((path_end->isCheck() && !path_end->isLatchCheck())
             || path_end->isOutputDelay()
