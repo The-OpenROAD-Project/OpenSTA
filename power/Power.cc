@@ -26,22 +26,28 @@
 
 #include <algorithm>  // max
 #include <array>
+#include <atomic>
 #include <cmath>      // abs
 #include <cstddef>
 #include <cstdlib>
+#include <exception>
 #include <functional>
 #include <limits>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "Bdd.hh"
 #include "Bfs.hh"
 #include "ClkNetwork.hh"
 #include "Clock.hh"
 #include "ContainerHelpers.hh"
 #include "Debug.hh"
 #include "Delay.hh"
+#include "DispatchQueue.hh"
 #include "EnumNameMap.hh"
 #include "Error.hh"
 #include "FuncExpr.hh"
@@ -911,27 +917,29 @@ float
 Power::evalDiffDuty(FuncExpr *expr,
                     LibertyPort *from_port,
                     FuncExpr *when,
-                    const Instance *inst)
+                    const Instance *inst,
+                    Bdd *bdd_mgr)
 {
-  DdNode *bdd = bdd_.funcBdd(expr);
-  DdNode *var_node = bdd_.findNode(from_port);
+  Bdd &mgr = bdd_mgr ? *bdd_mgr : bdd_;
+  DdNode *bdd = mgr.funcBdd(expr);
+  DdNode *var_node = mgr.findNode(from_port);
   unsigned var_index = Cudd_NodeReadIndex(var_node);
-  DdNode *diff = Cudd_bddBooleanDiff(bdd_.cuddMgr(), bdd, var_index);
+  DdNode *diff = Cudd_bddBooleanDiff(mgr.cuddMgr(), bdd, var_index);
   Cudd_Ref(diff);
   // Weight state dependent internal power groups by P(when).
   if (when) {
-    DdNode *when_bdd = whenBdd(when, inst);
-    DdNode *diff_when = Cudd_bddAnd(bdd_.cuddMgr(), diff, when_bdd);
+    DdNode *when_bdd = whenBdd(when, inst, &mgr);
+    DdNode *diff_when = Cudd_bddAnd(mgr.cuddMgr(), diff, when_bdd);
     Cudd_Ref(diff_when);
-    Cudd_RecursiveDeref(bdd_.cuddMgr(), when_bdd);
-    Cudd_RecursiveDeref(bdd_.cuddMgr(), diff);
+    Cudd_RecursiveDeref(mgr.cuddMgr(), when_bdd);
+    Cudd_RecursiveDeref(mgr.cuddMgr(), diff);
     diff = diff_when;
   }
-  float duty = evalBddDuty(diff, inst);
+  float duty = evalBddDuty(diff, inst, &mgr);
 
-  Cudd_RecursiveDeref(bdd_.cuddMgr(), diff);
-  Cudd_RecursiveDeref(bdd_.cuddMgr(), bdd);
-  bdd_.clearVarMap();
+  Cudd_RecursiveDeref(mgr.cuddMgr(), diff);
+  Cudd_RecursiveDeref(mgr.cuddMgr(), bdd);
+  mgr.clearVarMap();
   return duty;
 }
 
@@ -939,22 +947,24 @@ Power::evalDiffDuty(FuncExpr *expr,
 // https://stackoverflow.com/questions/63326728/cudd-printminterm-accessing-the-individual-minterms-in-the-sum-of-products
 float
 Power::evalBddDuty(DdNode *bdd,
-                   const Instance *inst)
+                   const Instance *inst,
+                   Bdd *bdd_mgr)
 {
+  Bdd &mgr = bdd_mgr ? *bdd_mgr : bdd_;
   if (Cudd_IsConstant(bdd)) {
-    if (bdd == Cudd_ReadOne(bdd_.cuddMgr()))
+    if (bdd == Cudd_ReadOne(mgr.cuddMgr()))
       return 1.0;
-    else if (bdd == Cudd_ReadLogicZero(bdd_.cuddMgr()))
+    else if (bdd == Cudd_ReadLogicZero(mgr.cuddMgr()))
       return 0.0;
     else
       criticalError(2400, "unknown cudd constant");
   }
   else {
-    float duty0 = evalBddDuty(Cudd_E(bdd), inst);
-    float duty1 = evalBddDuty(Cudd_T(bdd), inst);
+    float duty0 = evalBddDuty(Cudd_E(bdd), inst, &mgr);
+    float duty1 = evalBddDuty(Cudd_T(bdd), inst, &mgr);
     unsigned int index = Cudd_NodeReadIndex(bdd);
-    int var_index = Cudd_ReadPerm(bdd_.cuddMgr(), index);
-    const LibertyPort *port = bdd_.varIndexPort(var_index);
+    int var_index = Cudd_ReadPerm(mgr.cuddMgr(), index);
+    const LibertyPort *port = mgr.varIndexPort(var_index);
     // Expand internal (IQ) variables too; returning their duty ignored the
     // cofactors and complement (e.g. "!IQ").
     float var_duty;
@@ -1709,29 +1719,112 @@ void
 Power::findInstPowers()
 {
   Stats stats(debug_, report_);
+  const bool parallel = thread_count_ > 1 && dispatch_queue_;
+  std::vector<std::pair<const Instance*, LibertyCell*>> insts;
+  std::vector<size_t> cap_offsets;
+  std::vector<float> load_caps;
+  const MinMax *min_max = MinMax::max();
   LeafInstanceIterator *inst_iter = network_->leafInstanceIterator();
   while (inst_iter->hasNext()) {
     Instance *inst = inst_iter->next();
-    LibertyCell *cell = network_->libertyCell(inst);
-    if (cell) {
-      PowerResult inst_power = power(inst, cell, scene_);
-      instance_powers_[inst] = inst_power;
+    if (LibertyCell *cell = network_->libertyCell(inst)) {
+      if (parallel) {
+        cap_offsets.push_back(load_caps.size());
+        insts.emplace_back(inst, cell);
+        std::unique_ptr<InstancePinIterator> pin_iter(
+            network_->pinIterator(inst));
+        while (pin_iter->hasNext()) {
+          const Pin *pin = pin_iter->next();
+          const LibertyPort *port = network_->libertyPort(pin);
+          if (port && port->direction()->isAnyOutput()) {
+            load_caps.push_back(
+                graph_delay_calc_->loadCap(pin, scene_, min_max));
+          }
+        }
+      }
+      else {
+        instance_powers_[inst] = power(inst, cell, scene_);
+      }
     }
   }
   delete inst_iter;
+
+  if (parallel) {
+    constexpr size_t kChunkSize = 256;
+    const size_t num_chunks = (insts.size() + kChunkSize - 1) / kChunkSize;
+    if (num_chunks <= 1) {
+      for (size_t i = 0; i < insts.size(); ++i) {
+        instance_powers_[insts[i].first] =
+            power(insts[i].first,
+                  insts[i].second,
+                  scene_,
+                  load_caps.data() + cap_offsets[i]);
+      }
+    }
+    else {
+      std::vector<PowerResult> results(insts.size());
+      const size_t workers = std::min(
+          num_chunks,
+          std::max<size_t>(1, dispatch_queue_->getThreadCount()));
+      std::atomic<size_t> next_chunk{0};
+      std::mutex bdd_init_mutex;
+      std::exception_ptr worker_exception;
+      std::mutex exception_mutex;
+      for (size_t w = 0; w < workers; ++w) {
+        dispatch_queue_->dispatch([&](int) {
+          try {
+            std::unique_ptr<Bdd> worker_bdd;
+            size_t chunk;
+            while ((chunk = next_chunk.fetch_add(1, std::memory_order_relaxed))
+                   < num_chunks) {
+              if (!worker_bdd) {
+                // Cudd_Init writes CUDD's global MMoutOfMemory callback.
+                std::scoped_lock lock(bdd_init_mutex);
+                worker_bdd = std::make_unique<Bdd>(this);
+              }
+              const size_t from = chunk * kChunkSize;
+              const size_t to = std::min(from + kChunkSize, insts.size());
+              for (size_t i = from; i < to; ++i) {
+                results[i] = power(insts[i].first,
+                                   insts[i].second,
+                                   scene_,
+                                   load_caps.data() + cap_offsets[i],
+                                   worker_bdd.get());
+              }
+            }
+          }
+          catch (...) {
+            std::scoped_lock lock(exception_mutex);
+            if (!worker_exception) {
+              worker_exception = std::current_exception();
+            }
+          }
+        });
+      }
+      dispatch_queue_->finishTasks();
+      if (worker_exception) {
+        std::rethrow_exception(worker_exception);
+      }
+      for (size_t i = 0; i < insts.size(); ++i) {
+        instance_powers_[insts[i].first] = results[i];
+      }
+    }
+  }
   stats.report("Find power");
 }
 
 PowerResult
 Power::power(const Instance *inst,
              LibertyCell *cell,
-             const Scene *scene)
+             const Scene *scene,
+             const float *out_caps,
+             Bdd *bdd_mgr)
 {
   debugPrint(debug_, "power", 2, "find power {}", sdc_network_->pathName(inst));
   PowerResult result;
-  findInternalPower(inst, cell, scene, result);
-  findSwitchingPower(inst, cell, scene, result);
-  findLeakagePower(inst, cell, scene, result);
+  findInternalPower(inst, cell, scene, result, out_caps, bdd_mgr);
+  findSwitchingPower(inst, cell, scene, result, out_caps);
+  findLeakagePower(inst, cell, scene, result, bdd_mgr);
   return result;
 }
 
@@ -1757,23 +1850,29 @@ Power::findInternalPower(const Instance *inst,
                          LibertyCell *cell,
                          const Scene *scene,
                          // Return values.
-                         PowerResult &result)
+                         PowerResult &result,
+                         const float *out_caps,
+                         Bdd *bdd_mgr)
 {
+  size_t out_idx = 0;
   InstancePinIterator *pin_iter = network_->pinIterator(inst);
   while (pin_iter->hasNext()) {
     const Pin *to_pin = pin_iter->next();
     LibertyPort *to_port = network_->libertyPort(to_pin);
     if (to_port) {
-      float load_cap = to_port->direction()->isAnyOutput()
-          ? graph_delay_calc_->loadCap(to_pin, scene, MinMax::max())
-          : 0.0;
+      float load_cap = 0.0;
+      if (to_port->direction()->isAnyOutput()) {
+        load_cap = out_caps
+            ? out_caps[out_idx++]
+            : graph_delay_calc_->loadCap(to_pin, scene, MinMax::max());
+      }
       PwrActivity activity = findActivity(to_pin);
       if (to_port->direction()->isAnyOutput())
         findOutputInternalPower(to_port, inst, cell, activity, load_cap, scene,
-                                result);
+                                result, bdd_mgr);
       if (to_port->direction()->isAnyInput())
         findInputInternalPower(to_pin, to_port, inst, cell, activity, load_cap,
-                               scene, result);
+                               scene, result, bdd_mgr);
     }
   }
   delete pin_iter;
@@ -1788,7 +1887,8 @@ Power::findInputInternalPower(const Pin *pin,
                               float load_cap,
                               const Scene *scene,
                               // Return values.
-                              PowerResult &result)
+                              PowerResult &result,
+                              Bdd *bdd_mgr)
 {
   const MinMax *min_max = MinMax::max();
   LibertyCell *scene_cell = cell->sceneCell(scene, min_max);
@@ -1822,7 +1922,7 @@ Power::findInputInternalPower(const Pin *pin,
         FuncExpr *when = pwr->when();
         // Weight each group by P(when).
         if (when)
-          duty = whenDuty(when, inst);
+          duty = whenDuty(when, inst, bdd_mgr);
         float port_internal = energy * duty * activity.density();
         debugPrint(debug_, "power", 2, " {} {}  {:.2f}  {:.2f} {:9.2e} {:9.2e} {}",
                    port->name(), when ? when->to_string() : "",
@@ -1870,7 +1970,8 @@ Power::findOutputInternalPower(const LibertyPort *to_port,
                                float load_cap,
                                const Scene *scene,
                                // Return values.
-                               PowerResult &result)
+                               PowerResult &result,
+                               Bdd *bdd_mgr)
 {
   debugPrint(debug_, "power", 2, "internal output {}/{} cap {}",
              network_->pathName(inst), to_port->name(),
@@ -1887,7 +1988,7 @@ Power::findOutputInternalPower(const LibertyPort *to_port,
     if (from_scene_port) {
       const Pin *from_pin = findLinkPin(inst, from_scene_port);
       float from_density = findActivity(from_pin).density();
-      float duty = findInputDuty(inst, func, pwr);
+      float duty = findInputDuty(inst, func, pwr, bdd_mgr);
       LibertyPort *related_pg_pin = pwr->relatedPgPin();
       // Note related_pg_pin may be null.
       pg_duty_sum[related_pg_pin] += from_density * duty;
@@ -1900,7 +2001,7 @@ Power::findOutputInternalPower(const LibertyPort *to_port,
   for (const InternalPower *pwr : scene_cell->internalPowers(to_scene_port)) {
     FuncExpr *when = pwr->when();
     LibertyPort *related_pg_pin = pwr->relatedPgPin();
-    float duty = findInputDuty(inst, func, pwr);
+    float duty = findInputDuty(inst, func, pwr, bdd_mgr);
     Vertex *from_vertex = nullptr;
     bool positive_unate = true;
     const LibertyPort *from_scene_port = pwr->relatedPort();
@@ -1950,7 +2051,8 @@ Power::findOutputInternalPower(const LibertyPort *to_port,
 float
 Power::findInputDuty(const Instance *inst,
                      FuncExpr *func,
-                     const InternalPower *pwr)
+                     const InternalPower *pwr,
+                     Bdd *bdd_mgr)
 {
   const LibertyPort *from_scene_port = pwr->relatedPort();
   if (from_scene_port) {
@@ -1961,11 +2063,11 @@ Power::findInputDuty(const Instance *inst,
       FuncExpr *when = pwr->when();
       Vertex *from_vertex = graph_->pinLoadVertex(from_pin);
       if (func && func->hasPort(from_port)) {
-        float duty = evalDiffDuty(func, from_port, when, inst);
+        float duty = evalDiffDuty(func, from_port, when, inst, bdd_mgr);
         return duty;
       }
       else if (when)
-        return whenDuty(when, inst);
+        return whenDuty(when, inst, bdd_mgr);
       else if (scene_->mode()->clkNetwork()->isClock(from_vertex->pin()))
         return 0.5;
       return 0.5;
@@ -2012,19 +2114,21 @@ Power::findSwitchingPower(const Instance *inst,
                           LibertyCell *cell,
                           const Scene *scene,
                           // Return values.
-                          PowerResult &result)
+                          PowerResult &result,
+                          const float *out_caps)
 {
   LibertyCell *scene_cell = cell->sceneCell(scene, MinMax::max());
+  size_t out_idx = 0;
   InstancePinIterator *pin_iter = network_->pinIterator(inst);
   while (pin_iter->hasNext()) {
     const Pin *to_pin = pin_iter->next();
     const LibertyPort *to_port = network_->libertyPort(to_pin);
     if (to_port) {
-      float load_cap = to_port->direction()->isAnyOutput()
-          ? graph_delay_calc_->loadCap(to_pin, scene, MinMax::max())
-          : 0.0;
       PwrActivity activity = findActivity(to_pin);
       if (to_port->direction()->isAnyOutput()) {
+        float load_cap = out_caps
+            ? out_caps[out_idx++]
+            : graph_delay_calc_->loadCap(to_pin, scene, MinMax::max());
         float volt = portVoltage(scene_cell, to_port, scene, MinMax::max());
         float switching = .5 * load_cap * volt * volt * activity.density();
         debugPrint(debug_, "power", 2,
@@ -2059,21 +2163,25 @@ funcHasInternalPort(const FuncExpr *expr)
 
 float
 Power::whenDuty(FuncExpr *when,
-                const Instance *inst)
+                const Instance *inst,
+                Bdd *bdd_mgr)
 {
-  DdNode *bdd = whenBdd(when, inst);
-  float duty = evalBddDuty(bdd, inst);
-  Cudd_RecursiveDeref(bdd_.cuddMgr(), bdd);
-  bdd_.clearVarMap();
+  Bdd &mgr = bdd_mgr ? *bdd_mgr : bdd_;
+  DdNode *bdd = whenBdd(when, inst, &mgr);
+  float duty = evalBddDuty(bdd, inst, &mgr);
+  Cudd_RecursiveDeref(mgr.cuddMgr(), bdd);
+  mgr.clearVarMap();
   return duty;
 }
 
 DdNode *
 Power::whenBdd(FuncExpr *when,
-               const Instance *inst)
+               const Instance *inst,
+               Bdd *bdd_mgr)
 {
-  DdManager *cudd_mgr = bdd_.cuddMgr();
-  DdNode *bdd = bdd_.funcBdd(when);
+  Bdd &mgr = bdd_mgr ? *bdd_mgr : bdd_;
+  DdManager *cudd_mgr = mgr.cuddMgr();
+  DdNode *bdd = mgr.funcBdd(when);
   const Sim *sim = scene_->mode()->sim();
   // Combinational outputs only: sequential outputs (Q = IQ) keep the pin
   // activity, which may be annotated. Outputs held constant (case analysis)
@@ -2103,12 +2211,12 @@ Power::whenBdd(FuncExpr *when,
     changed = false;
     passes--;
     std::vector<std::pair<const LibertyPort *, DdNode *>> port_vars(
-      bdd_.portVarMap().begin(), bdd_.portVarMap().end());
+      mgr.portVarMap().begin(), mgr.portVarMap().end());
     int *support = Cudd_SupportIndex(cudd_mgr, bdd);
     for (const auto &[port, var_node] : port_vars) {
       unsigned var_index = Cudd_NodeReadIndex(var_node);
       if (support && support[var_index] && canSubstitute(port)) {
-        DdNode *func_bdd = bdd_.funcBdd(port->function());
+        DdNode *func_bdd = mgr.funcBdd(port->function());
         DdNode *composed = Cudd_bddCompose(cudd_mgr, bdd, func_bdd,
                                            var_index);
         Cudd_Ref(composed);
@@ -2142,7 +2250,8 @@ Power::findLeakagePower(const Instance *inst,
                         LibertyCell *cell,
                         const Scene *scene,
                         // Return values.
-                        PowerResult &result)
+                        PowerResult &result,
+                        Bdd *bdd_mgr)
 {
   LibertyCell *scene_cell = cell->sceneCell(scene, MinMax::max());
   std::map<LibertyPort *, LeakageSummary> leakage_summaries;
@@ -2155,7 +2264,7 @@ Power::findLeakagePower(const Instance *inst,
       float leakage = pwr.power();
       FuncExpr *when = pwr.when();
       if (when) {
-        LogicValue when_value = sim->evalExpr(when, inst);
+        LogicValue when_value = sim->evalExpr(when, inst, bdd_mgr);
         if (when_value == LogicValue::one) {
           debugPrint(debug_, "power", 2, "leakage {}/{} {}=1 {:.3e}",
                      cell->name(),
@@ -2166,7 +2275,7 @@ Power::findLeakagePower(const Instance *inst,
           sum.cond_true_exists = true;
         }
         else {
-          float cond_duty = whenDuty(when, inst);
+          float cond_duty = whenDuty(when, inst, bdd_mgr);
           debugPrint(debug_, "power", 2, "leakage {} {} {} {:.3e} * {:.2f}",
                      cell->name(),
                      pg_name,

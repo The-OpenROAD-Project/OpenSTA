@@ -13,6 +13,15 @@ Added `Search::tagNext()` and `Search::fullSearchTagNext()` to report the curren
 monotonic tag watermark and the watermark recorded after the last full arrival
 search.
 
+`InputDelaysPinMap` and `OutputDelaysPinMap` (returned by
+`Sdc::inputDelayPinMap()` and `Sdc::outputDelaysPinMap()`) now use
+`std::unordered_map` instead of `std::map`.
+
+## 2026/12/04
+
+`Sim::evalExpr` accepts an optional `Bdd *bdd_mgr = nullptr` parameter for
+caller-owned BDD evaluation without locking `Sim::bdd_lock_`.
+
 ## 2026/06/22
 
 `Liberty::hasSequentials` has been renamed `isSequential`.

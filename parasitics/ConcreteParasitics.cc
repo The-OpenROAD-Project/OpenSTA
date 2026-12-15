@@ -986,7 +986,7 @@ ConcreteParasitics::makePiElmore(const Pin *drvr_pin,
     MinMaxRiseFallParasitics &parasitics = itr->second;
     ConcreteParasitic *parasitic = parasitics[mm_rf_index];
     if (parasitic && parasitic->isPiElmore()) {
-      pi_elmore = dynamic_cast<ConcretePiElmore*>(parasitic);
+      pi_elmore = static_cast<ConcretePiElmore*>(parasitic);
       pi_elmore->setPiModel(c2, rpi, c1);
       pi_elmore->loads().clear();
     }
@@ -1101,8 +1101,8 @@ ConcreteParasitics::makePiPoleResidue(const Pin *drvr_pin,
   if (itr != drvr_parasitic_map_.end()) {
     MinMaxRiseFallParasitics &parasitics = itr->second;
     ConcreteParasitic *parasitic = parasitics[mm_rf_index];
-    if (parasitic && parasitic->isPoleResidue()) {
-      pi_pole_residue = dynamic_cast<ConcretePiPoleResidue*>(parasitic);
+    if (parasitic && parasitic->isPiPoleResidue()) {
+      pi_pole_residue = static_cast<ConcretePiPoleResidue*>(parasitic);
       pi_pole_residue->setPiModel(c2, rpi, c1);
       pi_pole_residue->loadResidues().clear();
     }

@@ -1,0 +1,22 @@
+# OpenSTA code owners
+#
+# Order matters: later rules override earlier ones for the same path.
+# The '*' fallback applies to anything not matched by a more specific rule.
+#
+# Default owner for everything not otherwise mentioned
+*               @The-OpenROAD-Project/openroad-sta
+
+# GitHub automation
+/.github/                         @The-OpenROAD-Project/openroad-devops
+
+# Bazel build system, shared with the build maintainers
+/BUILD.bazel                      @The-OpenROAD-Project/openroad-devops @The-OpenROAD-Project/openroad-maintainers
+/MODULE.bazel                     @The-OpenROAD-Project/openroad-devops @The-OpenROAD-Project/openroad-maintainers
+/MODULE.bazel.lock                @The-OpenROAD-Project/openroad-devops @The-OpenROAD-Project/openroad-maintainers
+/.bazelrc                         @The-OpenROAD-Project/openroad-devops @The-OpenROAD-Project/openroad-maintainers
+/.bazelversion                    @The-OpenROAD-Project/openroad-devops @The-OpenROAD-Project/openroad-maintainers
+/.bazelignore                     @The-OpenROAD-Project/openroad-devops @The-OpenROAD-Project/openroad-maintainers
+/.bant-macros                     @The-OpenROAD-Project/openroad-devops @The-OpenROAD-Project/openroad-maintainers
+/.buildifier.json                 @The-OpenROAD-Project/openroad-devops @The-OpenROAD-Project/openroad-maintainers
+/bazel/                           @The-OpenROAD-Project/openroad-devops @The-OpenROAD-Project/openroad-maintainers
+/tools/                           @The-OpenROAD-Project/openroad-devops @The-OpenROAD-Project/openroad-maintainers

@@ -53,17 +53,24 @@
 // copies driver activity to the loads.
 
 #include <algorithm>
+#include <barrier>
 #include <bit>
 #include <cmath>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
 #include <map>
+#include <thread>
 #include <unordered_map>
 #include <utility>
 #include <vector>
+#ifdef __linux__
+#include <sched.h>
+#endif
 
 #include "ClkNetwork.hh"
 #include "Clock.hh"
+#include "DispatchQueue.hh"
 #include "Error.hh"
 #include "FuncExpr.hh"
 #include "Liberty.hh"
@@ -163,45 +170,100 @@ struct SimSource
   float fall;  // P(1 -> 0) per cycle
 };
 
+struct BernoulliSpec
+{
+  uint64_t bits = 0;
+  uint8_t start = 0;
+  uint8_t end = 0;
+  bool all_ones = false;
+  int steps() const { return end - start; }
+};
+
+// Each bit is 1 with probability prob: 16 bit resolution, 32 bits below
+// 1/256 so that rare sources (resets, mode bits) are not rounded away.
+static BernoulliSpec
+makeBernoulliSpec(float prob)
+{
+  BernoulliSpec spec;
+  if (prob > 0.0F) {
+    uint8_t res = prob < 1.0F / 256.0F ? 32 : 16;
+    uint64_t scale = static_cast<uint64_t>(1) << res;
+    uint64_t bits = prob < 1.0F
+      ? static_cast<uint64_t>(
+          std::round(static_cast<double>(prob) * static_cast<double>(scale)))
+      : scale;
+    if (bits >= scale)
+      spec.all_ones = true;
+    else if (bits > 0) {
+      spec.bits = bits;
+      spec.start = static_cast<uint8_t>(std::countr_zero(bits));
+      spec.end = res;
+    }
+  }
+  return spec;
+}
+
+struct ActiveSource
+{
+  int signal;
+  BernoulliSpec rise;
+  BernoulliSpec fall;
+  // RNG steps before this source in a cycle; word w uses offset
+  // rng_offset + w * (rise.steps() + fall.steps()), drawing rise then fall.
+  uint64_t rng_offset;
+};
+
 class SimRng
 {
 public:
+  static constexpr uint64_t kStep = 0x9e3779b97f4a7c15ULL;
+
   explicit SimRng(uint64_t seed) : state_(seed) {}
   Word
   next()
   {
     // splitmix64
-    uint64_t z = (state_ += 0x9e3779b97f4a7c15ULL);
+    uint64_t z = (state_ += kStep);
     z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
     z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
     return z ^ (z >> 31);
   }
-  // Each bit is 1 with probability prob: 16 bit resolution, 32 bits below
-  // 1/256 so that rare sources (resets, mode bits) are not rounded away.
+  void advance(uint64_t steps) { state_ += steps * kStep; }
+  SimRng advanced(uint64_t steps) const { return SimRng(state_ + steps * kStep); }
+  Word bernoulli(float prob) { return bernoulli(makeBernoulliSpec(prob)); }
   Word
-  bernoulli(float prob)
+  bernoulli(const BernoulliSpec &spec)
   {
-    if (prob <= 0.0)
-      return 0;
-    if (prob >= 1.0)
-      return ~Word(0);
-    int resolution = prob < 1.0F / 256.0F ? 32 : 16;
-    uint64_t bits = static_cast<uint64_t>(std::round(
-      static_cast<double>(prob) * (uint64_t(1) << resolution)));
-    if (bits == 0)
-      return 0;
-    if (bits >= (uint64_t(1) << resolution))
-      return ~Word(0);
-    // Bits below the lowest set bit only AND into zero.
     Word word = 0;
-    for (int i = std::countr_zero(bits); i < resolution; i++)
-      word = ((bits >> i) & 1) ? (word | next()) : (word & next());
+    if (spec.start < spec.end) {
+      // Bits below the lowest set bit only AND into zero.
+      for (uint8_t i = spec.start; i < spec.end; i++)
+        word = ((spec.bits >> i) & 1) ? (word | next()) : (word & next());
+    }
+    else if (spec.all_ones)
+      word = ~static_cast<Word>(0);
     return word;
   }
 
 private:
   uint64_t state_;
 };
+
+size_t
+availableCpuCount()
+{
+#ifdef __linux__
+  cpu_set_t cpu_set;
+  CPU_ZERO(&cpu_set);
+  if (sched_getaffinity(0, sizeof(cpu_set), &cpu_set) == 0) {
+    int count = CPU_COUNT(&cpu_set);
+    if (count > 0)
+      return static_cast<size_t>(count);
+  }
+#endif
+  unsigned int hw = std::thread::hardware_concurrency();
+  return hw > 0 ? static_cast<size_t>(hw) : 1;
+}
 
 }  // namespace
 
@@ -276,6 +338,21 @@ private:
                  const std::vector<int> &sig_perm,
                  const std::vector<int> &state_perm);
   void renumberSignals(const std::vector<int> &sig_perm);
+  size_t simThreadCount() const;
+  std::vector<size_t> sourceSplits(size_t num_threads) const;
+  std::vector<size_t> signalSplits(size_t num_threads) const;
+  template <int W>
+  void copyPrev(size_t s_lo,
+                size_t s_hi);
+  template <int W>
+  void updateSources(size_t src_lo,
+                     size_t src_hi,
+                     const SimRng &cycle_rng);
+  template <int W>
+  void updateClocks(bool high);
+  template <int W>
+  void countSignals(size_t s_lo,
+                    size_t s_hi);
   template <int W>
   void runTape(const std::vector<TapeInstr> &tape);
   template <int W>
@@ -317,6 +394,8 @@ private:
   std::vector<SimNode> nodes_;
   std::vector<int> order_;
   std::vector<SimSource> sources_;
+  std::vector<ActiveSource> active_sources_;
+  uint64_t rng_steps_per_cycle_ = 0;
   // Full mode: signals that follow the clock phases, and whether they
   // rise in the second phase.
   std::vector<int> clock_signals_;
@@ -912,13 +991,30 @@ ActivitySim::allocateLanes()
   stack_.assign((max_stack_ + 2) * words_, 0);
   toggles_.assign(signal_count, 0);
   ones_.assign(signal_count, 0);
+  active_sources_.clear();
+  active_sources_.reserve(sources_.size());
+  uint64_t rng_offset = 0;
   for (const SimSource &source : sources_) {
     Word *value = sig(source.signal);
     int8_t forced = forced_[source.signal];
     for (int w = 0; w < words_; w++)
       value[w] = forced >= 0 ? (forced ? ~Word(0) : Word(0))
                              : rng_.bernoulli(source.duty);
+    if (forced < 0) {
+      BernoulliSpec rise = makeBernoulliSpec(source.rise);
+      BernoulliSpec fall = makeBernoulliSpec(source.fall);
+      if (rise.steps() > 0 || fall.steps() > 0 || rise.all_ones
+          || fall.all_ones) {
+        active_sources_.push_back({.signal = source.signal,
+                                   .rise = rise,
+                                   .fall = fall,
+                                   .rng_offset = rng_offset});
+        rng_offset += static_cast<uint64_t>(words_)
+          * (rise.steps() + fall.steps());
+      }
+    }
   }
+  rng_steps_per_cycle_ = rng_offset;
 }
 
 void
@@ -1438,6 +1534,126 @@ ActivitySim::runTape(const std::vector<TapeInstr> &tape)
   }
 }
 
+size_t
+ActivitySim::simThreadCount() const
+{
+  size_t signal_count = signal_drvr_.size();
+  DispatchQueue *queue = power_->dispatch_queue_;
+  if (!queue || power_->thread_count_ <= 1 || queue->getThreadCount() == 0
+      || (active_sources_.size() < 64 && signal_count < 512))
+    return 1;
+  size_t work_threads = std::max(active_sources_.size() / 8,
+                                 signal_count / 256);
+  // Cap workers by usable CPUs and work size so waiting threads don't
+  // oversubscribe, and at 32 to bound barrier cost.
+  size_t num_threads = std::min<size_t>({power_->thread_count_,
+                                         queue->getThreadCount() + 1,
+                                         availableCpuCount(),
+                                         work_threads,
+                                         32});
+  return std::max<size_t>(1, num_threads);
+}
+
+std::vector<size_t>
+ActivitySim::sourceSplits(size_t num_threads) const
+{
+  std::vector<size_t> splits(num_threads + 1, 0);
+  splits[num_threads] = active_sources_.size();
+  for (size_t t = 1; t < num_threads; t++) {
+    if (rng_steps_per_cycle_ > 0) {
+      uint64_t target = rng_steps_per_cycle_ * t / num_threads;
+      auto it = std::ranges::lower_bound(active_sources_, target, {},
+                                         &ActiveSource::rng_offset);
+      splits[t] = static_cast<size_t>(it - active_sources_.begin());
+    }
+    else
+      splits[t] = (active_sources_.size() * t) / num_threads;
+  }
+  return splits;
+}
+
+std::vector<size_t>
+ActivitySim::signalSplits(size_t num_threads) const
+{
+  size_t signal_count = signal_drvr_.size();
+  size_t first_sig = std::min<size_t>(1, signal_count);
+  std::vector<size_t> splits(num_threads + 1, first_sig);
+  splits[num_threads] = signal_count;
+  for (size_t t = 1; t < num_threads; t++) {
+    size_t pos = first_sig + ((signal_count - first_sig) * t) / num_threads;
+    pos = std::min(signal_count, (pos + 7) & ~static_cast<size_t>(7));
+    splits[t] = std::max(splits[t - 1], pos);
+  }
+  return splits;
+}
+
+template <int W>
+void
+ActivitySim::copyPrev(size_t s_lo,
+                      size_t s_hi)
+{
+  if (s_lo < s_hi)
+    std::copy(signals_.data() + s_lo * W,
+              signals_.data() + s_hi * W,
+              prev_signals_.data() + s_lo * W);
+}
+
+template <int W>
+void
+ActivitySim::updateSources(size_t src_lo,
+                           size_t src_hi,
+                           const SimRng &cycle_rng)
+{
+  if (src_lo >= src_hi)
+    return;
+  SimRng rng = cycle_rng.advanced(active_sources_[src_lo].rng_offset);
+  for (size_t i = src_lo; i < src_hi; i++) {
+    const ActiveSource &source = active_sources_[i];
+    Word *value = sig(source.signal);
+    for (int w = 0; w < W; w++) {
+      Word rise = rng.bernoulli(source.rise);
+      Word fall = rng.bernoulli(source.fall);
+      value[w] = (value[w] & ~fall) | (~value[w] & rise);
+    }
+  }
+}
+
+template <int W>
+void
+ActivitySim::updateClocks(bool high)
+{
+  for (size_t c = 0; c < clock_signals_.size(); c++) {
+    Word *value = sig(clock_signals_[c]);
+    Word clk = high != clock_inverted_[c] ? ~Word{0} : Word{0};
+    for (int w = 0; w < W; w++)
+      value[w] = clk;
+  }
+}
+
+template <int W>
+void
+ActivitySim::countSignals(size_t s_lo,
+                          size_t s_hi)
+{
+  if (s_lo >= s_hi)
+    return;
+  Word *value = signals_.data() + s_lo * W;
+  Word *prev = prev_signals_.data() + s_lo * W;
+  for (size_t s = s_lo; s < s_hi; s++) {
+    uint64_t tog = 0;
+    uint64_t one = 0;
+    for (int w = 0; w < W; w++) {
+      tog += wordOnes(value[w] ^ prev[w]);
+      one += wordOnes(value[w]);
+      prev[w] = value[w];
+    }
+    toggles_[s] += tog;
+    ones_[s] += one;
+    value += W;
+    prev += W;
+  }
+}
+
 // Sources change once per cycle, in the high phase. Full mode evaluates a
 // high and a low clock phase per cycle; combinational mode has no clocks
 // and evaluates once per cycle. Sources start in their stationary
@@ -1447,59 +1663,64 @@ void
 ActivitySim::runCycles(int settle_cycles,
                        int cycles)
 {
-  size_t signal_count = signal_drvr_.size();
   int phases = full_ ? 2 : 1;
-  // Settle before the first edge with the clock low.
-  runTape<W>(eval_tape_);
-  if (settle_cycles == 0)
-    prev_signals_ = signals_;
-  for (int cycle = 0; cycle < settle_cycles + cycles; cycle++) {
-    bool count = cycle >= settle_cycles;
-    for (int phase = 0; phase < phases; phase++) {
-      bool high = phase == 0;
-      // Flops capture the next_state of the settled previous phase.
-      runTape<W>(next_tape_);
-      if (high) {
-        for (const SimSource &source : sources_) {
-          if (forced_[source.signal] < 0
-              && (source.rise > 0.0 || source.fall > 0.0)) {
-            Word *value = sig(source.signal);
-            for (int w = 0; w < W; w++) {
-              Word rise = rng_.bernoulli(source.rise);
-              Word fall = rng_.bernoulli(source.fall);
-              value[w] = (value[w] & ~fall) | (~value[w] & rise);
-            }
-          }
-        }
-      }
-      for (size_t c = 0; c < clock_signals_.size(); c++) {
-        Word *value = sig(clock_signals_[c]);
-        Word clk = high != clock_inverted_[c] ? ~Word(0) : Word(0);
-        for (int w = 0; w < W; w++)
-          value[w] = clk;
-      }
+  size_t num_threads = simThreadCount();
+  bool parallel = num_threads > 1;
+  std::vector<size_t> src_splits = sourceSplits(num_threads);
+  std::vector<size_t> cnt_splits = signalSplits(num_threads);
+  const SimRng init_rng = rng_;
+  std::barrier<> barrier(static_cast<std::ptrdiff_t>(num_threads));
+  auto sync = [&] {
+    if (parallel)
+      barrier.arrive_and_wait();
+  };
+  auto worker = [&](size_t tid) {
+    SimRng cycle_rng = init_rng;
+    size_t src_lo = src_splits[tid];
+    size_t src_hi = src_splits[tid + 1];
+    size_t s_lo = cnt_splits[tid];
+    size_t s_hi = cnt_splits[tid + 1];
+    // Settle before the first edge with the clock low.
+    if (tid == 0)
       runTape<W>(eval_tape_);
-      Word *value = signals_.data() + W;
-      Word *prev = prev_signals_.data() + W;
-      if (count) {
-        for (size_t s = 1; s < signal_count; s++) {
-          uint64_t tog = 0, one = 0;
-          for (int w = 0; w < W; w++) {
-            tog += wordOnes(value[w] ^ prev[w]);
-            one += wordOnes(value[w]);
-            prev[w] = value[w];
-          }
-          toggles_[s] += tog;
-          ones_[s] += one;
-          value += W;
-          prev += W;
+    sync();
+    if (settle_cycles == 0)
+      copyPrev<W>(s_lo, s_hi);
+    for (int cycle = 0; cycle < settle_cycles + cycles; cycle++) {
+      bool count = cycle >= settle_cycles;
+      for (int phase = 0; phase < phases; phase++) {
+        bool high = phase == 0;
+        // Flops capture the next_state of the settled previous phase.
+        if (tid == 0)
+          runTape<W>(next_tape_);
+        sync();
+        if (high) {
+          updateSources<W>(src_lo, src_hi, cycle_rng);
+          cycle_rng.advance(rng_steps_per_cycle_);
         }
+        if (tid == 0)
+          updateClocks<W>(high);
+        if (high && !active_sources_.empty())
+          sync();
+        if (tid == 0)
+          runTape<W>(eval_tape_);
+        sync();
+        if (count)
+          countSignals<W>(s_lo, s_hi);
+        else if (cycle == settle_cycles - 1 && phase == phases - 1)
+          // Counting starts from the last settle phase.
+          copyPrev<W>(s_lo, s_hi);
       }
-      else if (cycle == settle_cycles - 1 && phase == phases - 1)
-        // Counting starts from the last settle phase.
-        prev_signals_ = signals_;
     }
-  }
+    if (tid == 0)
+      rng_ = cycle_rng;
+  };
+  DispatchQueue *queue = power_->dispatch_queue_;
+  for (size_t tid = 1; tid < num_threads; tid++)
+    queue->dispatch([&worker, tid](int) { worker(tid); });
+  worker(0);
+  if (parallel)
+    queue->finishTasks();
 }
 
 void
@@ -1524,6 +1745,7 @@ ActivitySim::run(int settle_cycles,
   stack_ = {};
   eval_tape_ = {};
   next_tape_ = {};
+  active_sources_ = {};
 }
 
 void

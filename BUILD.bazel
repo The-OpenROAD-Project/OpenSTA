@@ -528,6 +528,14 @@ STA_TESTS = [
         "test/timing_model_mixed_output",
         False,
     ),
+    (
+        "test/write_timing_model_clk_edge_order",
+        False,
+    ),
+    (
+        "test/write_timing_model_template_order",
+        False,
+    ),
 ] + [
     (
         ok.removesuffix(".ok"),

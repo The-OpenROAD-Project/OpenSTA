@@ -4,6 +4,7 @@ sta_module_tests("parasitics"
     corners
     coupling
     coupling_reduce
+    coupling_unknown_net
     delete_network
     detailed
     estimate_wirerc
@@ -16,6 +17,8 @@ sta_module_tests("parasitics"
     spef
     spef_formats
     spef_namemap
+    spef_threads
+    spef_threads_comments
     wireload
 )
 

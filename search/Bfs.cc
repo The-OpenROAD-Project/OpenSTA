@@ -25,6 +25,10 @@
 
 #include "Bfs.hh"
 
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
+
 #include "Debug.hh"
 #include "DispatchQueue.hh"
 #include "Graph.hh"
@@ -36,6 +40,15 @@
 #include "SearchPred.hh"
 
 namespace sta {
+
+namespace {
+// Chunk size vs. runtime is U-shaped; 8 is the smallest size at the
+// bottom of the curve. Run levels below two chunks serially rather than
+// scaling the serial cutoff with thread_count, which serializes narrow
+// levels (e.g., 16-63 vertices) at high thread counts.
+constexpr size_t bfs_chunk_size = 8;
+constexpr size_t bfs_serial_threshold = 2 * bfs_chunk_size;
+}  // namespace
 
 BfsIterator::BfsIterator(BfsIndex bfs_index,
                          Level level_min,
@@ -172,7 +185,7 @@ BfsIterator::visitParallel(Level to_level,
         incrLevel(first_level_);
         if (!level_vertices.empty()) {
           size_t vertex_count = level_vertices.size();
-          if (vertex_count < thread_count) {
+          if (vertex_count < bfs_serial_threshold) {
             for (Vertex *vertex : level_vertices) {
               if (vertex) {
                 checkLevel(vertex, level);
@@ -329,22 +342,33 @@ BfsIterator::visitLevelChunked(VertexSeq &level_vertices,
   // Tasks read level_vertices in place and unlocked. This relies on
   // visitors never enqueuing at the current level (they only enqueue
   // fanout/fanin, which levelize places at a higher/lower level).
-  // Chunk size vs. runtime is U-shaped; 8 is the smallest size at the
-  // bottom of the curve.
-  constexpr size_t chunk_size = 8;
+  // Fan out to min(workers, vertex_count / bfs_chunk_size) tasks so narrow
+  // levels wake only as many workers as needed while wide levels bound
+  // queue lock acquisitions to one per worker. Each task claims chunks
+  // atomically to keep fine-grained load balance across uneven vertices.
   size_t vertex_count = level_vertices.size();
+  size_t num_tasks = std::min(
+      visitors.size(), std::max<size_t>(1, vertex_count / bfs_chunk_size));
+  std::atomic<size_t> next_index{0};
   BfsIndex bfs_index = bfs_index_;
-  for (size_t from = 0; from < vertex_count; from += chunk_size) {
-    size_t to = (from + chunk_size < vertex_count) ? from + chunk_size : vertex_count;
-    dispatch_queue_->dispatch([this, &level_vertices, from, to, level,
-                               bfs_index, &visitors](int thread_id) {
+  for (size_t t = 0; t < num_tasks; t++) {
+    dispatch_queue_->dispatch([this, &level_vertices, vertex_count, level,
+                               bfs_index, &visitors,
+                               &next_index](int thread_id) {
       VertexVisitor *thread_visitor = visitors[thread_id];
-      for (size_t i = from; i < to; i++) {
-        Vertex *vertex = level_vertices[i];
-        if (vertex) {
-          checkLevel(vertex, level);
-          vertex->setBfsInQueue(bfs_index, false);
-          thread_visitor->visit(vertex);
+      for (size_t from = next_index.fetch_add(bfs_chunk_size,
+                                              std::memory_order_relaxed);
+           from < vertex_count;
+           from = next_index.fetch_add(bfs_chunk_size,
+                                       std::memory_order_relaxed)) {
+        size_t to = std::min(from + bfs_chunk_size, vertex_count);
+        for (size_t i = from; i < to; i++) {
+          Vertex *vertex = level_vertices[i];
+          if (vertex) {
+            checkLevel(vertex, level);
+            vertex->setBfsInQueue(bfs_index, false);
+            thread_visitor->visit(vertex);
+          }
         }
       }
     });

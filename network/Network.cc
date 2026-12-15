@@ -713,7 +713,7 @@ Network::findInstanceRelative(const Instance *inst,
         inst1 = findChild(inst1, first);
       else
         inst1 = findChild(inst1, tail);
-      tail = next_tail;
+      tail = std::move(next_tail);
     }
     return inst1;
   }
@@ -1037,7 +1037,7 @@ Network::findInstPinsHierMatching(const Instance *instance,
   while (pin_iter->hasNext()) {
     const Pin *pin = pin_iter->next();
     std::string port_name = name(port(pin));
-    std::string pin_name = inst_name + divider_ + std::string(port_name);
+    std::string pin_name = inst_name + divider_ + port_name;
       if (pattern->match(pin_name))
       matches.push_back(pin);
   }

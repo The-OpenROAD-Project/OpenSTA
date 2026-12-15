@@ -276,17 +276,17 @@ public:
   gzFile stream() const { return stream_; }
 
 protected:
-  const Sdc *sdc_;
-  Instance *instance_;
+  const Sdc *sdc_{nullptr};
+  Instance *instance_{nullptr};
   std::string creator_;
-  bool map_hpins_;
-  bool native_;
-  int digits_;
-  bool no_timestamp_;
-  bool top_instance_;
-  size_t instance_name_length_;
-  Cell *cell_;
-  gzFile stream_;
+  bool map_hpins_{false};
+  bool native_{false};
+  int digits_{0};
+  bool no_timestamp_{false};
+  bool top_instance_{false};
+  size_t instance_name_length_{0};
+  Cell *cell_{nullptr};
+  gzFile stream_{nullptr};
   // The standard collections, made on first use.
   mutable std::unique_ptr<InstanceSet> all_registers_;
   mutable std::unique_ptr<PinSet> all_inputs_;
