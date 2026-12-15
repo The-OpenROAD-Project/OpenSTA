@@ -972,6 +972,11 @@ public:
   // Output delays on leaf_pin.
   OutputDelaySet *outputDelaysLeafPin(const Pin *leaf_pin) const;
   [[nodiscard]] bool hasOutputDelay(const Pin *leaf_pin) const;
+  // OpenROAD fork: used by incremental leaf reg clock latency invalidation.
+  [[nodiscard]] bool haveInputDelayRefPins() const
+  { return have_input_delay_ref_pins_; }
+  [[nodiscard]] bool haveOutputDelayRefPins() const
+  { return have_output_delay_ref_pins_; }
 
   // set_input_delay or set_output_delay defined on pin.
   bool hasPortDelays(const Pin *pin);

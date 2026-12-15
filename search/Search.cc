@@ -367,6 +367,8 @@ Search::deleteTags()
   made_filter_clk_info_ = false;
 
   tag_next_ = 0;
+  // OpenROAD fork: reset baseline with tag table.
+  full_search_tag_next_ = 0;
   deleteContents(tag_set_);
 
   deleteContents(clk_info_set_);
@@ -1113,6 +1115,11 @@ Search::findArrivals2(Level level)
   deleteTagsPrev();
   if (arrival_count > 0)
     deleteUnusedTagGroups();
+  // OpenROAD fork: snapshot full-search tag watermark once per tag table.
+  if (arrivals_seeded_
+      && level == levelize_->maxLevel()
+      && full_search_tag_next_ == 0)
+    full_search_tag_next_ = tag_next_;
   stats.report("Find arrivals");
   debugPrint(debug_, "search", 1, "found {} arrivals", arrival_count);
 }
