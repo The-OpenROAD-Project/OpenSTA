@@ -2,6 +2,8 @@
 #include <type_traits>
 #include <atomic>
 #include <cmath>
+#include <map>
+#include <memory>
 #include <string>
 #include <tcl.h>
 #include <unistd.h>
@@ -2177,6 +2179,38 @@ TEST_F(StaDesignTest, PathEnum) {
     3, 3, true, false, -INF, INF, false, group_names,
     true, false, false, false, false, false);
   EXPECT_GT(ends.size(), 0u);
+}
+
+TEST_F(StaDesignTest, PathEnumMaxGroupCountUniquePins) {
+  const SceneSeq &corners = sta_->scenes();
+  Scene *corner = corners[0];
+  PathEndSeq seed_ends = sta_->findPathEnds(
+    nullptr, nullptr, nullptr, false, sta_->makeSceneSeq(corner), MinMaxAll::max(),
+    10, 1, false, false, -INF, INF, false, group_names,
+    true, false, false, false, false, false);
+  ASSERT_GT(seed_ends.size(), 0u);
+
+  constexpr size_t endpoint_path_count = 2;
+  constexpr size_t huge_group_path_count = size_t{1} << 62;
+  PathEnum path_enum(huge_group_path_count, endpoint_path_count,
+                     true, false, true, sta_);
+  for (PathEnd *end : seed_ends)
+    path_enum.insert(end->copy());
+
+  std::map<const Pin *, size_t> pin_counts;
+  size_t total = 0;
+  std::unique_ptr<PathEnd> prev;
+  while (path_enum.hasNext()) {
+    std::unique_ptr<PathEnd> end(path_enum.next());
+    size_t &count = pin_counts.try_emplace(end->vertex(sta_)->pin(), 0).first->second;
+    count++;
+    EXPECT_LE(count, endpoint_path_count);
+    if (prev)
+      EXPECT_LE(PathEnd::cmpSlack(prev.get(), end.get(), sta_), 0);
+    prev = std::move(end);
+    total++;
+  }
+  EXPECT_GT(total, 0u);
 }
 
 // --- EndpointPathEndVisitor ---

@@ -6,6 +6,7 @@ sta_module_tests("search"
     annotated_write_verilog
     assigned_delays
     bfs_lazy_visitors
+    bfs_parallel
     check_setup_max_delay
     check_timing
     check_types_deep
