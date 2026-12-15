@@ -1769,6 +1769,7 @@ TEST_F(IncrementalTimingTest, BulkDeleteInvalidatedBuffersPreservesTiming) {
   checkExactCleanResolve();
 }
 
+// Coverage for port-delay and exception cleanup on pin deletion.
 TEST_F(IncrementalTimingTest, DeletePinCleansPortDelays) {
   Network *network = sta_->cmdNetwork();
   Sdc *sdc = sta_->cmdSdc();
