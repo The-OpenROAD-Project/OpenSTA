@@ -2,6 +2,12 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/14
+
+`InputDelaysPinMap` and `OutputDelaysPinMap` (returned by
+`Sdc::inputDelayPinMap()` and `Sdc::outputDelaysPinMap()`) now use
+`std::unordered_map` instead of `std::map`.
+
 ## 2026/12/04
 
 `Sim::evalExpr` accepts an optional `Bdd *bdd_mgr = nullptr` parameter for
