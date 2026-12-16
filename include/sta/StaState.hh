@@ -131,28 +131,28 @@ public:
   bool multiMode() const { return modes_.size() > 1; }
 
 protected:
-  Report *report_;
-  Debug *debug_;
-  Units *units_;
-  Network *network_;
-  Network *sdc_network_;
+  Report *report_{nullptr};
+  Debug *debug_{nullptr};
+  Units *units_{nullptr};
+  Network *network_{nullptr};
+  Network *sdc_network_{nullptr};
   // Network used by command interpreter (SdcNetwork).
-  Network *cmd_network_;
+  Network *cmd_network_{nullptr};
   SceneSeq scenes_;
   ModeSeq modes_;
-  Graph *graph_;
-  Levelize *levelize_;
-  ArcDelayCalc *arc_delay_calc_;
-  GraphDelayCalc *graph_delay_calc_;
-  DelayNoise *delay_noise_;
-  Search *search_;
-  DelayOps *delay_ops_;
-  Latches *latches_;
-  Variables *variables_;
-  Properties *properties_;
-  Power *power_;
-  size_t thread_count_;
-  DispatchQueue *dispatch_queue_;
+  Graph *graph_{nullptr};
+  Levelize *levelize_{nullptr};
+  ArcDelayCalc *arc_delay_calc_{nullptr};
+  GraphDelayCalc *graph_delay_calc_{nullptr};
+  DelayNoise *delay_noise_{nullptr};
+  Search *search_{nullptr};
+  DelayOps *delay_ops_{nullptr};
+  Latches *latches_{nullptr};
+  Variables *variables_{nullptr};
+  Properties *properties_{nullptr};
+  Power *power_{nullptr};
+  size_t thread_count_{1};
+  DispatchQueue *dispatch_queue_{nullptr};
 };
 
 } // namespace sta

@@ -5,11 +5,14 @@
 #include "Transition.hh"
 #include "Scene.hh"
 #include "Sta.hh"
+#include "Search.hh"
 #include "Sdc.hh"
+#include "ExceptionPath.hh"
 #include "ReportTcl.hh"
 #include "Network.hh"
 #include "Liberty.hh"
 #include "Graph.hh"
+#include "Search.hh"
 #include "TimingArc.hh"
 
 namespace sta {
@@ -1318,6 +1321,237 @@ TEST_F(IncrementalTimingTest, ClockLatencyAffectsTiming) {
   EXPECT_NEAR(restored_slack, initial_slack, 1e-6);
 }
 
+TEST_F(IncrementalTimingTest, PinClockLatencyIncrementalMatchesFullInvalid) {
+  Network *net = sta_->cmdNetwork();
+  Instance *top = net->topInstance();
+  Instance *reg1 = net->findChild(top, "reg1");
+  ASSERT_NE(reg1, nullptr);
+  Pin *reg1_ck = net->findPin(reg1, "CK");
+  ASSERT_NE(reg1_ck, nullptr);
+  Pin *out1 = net->findPin(top, "out1");
+  ASSERT_NE(out1, nullptr);
+  Sdc *sdc = sta_->cmdSdc();
+  Clock *clk = sdc->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  const MinMax *mx = MinMax::max();
+  const MinMax *mn = MinMax::min();
+  const RiseFallBoth *rf = RiseFallBoth::riseFall();
+  const SceneSeq sc = sta_->makeSceneSeq(sta_->cmdScene());
+
+  auto set_lat = [&](float delay, Sdc *target_sdc) {
+    sta_->setClockLatency(clk, reg1_ck, rf, MinMaxAll::all(), delay, target_sdc);
+  };
+  auto check = [&](bool expect_incr) {
+    EXPECT_EQ(sta_->search()->requiredsExist(), expect_incr);
+    sta_->findRequireds();
+    Slack wm = sta_->worstSlack(mx);
+    Slack tm = sta_->totalNegativeSlack(mx);
+    Slack wn = sta_->worstSlack(mn);
+    Slack tn = sta_->totalNegativeSlack(mn);
+    std::vector<std::pair<Vertex *, std::array<float, 4>>> vs;
+    for (VertexIterator vi(sta_->graph()); vi.hasNext();) {
+      Vertex *v = vi.next();
+      vs.push_back({v, {sta_->required(v, rf, sc, mx),
+                        sta_->required(v, rf, sc, mn),
+                        sta_->slack(v, mx),
+                        sta_->slack(v, mn)}});
+    }
+    sta_->arrivalsInvalid();
+    sta_->findRequireds();
+    EXPECT_FLOAT_EQ(wm, sta_->worstSlack(mx));
+    EXPECT_FLOAT_EQ(tm, sta_->totalNegativeSlack(mx));
+    EXPECT_FLOAT_EQ(wn, sta_->worstSlack(mn));
+    EXPECT_FLOAT_EQ(tn, sta_->totalNegativeSlack(mn));
+    for (const auto &[v, a] : vs) {
+      EXPECT_FLOAT_EQ(a[0], sta_->required(v, rf, sc, mx));
+      EXPECT_FLOAT_EQ(a[1], sta_->required(v, rf, sc, mn));
+      EXPECT_FLOAT_EQ(a[2], sta_->slack(v, mx));
+      EXPECT_FLOAT_EQ(a[3], sta_->slack(v, mn));
+    }
+  };
+
+  sta_->findRequireds();
+  set_lat(0.25f, sdc);
+  check(true);
+  sta_->removeClockLatency(clk, reg1_ck, sdc);
+  check(true);
+
+  sta_->setPropagatedClock(clk, sta_->cmdMode());
+  sta_->findRequireds();
+  // First latency on a propagated clock switches propagated -> ideal and falls
+  // back so upstream clock-network requireds cannot go stale.
+  set_lat(0.25f, sdc);
+  check(false);
+  // Subsequent latency updates on the now-ideal pin take the incremental path.
+  set_lat(0.35f, sdc);
+  check(true);
+  sta_->removeClockLatency(clk, reg1_ck, sdc);
+  check(true);
+
+  sta_->findRequireds();
+  sta_->search()->requiredsInvalid();
+  set_lat(0.25f, sdc);
+  check(false);
+  sta_->removeClockLatency(clk, reg1_ck, sdc);
+  check(true);
+
+  sta_->removePropagatedClock(clk, sta_->cmdMode());
+  sta_->setPropagatedClock(reg1_ck, sta_->cmdMode());
+  sta_->findRequireds();
+  set_lat(0.10f, sdc);
+  check(false);
+
+  AnalysisCorner *corner = sta_->makeAnalysisCorner("c1");
+  sta_->setSceneAnalysisCorner(sta_->cmdScene(), corner);
+  sta_->setCmdAnalysisCorner(corner);
+  sta_->findRequireds();
+  set_lat(0.20f, sta_->cmdCornerSdc());
+  check(false);
+  sta_->setCmdAnalysisCorner(nullptr);
+
+  sta_->setOutputDelay(out1, rf, clk, RiseFall::rise(), reg1_ck,
+                       false, false, MinMaxAll::all(), false, 0.5f, sdc);
+  sta_->findRequireds();
+  set_lat(0.30f, sdc);
+  check(false);
+}
+
+TEST_F(IncrementalTimingTest, PinClockLatencyOverlayOutputRefPinFallback) {
+  Network *net = sta_->cmdNetwork();
+  Instance *top = net->topInstance();
+  Instance *reg1 = net->findChild(top, "reg1");
+  ASSERT_NE(reg1, nullptr);
+  Pin *reg1_ck = net->findPin(reg1, "CK");
+  Pin *out1 = net->findPin(top, "out1");
+  ASSERT_NE(reg1_ck, nullptr);
+  ASSERT_NE(out1, nullptr);
+  Sdc *sdc = sta_->cmdSdc();
+  Clock *clk = sdc->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  const RiseFallBoth *rf = RiseFallBoth::riseFall();
+
+  AnalysisCorner *corner = sta_->makeAnalysisCorner("c_out_ref");
+  sta_->setSceneAnalysisCorner(sta_->cmdScene(), corner);
+  sta_->setCmdAnalysisCorner(corner);
+  sta_->setOutputDelay(out1, rf, clk, RiseFall::rise(), reg1_ck,
+                       false, false, MinMaxAll::all(), false, 0.5f,
+                       sta_->cmdCornerSdc());
+  sta_->setCmdAnalysisCorner(nullptr);
+
+  sta_->findRequireds();
+  sta_->setClockLatency(clk, reg1_ck, rf, MinMaxAll::all(), 0.25f, sdc);
+  EXPECT_FALSE(sta_->search()->requiredsExist());
+  sta_->findRequireds();
+  const Slack hold_wns = sta_->worstSlack(MinMax::min());
+  const Slack setup_wns = sta_->worstSlack(MinMax::max());
+  sta_->arrivalsInvalid();
+  sta_->findRequireds();
+  EXPECT_FLOAT_EQ(hold_wns, sta_->worstSlack(MinMax::min()));
+  EXPECT_FLOAT_EQ(setup_wns, sta_->worstSlack(MinMax::max()));
+}
+
+TEST_F(IncrementalTimingTest, PinClockLatencyOverlayInputRefPinFallback) {
+  Network *net = sta_->cmdNetwork();
+  Instance *top = net->topInstance();
+  Instance *reg1 = net->findChild(top, "reg1");
+  Instance *buf1 = net->findChild(top, "buf1");
+  ASSERT_NE(reg1, nullptr);
+  ASSERT_NE(buf1, nullptr);
+  Pin *reg1_ck = net->findPin(reg1, "CK");
+  Pin *buf1_z = net->findPin(buf1, "Z");
+  Pin *reg1_d = net->findPin(reg1, "D");
+  ASSERT_NE(reg1_ck, nullptr);
+  ASSERT_NE(buf1_z, nullptr);
+  ASSERT_NE(reg1_d, nullptr);
+  Sdc *sdc = sta_->cmdSdc();
+  Clock *clk = sdc->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  const RiseFallBoth *rf = RiseFallBoth::riseFall();
+
+  AnalysisCorner *corner = sta_->makeAnalysisCorner("c_in_ref");
+  sta_->setSceneAnalysisCorner(sta_->cmdScene(), corner);
+  sta_->setCmdAnalysisCorner(corner);
+  sta_->setInputDelay(buf1_z, rf, clk, RiseFall::rise(), reg1_ck,
+                      false, false, MinMaxAll::all(), false, 0.5f,
+                      sta_->cmdCornerSdc());
+  sta_->setCmdAnalysisCorner(nullptr);
+
+  sta_->findRequireds();
+  sta_->setClockLatency(clk, reg1_ck, rf, MinMaxAll::all(), 0.25f, sdc);
+  EXPECT_FALSE(sta_->search()->requiredsExist());
+  sta_->findRequireds();
+  const SceneSeq sc = sta_->makeSceneSeq(sta_->cmdScene());
+  const Slack buf1_slack = sta_->slack(buf1_z, rf, sc, MinMax::max());
+  const Slack reg1_d_slack = sta_->slack(reg1_d, rf, sc, MinMax::max());
+  sta_->arrivalsInvalid();
+  sta_->findRequireds();
+  EXPECT_FLOAT_EQ(buf1_slack, sta_->slack(buf1_z, rf, sc, MinMax::max()));
+  EXPECT_FLOAT_EQ(reg1_d_slack, sta_->slack(reg1_d, rf, sc, MinMax::max()));
+}
+
+TEST_F(IncrementalTimingTest, PinClockLatencyTagCapFallback) {
+  Network *net = sta_->cmdNetwork();
+  Instance *top = net->topInstance();
+  Instance *reg1 = net->findChild(top, "reg1");
+  Instance *buf1 = net->findChild(top, "buf1");
+  ASSERT_NE(reg1, nullptr);
+  ASSERT_NE(buf1, nullptr);
+  Pin *reg1_ck = net->findPin(reg1, "CK");
+  Pin *in1 = net->findPin(top, "in1");
+  Pin *buf1_z = net->findPin(buf1, "Z");
+  ASSERT_NE(reg1_ck, nullptr);
+  ASSERT_NE(in1, nullptr);
+  ASSERT_NE(buf1_z, nullptr);
+  Sdc *sdc = sta_->cmdSdc();
+  Clock *clk = sdc->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  const RiseFallBoth *rf = RiseFallBoth::riseFall();
+  Search *search = sta_->search();
+
+  // Part 1: repeated distinct latency updates grow tag_next_ to the cap and
+  // trigger full invalidation (deleteTags() resets tag_next_ to 0).
+  sta_->findRequireds();
+  ASSERT_GT(search->fullSearchTagNext(), 0u);
+  bool fell_back = false;
+  for (int i = 1; i <= 2000 && !fell_back; ++i) {
+    sta_->setClockLatency(clk, reg1_ck, rf, MinMaxAll::all(),
+                          0.001f * static_cast<float>(i), sdc);
+    if (!search->requiredsExist()) {
+      fell_back = true;
+      EXPECT_EQ(search->tagNext(), 0u);
+    }
+    else
+      sta_->findRequireds();
+  }
+  EXPECT_TRUE(fell_back);
+
+  // Part 2: filter tag churn (report_checks -from) advances tag_next_ even
+  // while deleteFilterTags() keeps live tagCount() small; setClockLatency
+  // must still hit the cap against tag_next_.
+  sta_->findRequireds();
+  const SceneSeq sc = sta_->makeSceneSeq(sta_->cmdScene());
+  StringSeq group_names;
+  for (int i = 0; i < 2000 && search->tagNext() < 4096u; ++i) {
+    PinSet *from_pins = new PinSet(net);
+    from_pins->insert(in1);
+    ExceptionFrom *from = sta_->makeExceptionFrom(from_pins, nullptr, nullptr,
+                                                  rf, sdc);
+    PinSet *thru_pins = new PinSet(net);
+    thru_pins->insert(buf1_z);
+    ExceptionThruSeq *thrus = new ExceptionThruSeq;
+    thrus->push_back(sta_->makeExceptionThru(thru_pins, nullptr, nullptr,
+                                             rf, sdc));
+    sta_->findPathEnds(from, thrus, nullptr, false, sc, MinMaxAll::max(),
+                       1, 1, false, false, -INF, INF, false, group_names,
+                       true, false, false, false, false, false);
+  }
+  ASSERT_GE(search->tagNext(), 4096u);
+  ASSERT_LT(search->tagCount(), 4096u);
+  sta_->setClockLatency(clk, reg1_ck, rf, MinMaxAll::all(), 0.777f, sdc);
+  EXPECT_FALSE(search->requiredsExist());
+  EXPECT_EQ(search->tagNext(), 0u);
+}
+
 ////////////////////////////////////////////////////////////////
 // Test 30: Verify pin slack query at specific pins after edit.
 ////////////////////////////////////////////////////////////////
@@ -1590,6 +1824,232 @@ TEST_F(IncrementalTimingTest, DriveResistanceAffectsTiming) {
   Slack fast_slack = sta_->worstSlack(MinMax::max());
   // Fast driver should give better timing
   EXPECT_GE(fast_slack, after_slack);
+}
+
+TEST_F(IncrementalTimingTest, BulkDeleteInvalidatedBuffersPreservesTiming) {
+  Network *network = sta_->cmdNetwork();
+  Search *search = sta_->search();
+  Instance *top = network->topInstance();
+  Net *n2 = network->findNet(top, "n2");
+  Instance *reg1 = network->findChild(top, "reg1");
+  Pin *reg1_d = network->findPin(reg1, "D");
+  LibertyCell *buf_x1 = network->findLibertyCell("BUF_X1");
+  ASSERT_TRUE(n2 && reg1_d && buf_x1);
+  LibertyPort *in_port = buf_x1->findLibertyPort("A");
+  LibertyPort *out_port = buf_x1->findLibertyPort("Z");
+
+  auto spliceChain = [&](const char *prefix, int count,
+                         std::vector<Instance *> &bufs,
+                         std::vector<Net *> &nets) {
+    bufs.clear();
+    nets.clear();
+    sta_->disconnectPin(reg1_d);
+    Net *prev_net = n2;
+    for (int i = 0; i < count; ++i) {
+      Instance *buf = sta_->makeInstance(
+          (std::string(prefix) + "_buf_" + std::to_string(i)).c_str(),
+          buf_x1, top);
+      Net *next_net = sta_->makeNet(
+          (std::string(prefix) + "_net_" + std::to_string(i)).c_str(), top);
+      sta_->connectPin(buf, in_port, prev_net);
+      sta_->connectPin(buf, out_port, next_net);
+      bufs.push_back(buf);
+      nets.push_back(next_net);
+      prev_net = next_net;
+    }
+    sta_->connectPin(reg1, network->port(reg1_d), prev_net);
+    sta_->worstSlack(MinMax::max());
+    sta_->totalNegativeSlack(MinMax::max());
+    EXPECT_TRUE(search->arrivalsValid());
+  };
+
+  auto makeIsolatedChain = [&](const char *prefix, int count,
+                               std::vector<Instance *> &bufs,
+                               std::vector<Net *> &nets) {
+    bufs.clear();
+    nets.clear();
+    Net *prev_net = sta_->makeNet((std::string(prefix) + "_in").c_str(), top);
+    nets.push_back(prev_net);
+    for (int i = 0; i < count; ++i) {
+      Instance *buf = sta_->makeInstance(
+          (std::string(prefix) + "_buf_" + std::to_string(i)).c_str(),
+          buf_x1, top);
+      Net *next_net = sta_->makeNet(
+          (std::string(prefix) + "_net_" + std::to_string(i)).c_str(), top);
+      sta_->connectPin(buf, in_port, prev_net);
+      sta_->connectPin(buf, out_port, next_net);
+      bufs.push_back(buf);
+      nets.push_back(next_net);
+      prev_net = next_net;
+    }
+    sta_->worstSlack(MinMax::max());
+    sta_->totalNegativeSlack(MinMax::max());
+    EXPECT_TRUE(search->arrivalsValid());
+  };
+
+  auto checkExactCleanResolve = [&]() {
+    Slack inc_wns = sta_->worstSlack(MinMax::max());
+    Slack inc_tns = sta_->totalNegativeSlack(MinMax::max());
+    Arrival inc_arr = sta_->arrival(reg1_d, RiseFallBoth::rise(), MinMax::max());
+    EXPECT_TRUE(search->arrivalsValid());
+    search->arrivalsInvalid();
+    sta_->updateTiming(true);
+    EXPECT_EQ(inc_wns, sta_->worstSlack(MinMax::max()));
+    EXPECT_EQ(inc_tns, sta_->totalNegativeSlack(MinMax::max()));
+    EXPECT_EQ(inc_arr, sta_->arrival(reg1_d, RiseFallBoth::rise(), MinMax::max()));
+  };
+
+  std::vector<Instance *> bufs;
+  std::vector<Net *> nets;
+
+  // 1. <= 32 linear path: delete all invalidated vertices until empty.
+  makeIsolatedChain("lin", 8, bufs, nets);
+  for (Instance *buf : bufs) {
+    search->arrivalInvalid(buf);
+    search->requiredInvalid(buf);
+  }
+  EXPECT_FALSE(search->arrivalsValid());
+  for (Instance *buf : bufs)
+    sta_->deleteInstance(buf);
+  for (Net *net : nets)
+    sta_->deleteNet(net);
+  EXPECT_TRUE(search->arrivalsValid());
+  checkExactCleanResolve();
+
+  // 2. Bulk > 32 indexed path + mid-batch push + findClkArrivals over
+  // tombstones in enqueueInvalidClks, verified against clean full re-solve.
+  spliceChain("blk", 40, bufs, nets);
+  for (Instance *buf : bufs) {
+    search->arrivalInvalid(buf);
+    search->requiredInvalid(buf);
+  }
+  sta_->disconnectPin(reg1_d);
+  for (size_t i = 0; i < bufs.size(); ++i) {
+    if (i == bufs.size() / 2) {
+      search->arrivalInvalid(reg1);
+      search->requiredInvalid(reg1);
+    }
+    sta_->deleteInstance(bufs[i]);
+    sta_->deleteNet(nets[i]);
+  }
+  sta_->connectPin(reg1, network->port(reg1_d), n2);
+  EXPECT_FALSE(search->arrivalsValid());
+  search->findClkArrivals();
+  checkExactCleanResolve();
+
+  // 3. Delete -> create new instances (recycling Vertex*) -> invalidate ->
+  // delete to empty across two indexed batches -> verify clean re-solve.
+  for (const char *tag : {"rec1", "rec2"}) {
+    makeIsolatedChain(tag, 40, bufs, nets);
+    for (Instance *buf : bufs) {
+      search->arrivalInvalid(buf);
+      search->requiredInvalid(buf);
+    }
+    EXPECT_FALSE(search->arrivalsValid());
+    for (Instance *buf : bufs)
+      sta_->deleteInstance(buf);
+    for (Net *net : nets)
+      sta_->deleteNet(net);
+    EXPECT_TRUE(search->arrivalsValid());
+  }
+  checkExactCleanResolve();
+
+  // 4. Enter deferred-erase mode (>32 entries, >24 erases while queue stays
+  // non-empty), invalidate new buffers while deferred erases are live (reusing
+  // freed Vertex* addresses), delete all remaining buffers, and assert
+  // arrivalsValid().
+  makeIsolatedChain("live1", 40, bufs, nets);
+  for (Instance *buf : bufs) {
+    search->arrivalInvalid(buf);
+    search->requiredInvalid(buf);
+  }
+  // Delete 15 buffers (30 vertices > 24 erases) so deferred mode is active
+  // while 25 buffers remain pending.
+  for (size_t i = 0; i < 15; ++i)
+    sta_->deleteInstance(bufs[i]);
+  EXPECT_FALSE(search->arrivalsValid());
+
+  // Create and invalidate new buffers while deferred erases are active.
+  std::vector<Instance *> live_bufs;
+  std::vector<Net *> live_nets;
+  Net *prev_net = sta_->makeNet("live2_in", top);
+  live_nets.push_back(prev_net);
+  for (int i = 0; i < 10; ++i) {
+    Instance *buf = sta_->makeInstance(
+        ("live2_buf_" + std::to_string(i)).c_str(), buf_x1, top);
+    Net *next_net = sta_->makeNet(
+        ("live2_net_" + std::to_string(i)).c_str(), top);
+    sta_->connectPin(buf, in_port, prev_net);
+    sta_->connectPin(buf, out_port, next_net);
+    live_bufs.push_back(buf);
+    live_nets.push_back(next_net);
+    prev_net = next_net;
+    search->arrivalInvalid(buf);
+    search->requiredInvalid(buf);
+  }
+  EXPECT_FALSE(search->arrivalsValid());
+
+  for (size_t i = 15; i < bufs.size(); ++i)
+    sta_->deleteInstance(bufs[i]);
+  for (Instance *buf : live_bufs)
+    sta_->deleteInstance(buf);
+  for (Net *net : nets)
+    sta_->deleteNet(net);
+  for (Net *net : live_nets)
+    sta_->deleteNet(net);
+  EXPECT_TRUE(search->arrivalsValid());
+  checkExactCleanResolve();
+}
+
+// Coverage for port-delay and exception cleanup on pin deletion.
+TEST_F(IncrementalTimingTest, DeletePinCleansPortDelays) {
+  Network *network = sta_->cmdNetwork();
+  Sdc *sdc = sta_->cmdSdc();
+  Instance *top = network->topInstance();
+  Clock *clk = sdc->findClock("clk");
+  LibertyCell *buf_x1 = network->findLibertyCell("BUF_X1");
+  ASSERT_TRUE(clk && buf_x1);
+
+  Instance *tmp_buf = sta_->makeInstance("tmp_pd_buf", buf_x1, top);
+  Net *tmp_in = sta_->makeNet("tmp_pd_in", top);
+  Net *tmp_out = sta_->makeNet("tmp_pd_out", top);
+  sta_->connectPin(tmp_buf, buf_x1->findLibertyPort("A"), tmp_in);
+  sta_->connectPin(tmp_buf, buf_x1->findLibertyPort("Z"), tmp_out);
+  Pin *buf_a = network->findPin(tmp_buf, "A");
+  Pin *buf_z = network->findPin(tmp_buf, "Z");
+  ASSERT_TRUE(buf_a && buf_z);
+
+  sta_->setInputDelay(buf_z, RiseFallBoth::riseFall(), clk, RiseFall::rise(),
+                      nullptr, false, false, MinMaxAll::all(), false, 0.25f, sdc);
+  sta_->setOutputDelay(buf_a, RiseFallBoth::riseFall(), clk, RiseFall::rise(),
+                       nullptr, false, false, MinMaxAll::all(), false, 0.25f, sdc);
+  PinSet *thru_pins = new PinSet(network);
+  thru_pins->insert(buf_z);
+  ExceptionThruSeq *thrus = new ExceptionThruSeq;
+  thrus->push_back(sta_->makeExceptionThru(thru_pins, nullptr, nullptr,
+                                           RiseFallBoth::riseFall(), sdc));
+  sta_->makeFalsePath(nullptr, thrus, nullptr, MinMaxAll::all(), "", sdc);
+
+  EXPECT_TRUE(sdc->hasPortDelays(buf_z));
+  EXPECT_TRUE(sdc->hasPortDelays(buf_a));
+  EXPECT_TRUE(sdc->isInputDelayInternal(buf_z));
+  const size_t base_in_cnt = sdc->inputDelayPinMap().size();
+  const size_t base_out_cnt = sdc->outputDelaysPinMap().size();
+  const size_t base_in_delays = sdc->inputDelays().size();
+  const size_t base_out_delays = sdc->outputDelays().size();
+  const size_t base_exc_cnt = sdc->exceptions().size();
+  ASSERT_GE(base_exc_cnt, 1u);
+  sta_->updateTiming(false);
+
+  sta_->deleteInstance(tmp_buf);
+  sta_->deleteNet(tmp_in);
+  sta_->deleteNet(tmp_out);
+  EXPECT_EQ(sdc->inputDelayPinMap().size(), base_in_cnt - 1);
+  EXPECT_EQ(sdc->outputDelaysPinMap().size(), base_out_cnt - 1);
+  EXPECT_EQ(sdc->inputDelays().size(), base_in_delays - 1);
+  EXPECT_EQ(sdc->outputDelays().size(), base_out_delays - 1);
+  EXPECT_EQ(sdc->exceptions().size(), base_exc_cnt - 1);
+  EXPECT_FALSE(std::isnan(sta_->worstSlack(MinMax::max())));
 }
 
 } // namespace sta

@@ -24,11 +24,15 @@
 
 #include "PathEnum.hh"
 
+#include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <map>
 #include <set>
 #include <utility>
+#include <vector>
 
+#include "ClkInfo.hh"
 #include "Debug.hh"
 #include "Delay.hh"
 #include "Error.hh"
@@ -61,32 +65,100 @@ class Diversion
 {
 public:
   Diversion(PathEnd *path_end,
-            Path *after_div);
+            Path *after_div,
+            const StaState *sta);
+  Diversion(PathEnd *parent_end,
+            Path *before_div,
+            Path *after_div,
+            Edge *div_edge,
+            TimingArc *div_arc,
+            const Slack &slack);
   PathEnd *pathEnd() const { return path_end_; }
+  PathEnd *ensureMaterialized(PathEnum *path_enum);
+  Vertex *endpointVertex(const StaState *sta) const;
   Path *divPath() const { return after_div_; }
+  bool isUnconstrained() const { return is_unconstrained_; }
+  const Slack &slack() const { return slack_; }
 
 private:
   PathEnd *path_end_;
+  PathEnd *parent_end_;
+  Path *before_div_;
   Path *after_div_;
+  Edge *div_edge_;
+  TimingArc *div_arc_;
+  Slack slack_;
+  bool is_unconstrained_;
 };
 
 Diversion::Diversion(PathEnd *path_end,
-                     Path *after_div) :
+                     Path *after_div,
+                     const StaState *sta) :
   path_end_(path_end),
-  after_div_(after_div)
+  parent_end_(nullptr),
+  before_div_(nullptr),
+  after_div_(after_div),
+  div_edge_(nullptr),
+  div_arc_(nullptr),
+  slack_(path_end->isUnconstrained() ? Slack(0.0f) : path_end->slack(sta)),
+  is_unconstrained_(path_end->isUnconstrained())
 {
+}
+
+Diversion::Diversion(PathEnd *parent_end,
+                     Path *before_div,
+                     Path *after_div,
+                     Edge *div_edge,
+                     TimingArc *div_arc,
+                     const Slack &slack) :
+  path_end_(nullptr),
+  parent_end_(parent_end),
+  before_div_(before_div),
+  after_div_(after_div),
+  div_edge_(div_edge),
+  div_arc_(div_arc),
+  slack_(slack),
+  is_unconstrained_(false)
+{
+}
+
+PathEnd *
+Diversion::ensureMaterialized(PathEnum *path_enum)
+{
+  if (path_end_ == nullptr) {
+    if (path_enum == nullptr)
+      criticalError(281, "null PathEnum for lazy diversion");
+    else {
+      Path *div_path = nullptr;
+      Path *after_div_copy = nullptr;
+      path_enum->makeDivertedPath(parent_end_->path(), before_div_, after_div_,
+                                  div_edge_, div_arc_, div_path, after_div_copy);
+      path_end_ = parent_end_->copy();
+      path_end_->setPath(div_path);
+      after_div_ = after_div_copy;
+    }
+  }
+  return path_end_;
+}
+
+Vertex *
+Diversion::endpointVertex(const StaState *sta) const
+{
+  return (path_end_ ? path_end_ : parent_end_)->vertex(sta);
 }
 
 ////////////////////////////////////////////////////////////////
 
-// Default constructor required for DiversionQueue template.
 DiversionGreater::DiversionGreater() :
-  sta_(nullptr)
+  sta_(nullptr),
+  path_enum_(nullptr)
 {
 }
 
-DiversionGreater::DiversionGreater(const StaState *sta) :
-  sta_(sta)
+DiversionGreater::DiversionGreater(const StaState *sta,
+                                   PathEnum *path_enum) :
+  sta_(sta),
+  path_enum_(path_enum)
 {
 }
 
@@ -97,8 +169,15 @@ bool
 DiversionGreater::operator()(Diversion *div1,
                              Diversion *div2) const
 {
-  PathEnd *path_end1 = div1->pathEnd();
-  PathEnd *path_end2 = div2->pathEnd();
+  if (!div1->isUnconstrained() && !div2->isUnconstrained()) {
+    const Slack &slack1 = div1->slack();
+    const Slack &slack2 = div2->slack();
+    if (!(delayZero(slack1, sta_) && delayZero(slack2, sta_))
+        && !delayEqual(slack1, slack2, sta_))
+      return !delayLess(slack1, slack2, sta_);
+  }
+  PathEnd *path_end1 = div1->ensureMaterialized(path_enum_);
+  PathEnd *path_end2 = div2->ensureMaterialized(path_enum_);
   return PathEnd::cmp(path_end1, path_end2, true, sta_) > 0;
 }
 
@@ -126,7 +205,7 @@ PathEnum::PathEnum(size_t group_path_count,
   endpoint_path_count_(endpoint_path_count),
   unique_pins_(unique_pins),
   unique_edges_(unique_edges),
-  div_queue_(DiversionGreater(sta))
+  div_greater_(sta, this)
 {
 }
 
@@ -141,20 +220,30 @@ PathEnum::insert(PathEnd *path_end)
              delayAsString(cmp_slack_ ? path_end->slack(this)
                                       : path_end->dataArrivalTime(this),
                            this));
-  Diversion *div = new Diversion(path_end, path_end->path());
-  div_queue_.push(div);
+  Diversion *div = new Diversion(path_end, path_end->path(), this);
+  div_queue_.push_back(div);
+  std::ranges::push_heap(div_queue_, div_greater_);
   div_count_++;
 }
 
 PathEnum::~PathEnum()
 {
-  while (!div_queue_.empty()) {
-    Diversion *div = div_queue_.top();
+  for (Diversion *div : div_queue_)
     deleteDiversionPathEnd(div);
-    div_queue_.pop();
-  }
+  div_queue_.clear();
+  for (PathEnd *parent_end : owned_parent_ends_)
+    delete parent_end;
+  owned_parent_ends_.clear();
   // PathEnd on deck may not have been consumed.
   delete next_;
+}
+
+PathEnd *
+PathEnum::saveParentEnd(PathEnd *path_end)
+{
+  PathEnd *copy = path_end->copy();
+  owned_parent_ends_.push_back(copy);
+  return copy;
 }
 
 bool
@@ -183,21 +272,15 @@ PathEnum::findNext()
   next_ = nullptr;
   // Pop the next slowest path off the queue.
   while (!div_queue_.empty()) {
-    Diversion *div = div_queue_.top();
-    div_queue_.pop();
-    PathEnd *path_end = div->pathEnd();
-    Path *path = path_end->path();
-    Vertex *vertex = path_end->vertex(this);
+    std::ranges::pop_heap(div_queue_, div_greater_);
+    Diversion *div = div_queue_.back();
+    div_queue_.pop_back();
+    Vertex *vertex = div->endpointVertex(this);
     path_counts_[vertex]++;
-    if (debug_->check("path_enum", 2)) {
-      report_->report("path_enum: next path {} {} delay {} slack {}",
-                      path_counts_[vertex], path->to_string(this),
-                      delayAsString(path_end->dataArrivalTime(this), this),
-                      delayAsString(path_end->slack(this), this));
-      reportDiversionPath(div);
-    }
 
     if (path_counts_[vertex] <= endpoint_path_count_) {
+      PathEnd *path_end = div->ensureMaterialized(this);
+      reportNextPath(vertex, div);
       // Add diversions for all arcs converging on the path up to the
       // diversion.
       makeDiversions(path_end, div->divPath());
@@ -208,11 +291,27 @@ PathEnum::findNext()
     }
     else {
       // We have endpoint_path_count paths for this endpoint,
-      // so we are done with it.
+      // so we are done with it. Only materialize when debug logging needs it.
+      reportNextPath(vertex, div);
       debugPrint(debug_, "path_enum", 1, "endpoint_path_count reached for {}",
                  vertex->to_string(this));
       deleteDiversionPathEnd(div);
     }
+  }
+}
+
+void
+PathEnum::reportNextPath(Vertex *vertex,
+                         Diversion *div)
+{
+  if (debug_->check("path_enum", 2)) {
+    PathEnd *path_end = div->ensureMaterialized(this);
+    Path *path = path_end->path();
+    report_->report("path_enum: next path {} {} delay {} slack {}",
+                    path_counts_[vertex], path->to_string(this),
+                    delayAsString(path_end->dataArrivalTime(this), this),
+                    delayAsString(path_end->slack(this), this));
+    reportDiversionPath(div);
   }
 }
 
@@ -267,13 +366,16 @@ public:
                        Path *before_div,
                        bool unique_pins,
                        bool unique_edges,
+                       bool can_lazy_end,
+                       SearchPred *pred,
                        PathEnum *path_enum);
   PathEnumFaninVisitor(const PathEnumFaninVisitor &visitor);
-  ~PathEnumFaninVisitor() override;
+  ~PathEnumFaninVisitor() override = default;
   VertexVisitor *copy() const override;
   void visitFaninPathsThru(Path *before_div,
                            Vertex *prev_vertex,
-                           TimingArc *prev_arc);
+                           TimingArc *prev_arc,
+                           bool can_lazy_head);
   bool visitFromToPath(const Pin *from_pin,
                        Vertex *from_vertex,
                        const RiseFall *from_rf,
@@ -310,21 +412,26 @@ private:
                        const TimingArc *div_arc,
                        Path *after_div);
 
-  PathEnd *path_end_;
-  Path *before_div_;
-  bool unique_pins_;
-  bool unique_edges_;
-  PathEnum *path_enum_;
+  PathEnd *path_end_{nullptr};
+  PathEnd *owned_parent_end_{nullptr};
+  Path *before_div_{nullptr};
+  bool unique_pins_{false};
+  bool unique_edges_{false};
+  bool can_lazy_end_{false};
+  bool can_lazy_head_{false};
+  bool is_setup_{false};
+  PathEnum *path_enum_{nullptr};
 
-  Slack path_end_slack_;
-  Tag *before_div_tag_;
-  size_t before_div_rf_index_;
-  Scene *scene_;
-  const MinMax *min_max_;
+  Required parent_required_{0.0f};
+  const ClkInfo *parent_clk_info_{nullptr};
+  Tag *before_div_tag_{nullptr};
+  size_t before_div_rf_index_{0};
+  Scene *scene_{nullptr};
+  const MinMax *min_max_{nullptr};
   Arrival before_div_arrival_;
-  TimingArc *prev_arc_;
-  Vertex *prev_vertex_;
-  bool crpr_active_;
+  TimingArc *prev_arc_{nullptr};
+  Vertex *prev_vertex_{nullptr};
+  bool crpr_active_{false};
   VisitedFanins visited_fanins_;
   std::map<VertexEdge, Diversion *> unique_edge_divs_;
 };
@@ -333,15 +440,17 @@ PathEnumFaninVisitor::PathEnumFaninVisitor(PathEnd *path_end,
                                            Path *before_div,
                                            bool unique_pins,
                                            bool unique_edges,
+                                           bool can_lazy_end,
+                                           SearchPred *pred,
                                            PathEnum *path_enum) :
-  PathVisitor(new EnumPred(path_enum), false, path_enum),
+  PathVisitor(pred, false, path_enum),
   path_end_(path_end),
   before_div_(before_div),
   unique_pins_(unique_pins),
   unique_edges_(unique_edges),
+  can_lazy_end_(can_lazy_end),
   path_enum_(path_enum),
 
-  path_end_slack_(path_end->slack(this)),
   before_div_tag_(before_div_->tag(this)),
   before_div_rf_index_(before_div_tag_->rfIndex()),
   scene_(before_div_->scene(this)),
@@ -349,17 +458,18 @@ PathEnumFaninVisitor::PathEnumFaninVisitor(PathEnd *path_end,
   before_div_arrival_(before_div_->arrival()),
   crpr_active_(crprActive(path_end->path()->mode(this)))
 {
+  if (can_lazy_end_) {
+    parent_required_ = path_end_->requiredTime(this);
+    is_setup_ = (path_end_->checkGenericRole(this) == TimingRole::setup());
+    parent_clk_info_ = path_end_->path()->tag(this)->clkInfo();
+  }
 }
 
 PathEnumFaninVisitor::PathEnumFaninVisitor(const PathEnumFaninVisitor &visitor) :
   PathEnumFaninVisitor(visitor.path_end_, visitor.before_div_, visitor.unique_pins_,
-                       visitor.unique_edges_, visitor.path_enum_)
+                       visitor.unique_edges_, visitor.can_lazy_end_, visitor.pred_,
+                       visitor.path_enum_)
 {
-}
-
-PathEnumFaninVisitor::~PathEnumFaninVisitor()
-{
-  delete pred_;
 }
 
 VertexVisitor *
@@ -371,7 +481,8 @@ PathEnumFaninVisitor::copy() const
 void
 PathEnumFaninVisitor::visitFaninPathsThru(Path *before_div,
                                           Vertex *prev_vertex,
-                                          TimingArc *prev_arc)
+                                          TimingArc *prev_arc,
+                                          bool can_lazy_head)
 {
   before_div_ = before_div;
   before_div_tag_ = before_div_->tag(this);
@@ -379,6 +490,7 @@ PathEnumFaninVisitor::visitFaninPathsThru(Path *before_div,
   before_div_rf_index_ = before_div_tag_->rfIndex();
   scene_ = before_div->scene(this);
   min_max_ = before_div->minMax(this);
+  can_lazy_head_ = can_lazy_end_ && can_lazy_head;
 
   prev_arc_ = prev_arc;
   prev_vertex_ = prev_vertex;
@@ -401,33 +513,45 @@ PathEnumFaninVisitor::visitEdge(const Pin *from_pin,
                                 const Pin *to_pin,
                                 Vertex *to_vertex)
 {
-  TagGroup *from_tag_group = search_->tagGroup(from_vertex);
-  if (from_tag_group) {
-    TimingArcSet *arc_set = edge->timingArcSet();
-    VertexPathIterator from_iter(from_vertex, scene_, min_max_, nullptr, search_);
-    while (from_iter.hasNext()) {
-      Path *from_path = from_iter.next();
-      const Mode *mode = from_path->mode(this);
-      const Sdc *sdc = mode->sdc();
-      if (pred_->searchFrom(from_vertex, mode)
-          && pred_->searchThru(edge, mode)
-          && pred_->searchTo(to_vertex, mode)
-          // Fanin paths are broken by path delay internal pin startpoints.
-          && !sdc->isPathDelayInternalFromBreak(to_pin)) {
-        const RiseFall *from_rf = from_path->transition(this);
-        TimingArc *arc1, *arc2;
-        arc_set->arcsFrom(from_rf, arc1, arc2);
-        // Filter arcs by to edge.
-        if (arc1
-            && arc1->toEdge()->asRiseFall()->index() == before_div_rf_index_
-            && !visitArc(from_pin, from_vertex, from_rf, from_path, edge, arc1,
-                         to_pin, to_vertex, min_max_, mode))
-          return false;
-        if (arc2
-            && arc2->toEdge()->asRiseFall()->index() == before_div_rf_index_
-            && !visitArc(from_pin, from_vertex, from_rf, from_path, edge, arc2,
-                         to_pin, to_vertex, min_max_, mode))
-          return false;
+  const bool debug_pe3 = debug_->check("path_enum", 3);
+  if (!unique_pins_ || from_vertex != prev_vertex_ || debug_pe3) {
+    TagGroup *from_tag_group = search_->tagGroup(from_vertex);
+    if (from_tag_group) {
+      TimingArcSet *arc_set = edge->timingArcSet();
+      VertexPathIterator from_iter(from_vertex, scene_, min_max_, nullptr, search_);
+      while (from_iter.hasNext()) {
+        Path *from_path = from_iter.next();
+        const Mode *mode = from_path->mode(this);
+        const Sdc *sdc = mode->sdc();
+        if (pred_->searchFrom(from_vertex, mode)
+            && pred_->searchThru(edge, mode)
+            && pred_->searchTo(to_vertex, mode)
+            // Fanin paths are broken by path delay internal pin startpoints.
+            && !sdc->isPathDelayInternalFromBreak(to_pin)) {
+          const RiseFall *from_rf = from_path->transition(this);
+          // prev_arc_ is guaranteed non-null: visitFaninPathsThru is only called
+          // from PathEnum::makeDiversions while prev_path is non-null.
+          if (debug_pe3
+              || !unique_edges_
+              || from_vertex != prev_vertex_
+              || from_rf != prev_arc_->fromEdge()->asRiseFall()) {
+            TimingArc *arc1, *arc2;
+            arc_set->arcsFrom(from_rf, arc1, arc2);
+            // Filter arcs by to edge.
+            if (arc1
+                && (arc1 != prev_arc_ || debug_pe3)
+                && arc1->toEdge()->asRiseFall()->index() == before_div_rf_index_
+                && !visitArc(from_pin, from_vertex, from_rf, from_path, edge, arc1,
+                             to_pin, to_vertex, min_max_, mode))
+              return false;
+            if (arc2
+                && (arc2 != prev_arc_ || debug_pe3)
+                && arc2->toEdge()->asRiseFall()->index() == before_div_rf_index_
+                && !visitArc(from_pin, from_vertex, from_rf, from_path, edge, arc2,
+                             to_pin, to_vertex, min_max_, mode))
+              return false;
+          }
+        }
       }
     }
   }
@@ -474,16 +598,49 @@ PathEnumFaninVisitor::visitFromToPath(const Pin *,
                        from_vertex, arc, edge, false, from_path->minMax(this),
                        from_path->dcalcAnalysisPtIndex(this), from_path->sdc(this)),
                    this));
-    PathEnd *div_end;
-    Path *after_div_copy;
-    // Make the diverted path end to check slack with from_path crpr.
-    makeDivertedPathEnd(from_path, edge, arc, div_end, after_div_copy);
-    reportDiversion(edge, arc, from_path);
-    Diversion *div = new Diversion(div_end, after_div_copy);
-    if (unique_edges_)
-      insertUniqueEdgeDiv(div);
-    else
+    const ClkInfo *after_clk_info =
+        can_lazy_head_ ? from_path->tag(this)->clkInfo() : nullptr;
+    const bool use_lazy =
+        can_lazy_head_
+        && !edge->role()->isLatchDtoQ()
+        && (after_clk_info == parent_clk_info_
+            || (after_clk_info->clkEdge() == parent_clk_info_->clkEdge()
+                && (!crpr_active_
+                    || (!parent_clk_info_->isPropagated()
+                        && !after_clk_info->isPropagated()))));
+    if (use_lazy) {
+      ArcDelay div_delay = search_->deratedDelay(
+          from_vertex, arc, edge, false,
+          before_div_->minMax(this),
+          before_div_->dcalcAnalysisPtIndex(this),
+          before_div_->sdc(this));
+      Arrival arrival = delaySum(search_->clkPathArrival(from_path),
+                                 div_delay, this);
+      const std::vector<ArcDelay> &head_delays = path_enum_->headArcDelays();
+      for (int i = static_cast<int>(head_delays.size()) - 1; i >= 0; --i)
+        arrival = delaySum(arrival, head_delays[i], this);
+      Slack div_slack = is_setup_
+          ? delayDiff(parent_required_, arrival, this)
+          : delayDiff(arrival, parent_required_, this);
+      if (owned_parent_end_ == nullptr)
+        owned_parent_end_ = path_enum_->saveParentEnd(path_end_);
+      reportDiversion(edge, arc, from_path);
+      Diversion *div = new Diversion(owned_parent_end_, before_div_,
+                                     from_path, edge, arc, div_slack);
       path_enum_->insert(div);
+    }
+    else {
+      PathEnd *div_end;
+      Path *after_div_copy;
+      // Make the diverted path end to check slack with from_path crpr.
+      makeDivertedPathEnd(from_path, edge, arc, div_end, after_div_copy);
+      reportDiversion(edge, arc, from_path);
+      Diversion *div = new Diversion(div_end, after_div_copy, this);
+      if (unique_edges_)
+        insertUniqueEdgeDiv(div);
+      else
+        path_enum_->insert(div);
+    }
     if (crpr_active_)
       visited_fanins_.emplace(from_vertex, arc);
   }
@@ -568,7 +725,8 @@ PathEnumFaninVisitor::reportDiversion(const Edge *div_edge,
 void
 PathEnum::insert(Diversion *div)
 {
-  div_queue_.push(div);
+  div_queue_.push_back(div);
+  std::ranges::push_heap(div_queue_, div_greater_);
   div_count_++;
   if (div_queue_.size() > group_path_count_ * 2)
     // We have more potenial paths than we will need.
@@ -579,28 +737,44 @@ void
 PathEnum::pruneDiversionQueue()
 {
   debugPrint(debug_, "path_enum", 2, "prune queue");
-  VertexPathCountMap path_counts;
+  if (prune_counts_.size() <= graph_->vertexCount())
+    prune_counts_.resize(graph_->vertexCount() + 1, 0);
   size_t end_count = 0;
-  // Collect endpoint_path_count diversions per vertex.
+  // Collect endpoint_path_count diversions per vertex in heap pop order.
   DiversionSeq divs;
-  while (!div_queue_.empty()) {
-    Diversion *div = div_queue_.top();
-    Vertex *vertex = div->pathEnd()->vertex(this);
-    if (end_count < group_path_count_
-        && ((unique_pins_ && path_counts[vertex] == 0)
-            || (!unique_pins_ && path_counts[vertex] < endpoint_path_count_))) {
+  divs.reserve(std::min(group_path_count_, div_queue_.size()));
+  while (!div_queue_.empty() && end_count < group_path_count_) {
+    std::ranges::pop_heap(div_queue_, div_greater_);
+    Diversion *div = div_queue_.back();
+    div_queue_.pop_back();
+    Vertex *vertex = div->endpointVertex(this);
+    const VertexId vid = graph_->id(vertex);
+    if (vid >= prune_counts_.size())
+      prune_counts_.resize(vid + 1, 0);
+    uint32_t &count = prune_counts_[vid];
+    if ((unique_pins_ && count == 0)
+        || (!unique_pins_ && count < endpoint_path_count_)) {
+      if (count == 0)
+        prune_touched_.push_back(vid);
       divs.push_back(div);
-      path_counts[vertex]++;
+      count++;
       end_count++;
     }
     else
       deleteDiversionPathEnd(div);
-    div_queue_.pop();
   }
+  for (Diversion *div : div_queue_)
+    deleteDiversionPathEnd(div);
+  div_queue_.clear();
+  for (VertexId vid : prune_touched_)
+    prune_counts_[vid] = 0;
+  prune_touched_.clear();
 
   // Add the top diversions back.
-  for (Diversion *div : divs)
-    div_queue_.push(div);
+  for (Diversion *div : divs) {
+    div_queue_.push_back(div);
+    std::ranges::push_heap(div_queue_, div_greater_);
+  }
 }
 
 Arrival
@@ -644,22 +818,61 @@ PathEnum::makeDiversions(PathEnd *path_end,
 {
   Path *path = before;
   Path *prev_path = path->prevPath();
-  TimingArc *prev_arc = path->prevArc(this);
-  PathEnumFaninVisitor fanin_visitor(path_end, path, unique_pins_, unique_edges_,
-                                     this);
-  while (prev_path) {
-    // Fanin visitor does all the work.
-    // While visiting the fanins the fanin_visitor finds the
-    // previous path and arc as well as diversions.
-    fanin_visitor.visitFaninPathsThru(path, prev_path->vertex(this), prev_arc);
-    // Do not enumerate beyond latch D to Q edges.
-    // This breaks latch loop paths.
-    const TimingRole *prev_role = prev_arc->role();
-    if (prev_role == TimingRole::latchDtoQ() || prev_role == TimingRole::regClkToQ())
-      break;
-    path = prev_path;
-    prev_path = path->prevPath();
-    prev_arc = path->prevArc(this);
+  if (prev_path) {
+    TimingArc *prev_arc = path->prevArc(this);
+    const bool can_lazy_end =
+        !unique_edges_
+        && !path_end->path()->tag(this)->isClock()
+        && ((path_end->isCheck() && !path_end->isLatchCheck())
+            || path_end->isOutputDelay()
+            || path_end->isGatedClock());
+    bool can_lazy_head = can_lazy_end;
+    head_arc_delays_.clear();
+    if (can_lazy_head) {
+      Path *p = path_end->path();
+      while (p && p != before && can_lazy_head) {
+        Edge *edge = p->prevEdge(this);
+        TimingArc *arc = p->prevArc(this);
+        if (edge == nullptr || edge->role()->isLatchDtoQ())
+          can_lazy_head = false;
+        else {
+          head_arc_delays_.push_back(search_->deratedDelay(
+              edge->from(graph_), arc, edge, false,
+              p->minMax(this), p->dcalcAnalysisPtIndex(this), p->sdc(this)));
+          p = p->prevPath();
+        }
+      }
+      if (p != before)
+        can_lazy_head = false;
+    }
+    // Non-owning predicate on stack outlives fanin_visitor and any copies.
+    EnumPred enum_pred(this);
+    PathEnumFaninVisitor fanin_visitor(path_end, path, unique_pins_, unique_edges_,
+                                       can_lazy_end, &enum_pred, this);
+    while (prev_path) {
+      // Fanin visitor does all the work.
+      // While visiting the fanins the fanin_visitor finds the
+      // previous path and arc as well as diversions.
+      fanin_visitor.visitFaninPathsThru(path, prev_path->vertex(this), prev_arc,
+                                        can_lazy_head);
+      // Do not enumerate beyond latch D to Q edges.
+      // This breaks latch loop paths.
+      const TimingRole *prev_role = prev_arc->role();
+      if (prev_role == TimingRole::latchDtoQ() || prev_role == TimingRole::regClkToQ())
+        break;
+      if (can_lazy_head) {
+        Edge *edge = path->prevEdge(this);
+        if (edge == nullptr || edge->role()->isLatchDtoQ())
+          can_lazy_head = false;
+        else
+          head_arc_delays_.push_back(search_->deratedDelay(
+              edge->from(graph_), prev_arc, edge, false,
+              path->minMax(this), path->dcalcAnalysisPtIndex(this), path->sdc(this)));
+      }
+      path = prev_path;
+      prev_path = path->prevPath();
+      prev_arc = path->prevArc(this);
+    }
   }
 }
 

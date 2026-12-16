@@ -1629,10 +1629,10 @@ findValueIndex(float value,
     // Return max_index-1 for value too large so interpolation pts are index,index+1.
     return size - 2;
   else {
-    int lower = -1;
-    int upper = size;
+    size_t lower = 0;
+    size_t upper = size - 1;
     while (upper - lower > 1) {
-      int mid = (upper + lower) >> 1;
+      size_t mid = (upper + lower) >> 1;
       if (value >= (*values)[mid])
         lower = mid;
       else
@@ -1677,10 +1677,10 @@ TableAxis::findAxisClosestIndex(float value) const
   else if (value >= values_[size - 1])
     return size - 1;
   else {
-    int lower = -1;
-    int upper = size;
+    size_t lower = 0;
+    size_t upper = size - 1;
     while (upper - lower > 1) {
-      int mid = (upper + lower) >> 1;
+      size_t mid = (upper + lower) >> 1;
       if (value >= values_[mid])
         lower = mid;
       else
@@ -1863,11 +1863,10 @@ OutputWaveforms::findVoltages(size_t wave_index,
   voltage_waveforms_[wave_index] = volt_table;
 
   // Make voltage -> current table.
-  FloatSeq axis_volts = volts;
   TableAxisPtr volt_axis = std::make_shared<TableAxis>(
-      TableAxisVariable::input_voltage, std::move(axis_volts));
+      TableAxisVariable::input_voltage, std::move(volts));
   FloatSeq *currents1 = new FloatSeq(*currents->values());
-  Table *volt_currents = new Table(currents1, volt_axis);
+  Table *volt_currents = new Table(currents1, std::move(volt_axis));
   voltage_currents_[wave_index] = volt_currents;
 }
 
@@ -1887,7 +1886,7 @@ OutputWaveforms::currentWaveform(float slew,
   TableAxisPtr time_axis =
       std::make_shared<TableAxis>(TableAxisVariable::time, std::move(*times));
   delete times;
-  return Table(currents, time_axis);
+  return Table(currents, std::move(time_axis));
 }
 
 const Table *
@@ -2194,7 +2193,7 @@ OutputWaveforms::voltageWaveform(float slew,
   }
   TableAxisPtr time_axis =
       std::make_shared<TableAxis>(TableAxisVariable::time, std::move(times));
-  return Table(std::move(volts), time_axis);
+  return Table(std::move(volts), std::move(time_axis));
 }
 
 const Table *
@@ -2316,7 +2315,7 @@ OutputWaveforms::voltageCurrentWaveform(float slew,
   TableAxisPtr volt_axis = std::make_shared<TableAxis>(
       TableAxisVariable::input_voltage, std::move(*volts));
   delete volts;
-  return Table(currents, volt_axis);
+  return Table(currents, std::move(volt_axis));
 }
 
 // Incremental resistance at final value of waveform.
@@ -2359,7 +2358,7 @@ DriverWaveform::waveform(float slew)
   TableAxisPtr time_axis =
       std::make_shared<TableAxis>(TableAxisVariable::time, std::move(*time_values));
   delete time_values;
-  Table waveform(volt_values, time_axis);
+  Table waveform(volt_values, std::move(time_axis));
   return waveform;
 }
 

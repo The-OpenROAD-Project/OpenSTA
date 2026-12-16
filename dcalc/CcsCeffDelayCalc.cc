@@ -523,7 +523,7 @@ CcsCeffDelayCalc::drvrWaveform()
     TableAxisPtr drvr_time_axis =
         std::make_shared<TableAxis>(TableAxisVariable::time, std::move(*drvr_times));
     delete drvr_times;
-    Table drvr_table(drvr_volts, drvr_time_axis);
+    Table drvr_table(drvr_volts, std::move(drvr_time_axis));
     return drvr_table;
   }
   else
@@ -555,7 +555,7 @@ CcsCeffDelayCalc::loadWaveform(const Pin *load_pin)
       TableAxisPtr load_time_axis = std::make_shared<TableAxis>(
           TableAxisVariable::time, std::move(*load_times));
       delete load_times;
-      Table load_table(load_volts, load_time_axis);
+      Table load_table(load_volts, std::move(load_time_axis));
       return load_table;
     }
   }
@@ -599,7 +599,7 @@ CcsCeffDelayCalc::drvrRampWaveform(const Pin *in_pin,
       TableAxisPtr load_time_axis = std::make_shared<TableAxis>(
           TableAxisVariable::time, std::move(*load_times));
       delete load_times;
-      Table load_table(load_volts, load_time_axis);
+      Table load_table(load_volts, std::move(load_time_axis));
       return load_table;
     }
   }

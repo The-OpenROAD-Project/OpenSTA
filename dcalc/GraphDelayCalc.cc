@@ -1884,7 +1884,7 @@ GraphDelayCalc::minPeriod(const Pin *pin,
   // Sdf annotation.
   float min_period1 = 0.0;
   bool exists1 = false;
-  graph_->periodCheckAnnotation(pin, dcalc_ap_index, min_period, exists);
+  graph_->periodCheckAnnotation(pin, dcalc_ap_index, min_period1, exists1);
   if (exists1
       && (!exists || min_period1 < min_period)) {
     min_period = min_period1;

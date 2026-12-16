@@ -170,6 +170,7 @@ ReportTcl::setTclInterp(Tcl_Interp *interp)
     // NOLINTBEGIN(bugprone-signed-bitwise)
     tcl_stdout_ = Tcl_GetStdChannel(TCL_STDOUT);
     tcl_stderr_ = Tcl_GetStdChannel(TCL_STDERR);
+    // Tcl_GetStdChannel returns null when the process has no such channel.
     if (tcl_stdout_)
       tcl_encap_stdout_ = Tcl_StackChannel(interp,
                                            &tcl_encap_type_stdout,

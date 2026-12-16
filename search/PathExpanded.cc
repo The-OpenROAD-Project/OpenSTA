@@ -97,7 +97,7 @@ PathExpanded::expand(const Path *path,
     p = prev_path;
     i++;
   }
-  if (!found_start)
+  if (!found_start && i > 0)
     start_index_ = i - 1;
 
   if (expand_genclks)

@@ -316,9 +316,9 @@ public:
   const PortDirection *direction() const { return direction_; }
 
 private:
-  int from_;
-  int to_;
-  const PortDirection *direction_;
+  int from_{0};
+  int to_{0};
+  const PortDirection *direction_{nullptr};
   ConcretePortSeq members_;
 };
 

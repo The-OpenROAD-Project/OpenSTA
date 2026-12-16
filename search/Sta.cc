@@ -1372,6 +1372,108 @@ Sta::clockSlewChanged(Clock *clk)
   search_->arrivalsInvalid();
 }
 
+static bool
+isLeafRegClkLatencySafe(const Pin *pin,
+                        const Sdc *sdc,
+                        const StaState *sta)
+{
+  bool sdc_is_mode_primary = false;
+  bool unsafe = false;
+  for (const Mode *mode : sta->modes()) {
+    const Sdc *mode_sdc = mode->sdc();
+    if (mode_sdc == sdc)
+      sdc_is_mode_primary = true;
+    if (mode_sdc->isLeafPinClock(pin)
+        || mode_sdc->isPropagatedClock(pin)
+        || mode_sdc->haveOutputDelayRefPins())
+      unsafe = true;
+    // OpenROAD fork: analysis_corner support (corner overlay SDCs).
+    for (const auto &entry : mode->cornerSdcs()) {
+      if (entry.second->haveInputDelayRefPins()
+          || entry.second->haveOutputDelayRefPins())
+        unsafe = true;
+    }
+    for (const Clock *clk : mode_sdc->clocks()) {
+      if (clk->isGenerated())
+        unsafe = true;
+    }
+  }
+  return sdc_is_mode_primary && !unsafe;
+}
+
+// OpenROAD fork: helper for clockLatencyChanged fanin invalidation.
+static bool
+hasPropagatedClkPath(Vertex *vertex,
+                     const StaState *sta)
+{
+  bool propagated = false;
+  VertexPathIterator path_iter(vertex, sta);
+  while (path_iter.hasNext() && !propagated) {
+    const ClkInfo *clk_info = path_iter.next()->clkInfo(sta);
+    if (clk_info && clk_info->isPropagated())
+      propagated = true;
+  }
+  return propagated;
+}
+
+// Cap tag_next_ relative to the full-search baseline so repeated latency
+// updates and filter tag churn reclaim tags well below tag_index_max.
+static constexpr TagIndex incr_clk_latency_tag_floor = 4096;
+static constexpr TagIndex incr_clk_latency_tag_ceiling = 1 << 20;
+static constexpr TagIndex incr_clk_latency_tag_mult = 16;
+
+static TagIndex
+incrClkLatencyTagLimit(const Search *search)
+{
+  const TagIndex base = search->fullSearchTagNext();
+  const TagIndex scaled =
+      (base > incr_clk_latency_tag_ceiling / incr_clk_latency_tag_mult)
+          ? incr_clk_latency_tag_ceiling
+          : base * incr_clk_latency_tag_mult;
+  return std::clamp(scaled, incr_clk_latency_tag_floor,
+                    incr_clk_latency_tag_ceiling);
+}
+
+static void
+clockLatencyChanged(const Pin *pin,
+                    bool safe_mode_sdc,
+                    const StaState *sta)
+{
+  Graph *graph = sta->graph();
+  const Network *network = sta->network();
+  Search *search = sta->search();
+  Vertex *leaf_reg_clk = nullptr;
+  if (pin != nullptr
+      && safe_mode_sdc
+      && graph != nullptr
+      && !network->isHierarchical(pin)) {
+    Vertex *vertex = graph->pinLoadVertex(pin);
+    if (vertex != nullptr && vertex->isRegClk()) {
+      bool leaf_reg_clk_only = true;
+      VertexOutEdgeIterator edge_iter(vertex, graph);
+      while (edge_iter.hasNext() && leaf_reg_clk_only) {
+        const TimingRole *role = edge_iter.next()->role();
+        if (role != TimingRole::regClkToQ() && !role->isTimingCheck())
+          leaf_reg_clk_only = false;
+      }
+      if (leaf_reg_clk_only)
+        leaf_reg_clk = vertex;
+    }
+  }
+  // Fall back to full invalidation when a propagated clock pin becomes ideal,
+  // because ideal reg clk pins stop required propagation and a later
+  // requiredsInvalid() would leave upstream clock-network requireds stale.
+  if (leaf_reg_clk != nullptr
+      && !hasPropagatedClkPath(leaf_reg_clk, sta)
+      && search->tagNext() < incrClkLatencyTagLimit(search)) {
+    // Cached path groups hold pre-latency slacks and arrivals.
+    search->deletePathGroups();
+    search->arrivalInvalid(leaf_reg_clk);
+  }
+  else
+    search->arrivalsInvalid();
+}
+
 void
 Sta::setClockLatency(Clock *clk,
                      Pin *pin,
@@ -1380,8 +1482,11 @@ Sta::setClockLatency(Clock *clk,
                      float delay,
                      Sdc *sdc)
 {
+  // Must run before sdc->setClockLatency(), which clears
+  // set_propagated_clock on pin.
+  const bool safe = pin != nullptr && isLeafRegClkLatencySafe(pin, sdc, this);
   sdc->setClockLatency(clk, pin, rf, min_max, delay);
-  search_->arrivalsInvalid();
+  clockLatencyChanged(pin, safe, this);
 }
 
 void
@@ -1389,8 +1494,10 @@ Sta::removeClockLatency(const Clock *clk,
                         const Pin *pin,
                         Sdc *sdc)
 {
+  // Evaluate before mutating sdc, matching setClockLatency().
+  const bool safe = pin != nullptr && isLeafRegClkLatencySafe(pin, sdc, this);
   sdc->removeClockLatency(clk, pin);
-  search_->arrivalsInvalid();
+  clockLatencyChanged(pin, safe, this);
 }
 
 void
@@ -3872,7 +3979,7 @@ Sta::ensureLibLinked()
     report_->error(1571, "No network has been linked.");
   // OpenROAD db is inherently linked but may not have associated
   // liberty files so check for them here.
-  if (network_->defaultLibertyLibrary() == nullptr)
+  if (network_ && network_->defaultLibertyLibrary() == nullptr)
     report_->error(2141, "No liberty libraries found.");
   // Return cmd/sdc network.
   return cmd_network_;
@@ -4775,7 +4882,8 @@ Sta::reportParasiticAnnotation(const std::string &spef_name,
   }
   else
     parasitics = cmd_scene_->parasitics(MinMax::max());
-  sta::reportParasiticAnnotation(parasitics, report_unannotated, cmd_scene_, this);
+  if (parasitics)
+    sta::reportParasiticAnnotation(parasitics, report_unannotated, cmd_scene_, this);
 }
 
 void
@@ -5193,14 +5301,16 @@ Sta::makePortPin(const char *port_name,
                  const PortDirection *dir)
 {
   ensureLinked();
-  NetworkReader *network = dynamic_cast<NetworkReader *>(network_);
-  Instance *top_inst = network->topInstance();
-  std::string escaped = escapeBrackets(port_name, network);
-  Cell *top_cell = network->cell(top_inst);
-  Port *port = network->makePort(top_cell, escaped);
-  network->setDirection(port, dir);
-  Pin *pin = network->makePin(top_inst, port, nullptr);
-  makePortPinAfter(pin);
+  NetworkReader *network = networkReader();
+  if (network) {
+    Instance *top_inst = network->topInstance();
+    std::string escaped = escapeBrackets(port_name, network);
+    Cell *top_cell = network->cell(top_inst);
+    Port *port = network->makePort(top_cell, escaped);
+    network->setDirection(port, dir);
+    Pin *pin = network->makePin(top_inst, port, nullptr);
+    makePortPinAfter(pin);
+  }
 }
 
 ////////////////////////////////////////////////////////////////

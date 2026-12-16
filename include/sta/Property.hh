@@ -169,8 +169,12 @@ public:
   bool operator<(const PropertyKey &key) const;
 
 private:
+  const void *object() const { return object_; }
+
   const void *object_;
   std::string property_;
+
+  friend class Properties;
 };
 
 class Properties
@@ -217,7 +221,7 @@ public:
   // Define handler for external property.
   // properties->defineProperty("foo",
   //                            [] (const Instance *, Sta *) -> PropertyValue {
-  //                              return PropertyValue("bar");
+  //                              return PropertyValue(std::string("bar"));
   //                            });
   void defineProperty(std::string_view property,
                       const PropertyRegistry<const Library *>::PropertyHandler &handler);
@@ -274,6 +278,9 @@ public:
   // Drop stored user property values (network objects are destroyed on
   // readNetlistBefore). Property definitions stay registered.
   void clearUserPropertyValues();
+  // Values are keyed by the object's address, so an object made later at
+  // the address of a deleted one would take the deleted object's values.
+  void deleteUserPropertyValues(const void *object);
 
   // True if a user-defined property of this name was declared (via
   // defineProperty) on this object type.

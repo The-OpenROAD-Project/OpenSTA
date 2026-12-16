@@ -138,10 +138,10 @@ Wireload::findWireload(float fanout,
       length = fanout_lengths_[max]->second + (fanout - fanout_max) * slope_;
     else {
       // Bisection search.
-      int lower = -1;
-      int upper = size;
+      size_t lower = 0;
+      size_t upper = max;
       while (upper - lower > 1) {
-        int mid = (upper + lower) >> 1;
+        size_t mid = (upper + lower) >> 1;
         if (fanout >= fanout_lengths_[mid]->first)
           lower = mid;
         else
@@ -226,24 +226,29 @@ WireloadSelection::addWireloadFromArea(float min_area,
 const Wireload *
 WireloadSelection::findWireload(float area) const
 {
-  int max = static_cast<int>(wireloads_.size()) - 1;
-  int lower = -1;
-  int upper = max + 1;
-  while (upper - lower > 1) {
-    int mid = (upper + lower) >> 1;
-    if (area >= wireloads_[mid]->minArea())
-      lower = mid;
-    else
-      upper = mid;
+  const Wireload *wireload = nullptr;
+  if (!wireloads_.empty()) {
+    size_t max = wireloads_.size() - 1;
+    float area0 = wireloads_[0]->minArea();
+    float area_max = wireloads_[max]->minArea();
+    if (area <= area0)
+      wireload = wireloads_[0]->wireload();
+    else if (area >= area_max)
+      wireload = wireloads_[max]->wireload();
+    else {
+      size_t lower = 0;
+      size_t upper = max;
+      while (upper - lower > 1) {
+        size_t mid = (upper + lower) >> 1;
+        if (area >= wireloads_[mid]->minArea())
+          lower = mid;
+        else
+          upper = mid;
+      }
+      wireload = wireloads_[lower]->wireload();
+    }
   }
-  float area0 = wireloads_[0]->minArea();
-  float area_max = wireloads_[max]->minArea();
-  if (area <= area0)
-    return wireloads_[0]->wireload();
-  else if (area >= area_max)
-    return wireloads_[max]->wireload();
-  else
-    return wireloads_[lower]->wireload();
+  return wireload;
 }
 
 ////////////////////////////////////////////////////////////////

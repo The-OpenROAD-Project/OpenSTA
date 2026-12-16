@@ -220,7 +220,7 @@ WritePathSpice::writePrintStmt()
     node_names.push_back(stages_.stageDrvrPinName(stage));
     std::string load_pin_name = stages_.stageLoadPinName(stage);
     if (!load_pin_name.empty())
-      node_names.push_back(load_pin_name);
+      node_names.push_back(std::move(load_pin_name));
   }
   writePrintStmt(node_names);
 }
