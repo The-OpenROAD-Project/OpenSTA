@@ -54,7 +54,17 @@ public:
   bool rf_path_exists[RiseFall::index_count][RiseFall::index_count];
 };
 
-using ClockEdgeDelays = std::map<const ClockEdge*, RiseFallMinMax>;
+// Clock edges in clock and edge order, so that the arcs made from a
+// ClockEdgeDelays do not follow the addresses of the edges.
+class ClockEdgeIndexLess
+{
+public:
+  bool operator()(const ClockEdge *clk_edge1,
+                  const ClockEdge *clk_edge2) const;
+};
+
+using ClockEdgeDelays = std::map<const ClockEdge*, RiseFallMinMax,
+                                 ClockEdgeIndexLess>;
 using OutputPinDelays = std::map<const Pin *, OutputDelays>;
 using InputMargins = std::unordered_map<const Pin *, ClockEdgeDelays>;
 using InputOutputDelays = std::unordered_map<const Pin *, OutputPinDelays>;
