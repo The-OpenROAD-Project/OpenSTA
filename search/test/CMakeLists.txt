@@ -50,6 +50,7 @@ sta_module_tests("search"
     path_end_types
     path_enum_deep
     path_enum_groups
+    path_enum_lazy
     path_enum_nworst
     port_pin_properties
     power_activity
