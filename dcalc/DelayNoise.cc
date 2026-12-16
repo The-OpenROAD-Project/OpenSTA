@@ -36,8 +36,8 @@
 #include "Scene.hh"
 #include "Sdc.hh"
 #include "Search.hh"
+#include "SpefNamespace.hh"
 #include "TimingArc.hh"
-#include "parasitics/SpefNamespace.hh"
 #include "Sta.hh"
 #include "StaConfig.hh"
 #include "Units.hh"
@@ -1464,7 +1464,7 @@ DelayNoise::makeCaseNetwork(const ArcDcalcArgSeq &gates)
   std::string top_cell_name = topCellName(gates);
   Cell *top_cell = case_network->makeCell(case_lib, top_cell_name, false, "");
   Instance *top_inst = case_network->makeInstance(top_cell, top_cell_name, nullptr);
-  dynamic_cast<ConcreteNetwork*>(case_network)->setTopInstance(top_inst);
+  static_cast<ConcreteNetwork*>(case_network)->setTopInstance(top_inst);
 
   for (const ArcDcalcArg &gate : gates) {
     const Pin *drvr_pin = gate.drvrPin();

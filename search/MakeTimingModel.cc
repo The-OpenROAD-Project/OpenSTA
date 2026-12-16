@@ -1431,24 +1431,18 @@ MakeTimingModel::findOutputDelays(const RiseFall *input_rf,
   }
 }
 
+bool
+ClockEdgeIndexLess::operator()(const ClockEdge *clk_edge1,
+                               const ClockEdge *clk_edge2) const
+{
+  return clk_edge1->index() < clk_edge2->index();
+}
+
 void
 MakeTimingModel::makeSetupHoldTimingArcs(const Pin *input_pin,
                                          const ClockEdgeDelays &clk_margins)
 {
-  // ClockEdgeDelays is keyed by pointer; write the arcs in clock and
-  // edge order so the model does not depend on allocation addresses.
-  std::vector<std::pair<const ClockEdge *, const RiseFallMinMax *>> edges;
-  for (const auto &[clk_edge, margins] : clk_margins)
-    edges.emplace_back(clk_edge, &margins);
-  std::sort(edges.begin(), edges.end(), [](const auto &a, const auto &b) {
-    int clk_a = a.first->clock()->index();
-    int clk_b = b.first->clock()->index();
-    if (clk_a != clk_b)
-      return clk_a < clk_b;
-    return a.first->transition()->index() < b.first->transition()->index();
-  });
-  for (const auto &[clk_edge, margins_ptr] : edges) {
-    const RiseFallMinMax &margins = *margins_ptr;
+  for (const auto &[clk_edge, margins] : clk_margins) {
     for (const MinMax *min_max : MinMax::range()) {
       bool setup = (min_max == MinMax::max());
       TimingArcAttrsPtr attrs = nullptr;
@@ -1671,7 +1665,8 @@ MakeTimingModel::makeScalarCheckModel(float value,
   TablePtr table = std::make_shared<Table>(value);
   TableTemplate *tbl_template =
     library_->findTableTemplate("scalar", TableTemplateType::delay);
-  TableModel *check_table = new TableModel(table, tbl_template, scale_factor_type, rf);
+  TableModel *check_table = new TableModel(std::move(table), tbl_template,
+                                           scale_factor_type, rf);
   TableModels *check_tables = new TableModels(check_table);
   CheckTableModel *check = new CheckTableModel(cell_, check_tables);
   return check;
@@ -1686,10 +1681,10 @@ MakeTimingModel::makeGateModelScalar(Delay delay,
   TablePtr slew_table = std::make_shared<Table>(delayAsFloat(slew));
   TableTemplate *tbl_template =
     library_->findTableTemplate("scalar", TableTemplateType::delay);
-  TableModel *delay_model = new TableModel(delay_table, tbl_template,
+  TableModel *delay_model = new TableModel(std::move(delay_table), tbl_template,
                                            ScaleFactorType::cell, rf);
   TableModels *delay_models = new TableModels(delay_model);
-  TableModel *slew_model = new TableModel(slew_table, tbl_template,
+  TableModel *slew_model = new TableModel(std::move(slew_table), tbl_template,
                                           ScaleFactorType::cell, rf);
   TableModels *slew_models = new TableModels(slew_model);
   GateTableModel *gate_model = new GateTableModel(cell_, delay_models, slew_models,
@@ -1704,7 +1699,7 @@ MakeTimingModel::makeGateModelScalar(Delay delay,
   TablePtr delay_table = std::make_shared<Table>(delayAsFloat(delay));
   TableTemplate *tbl_template =
     library_->findTableTemplate("scalar", TableTemplateType::delay);
-  TableModel *delay_model = new TableModel(delay_table, tbl_template,
+  TableModel *delay_model = new TableModel(std::move(delay_table), tbl_template,
                                            ScaleFactorType::cell, rf);
   TableModels *models = new TableModels(delay_model);
   GateTableModel *gate_model = new GateTableModel(cell_, models, nullptr,
@@ -1779,10 +1774,12 @@ MakeTimingModel::makeGateModelTable(const Pin *output_pin,
 
                 TableTemplate *model_template =
                     ensureTableTemplate(drvr_template, load_axis);
-                TableModel *delay_model = new TableModel(delay_table, model_template,
+                TableModel *delay_model = new TableModel(std::move(delay_table),
+                                                         model_template,
                                                          ScaleFactorType::cell, rf);
                 TableModels *delay_models = new TableModels(delay_model);
-                TableModel *slew_model = new TableModel(slew_table, model_template,
+                TableModel *slew_model = new TableModel(std::move(slew_table),
+                                                        model_template,
                                                         ScaleFactorType::cell, rf);
                 TableModels *slew_models = new TableModels(slew_model);
                 GateTableModel *gate_model = new GateTableModel(cell_,

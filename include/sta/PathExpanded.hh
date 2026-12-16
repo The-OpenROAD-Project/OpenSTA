@@ -74,8 +74,8 @@ protected:
   //  paths_[size-1] is the beginning of the path.
   ConstPathSeq paths_;
   // Index of the startpoint.
-  size_t start_index_;
-  const StaState *sta_;
+  size_t start_index_{0};
+  const StaState *sta_{nullptr};
 };
 
 } // namespace sta

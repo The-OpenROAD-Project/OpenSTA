@@ -797,7 +797,7 @@ PathEndClkConstrained::exceptPathCmp(const PathEnd *path_end,
   int cmp = PathEnd::exceptPathCmp(path_end, sta);
   if (cmp == 0) {
     const PathEndClkConstrained *path_end2 = 
-      dynamic_cast<const PathEndClkConstrained*>(path_end);
+      static_cast<const PathEndClkConstrained*>(path_end);
     const Path *clk_path2 = path_end2->targetClkPath();
     return Path::cmp(targetClkPath(), clk_path2, sta);
   }
@@ -959,7 +959,7 @@ PathEndClkConstrainedMcp::exceptPathCmp(const PathEnd *path_end,
   int cmp = PathEndClkConstrained::exceptPathCmp(path_end, sta);
   if (cmp == 0) {
     const PathEndClkConstrainedMcp *path_end2 = 
-      dynamic_cast<const PathEndClkConstrainedMcp*>(path_end);
+      static_cast<const PathEndClkConstrainedMcp*>(path_end);
     const MultiCyclePath *mcp2 = path_end2->mcp_;
     if (mcp_ == mcp2)
       return 0;
@@ -1039,7 +1039,7 @@ PathEndCheck::exceptPathCmp(const PathEnd *path_end,
 {
   int cmp = PathEndClkConstrainedMcp::exceptPathCmp(path_end, sta);
   if (cmp == 0) {
-    const PathEndCheck *path_end2=dynamic_cast<const PathEndCheck*>(path_end);
+    const PathEndCheck *path_end2 = static_cast<const PathEndCheck*>(path_end);
     const TimingArc *check_arc2 = path_end2->check_arc_;
     if (check_arc_ == check_arc2)
       return 0;
@@ -1334,7 +1334,7 @@ PathEndLatchCheck::exceptPathCmp(const PathEnd *path_end,
   int cmp = PathEndCheck::exceptPathCmp(path_end, sta);
   if (cmp == 0) {
     const PathEndLatchCheck *path_end2 =
-      dynamic_cast<const PathEndLatchCheck*>(path_end);
+      static_cast<const PathEndLatchCheck*>(path_end);
     const TimingArc *check_arc2 = path_end2->check_arc_;
     if (check_arc_ == check_arc2) {
       const Path *disable_path2 = path_end2->disable_path_;
@@ -1547,7 +1547,7 @@ PathEndOutputDelay::exceptPathCmp(const PathEnd *path_end,
   int cmp = PathEndClkConstrainedMcp::exceptPathCmp(path_end, sta);
   if (cmp == 0) {
     const PathEndOutputDelay *path_end2 =
-      dynamic_cast<const PathEndOutputDelay*>(path_end);
+      static_cast<const PathEndOutputDelay*>(path_end);
     OutputDelay *output_delay2 = path_end2->output_delay_;
     if (output_delay_ == output_delay2)
       return 0;
@@ -1618,7 +1618,7 @@ PathEndGatedClock::exceptPathCmp(const PathEnd *path_end,
   int cmp = PathEndClkConstrainedMcp::exceptPathCmp(path_end, sta);
   if (cmp == 0) {
     const PathEndGatedClock *path_end2 =
-      dynamic_cast<const PathEndGatedClock*>(path_end);
+      static_cast<const PathEndGatedClock*>(path_end);
     const TimingRole *check_role2 = path_end2->check_role_;
     if (check_role_ == check_role2)
       return 0;
@@ -1767,7 +1767,7 @@ PathEndDataCheck::exceptPathCmp(const PathEnd *path_end,
   int cmp = PathEndClkConstrainedMcp::exceptPathCmp(path_end, sta);
   if (cmp == 0) {
     const PathEndDataCheck *path_end2 = 
-      dynamic_cast<const PathEndDataCheck*>(path_end);
+      static_cast<const PathEndDataCheck*>(path_end);
     const DataCheck *check2 = path_end2->check_;
     if (check_ == check2)
       return 0;
@@ -2025,7 +2025,7 @@ PathEndPathDelay::exceptPathCmp(const PathEnd *path_end,
   int cmp = PathEndClkConstrained::exceptPathCmp(path_end, sta);
   if (cmp == 0) {
     const PathEndPathDelay *path_end2 =
-      dynamic_cast<const PathEndPathDelay*>(path_end);
+      static_cast<const PathEndPathDelay*>(path_end);
     PathDelay *path_delay2 = path_end2->path_delay_;
     if (path_delay_ == path_delay2) {
       const TimingArc *check_arc2 = path_end2->check_arc_;

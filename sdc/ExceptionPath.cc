@@ -210,7 +210,7 @@ size_t
 ExceptionPath::hash(ExceptionPt *missing_pt) const
 {
   size_t hash = typePriority();
-  int pot = 32;
+  size_t pot = 32;
   ExceptionPtIterator pt_iter(this);
   while (pt_iter.hasNext()) {
     ExceptionPt *pt = pt_iter.next();
@@ -1534,10 +1534,12 @@ int
 ExceptionTo::compare(ExceptionPt *pt2,
                      const Network *network) const
 {
-  ExceptionTo *to2 = dynamic_cast<ExceptionTo*>(pt2);
   int cmp = ExceptionFromTo::compare(pt2, network);
-  if (cmp == 0)
+  if (cmp == 0) {
+    // Equal type priorities imply pt2 is also an ExceptionTo.
+    ExceptionTo *to2 = static_cast<ExceptionTo*>(pt2);
     return end_rf_->index() - to2->endTransition()->index();
+  }
   else
     return cmp;
 }

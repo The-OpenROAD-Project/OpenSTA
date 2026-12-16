@@ -273,6 +273,14 @@ ClkInfoLess::operator()(const ClkInfo *clk_info1,
   return ClkInfo::cmp(clk_info1, clk_info2, sta_) < 0;
 }
 
+// Pin id, or -1 for no pin.
+static int64_t
+pinIdOrNull(const Pin *pin,
+            const Network *network)
+{
+  return pin ? static_cast<int64_t>(network->id(pin)) : -1;
+}
+
 int
 ClkInfo::cmp(const ClkInfo *clk_info1,
              const ClkInfo *clk_info2,
@@ -304,8 +312,8 @@ ClkInfo::cmp(const ClkInfo *clk_info1,
   const Network *network = sta->network();
   const Pin *clk_src1 = clk_info1->clkSrc();
   const Pin *clk_src2 = clk_info2->clkSrc();
-  int clk_src_id1 = clk_src1 ? network->id(clk_src1) : -1;
-  int clk_src_id2 = clk_src2 ? network->id(clk_src2) : -1;
+  int64_t clk_src_id1 = pinIdOrNull(clk_src1, network);
+  int64_t clk_src_id2 = pinIdOrNull(clk_src2, network);
   if (clk_src_id1 < clk_src_id2)
     return -1;
   if (clk_src_id1 > clk_src_id2)
@@ -313,8 +321,8 @@ ClkInfo::cmp(const ClkInfo *clk_info1,
 
   const Pin *gen_clk_src1 = clk_info1->genClkSrc();
   const Pin *gen_clk_src2 = clk_info2->genClkSrc();
-  int gen_clk_src_id1 = gen_clk_src1 ? network->id(gen_clk_src1) : -1;
-  int gen_clk_src_id2 = gen_clk_src2 ? network->id(gen_clk_src2) : -1;
+  int64_t gen_clk_src_id1 = pinIdOrNull(gen_clk_src1, network);
+  int64_t gen_clk_src_id2 = pinIdOrNull(gen_clk_src2, network);
   if (gen_clk_src_id1 < gen_clk_src_id2)
     return -1;
   if (gen_clk_src_id1 > gen_clk_src_id2)

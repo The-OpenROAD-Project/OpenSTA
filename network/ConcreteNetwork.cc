@@ -34,6 +34,7 @@
 #include "Network.hh"
 #include "PatternMatch.hh"
 #include "PortDirection.hh"
+#include "Property.hh"
 #include "Report.hh"
 
 namespace sta {
@@ -1267,13 +1268,15 @@ ConcreteNetwork::replaceCell(Instance *inst,
       }
     }
   }
-  cinst->pins_ = rpins;
+  cinst->pins_ = std::move(rpins);
   cinst->setCell(ccell);
 }
 
 void
 ConcreteNetwork::deleteInstance(Instance *inst)
 {
+  if (properties_)
+    properties_->deleteUserPropertyValues(inst);
   deleteInstanceImpl(inst);
 }
 
@@ -1468,6 +1471,8 @@ ConcreteNetwork::disconnectNetPin(ConcreteNet *cnet,
 void
 ConcreteNetwork::deletePin(Pin *pin)
 {
+  if (properties_)
+    properties_->deleteUserPropertyValues(pin);
   ConcretePin *cpin = reinterpret_cast<ConcretePin*>(pin);
   ConcreteNet *cnet = cpin->net();
   if (cnet)
@@ -1491,6 +1496,8 @@ ConcreteNetwork::makeNet(std::string_view name,
 void
 ConcreteNetwork::deleteNet(Net *net)
 {
+  if (properties_)
+    properties_->deleteUserPropertyValues(net);
   ConcreteNet *cnet = reinterpret_cast<ConcreteNet*>(net);
   ConcreteNetPinIterator pin_iter(cnet);
   while (pin_iter.hasNext()) {
@@ -1925,7 +1932,7 @@ ConcreteNetwork::setTopInstance(Instance *top_inst)
 void
 ConcreteNetwork::setLinkFunc(LinkNetworkFunc link)
 {
-  link_func_ = link;
+  link_func_ = std::move(link);
 }
 
 bool

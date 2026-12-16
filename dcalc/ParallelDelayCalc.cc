@@ -53,7 +53,7 @@ ParallelDelayCalc::gateDelays(ArcDcalcArgSeq &dcalc_args,
                                              load_pin_index_map,
                                              scene, min_max);
     ArcDcalcResultSeq dcalc_results;
-    dcalc_results.push_back(dcalc_result);
+    dcalc_results.push_back(std::move(dcalc_result));
     return dcalc_results;
   }
   return gateDelaysParallel(dcalc_args, load_pin_index_map, scene, min_max);

@@ -1,0 +1,1137 @@
+--- reconvergent CRPR min epc 4 ---
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: ff3 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.000000    0.029618 ^ ff1/CK (DFF_X1)
+   0.049387    0.079005 ^ ff1/Q (DFF_X1)
+   0.011792    0.090797 ^ comb_ff1/ZN (OR2_X1)
+   0.013287    0.104084 ^ comb_ff3/ZN (AND2_X1)
+   0.009792    0.113875 ^ b_d3/Z (BUF_X1)
+   0.000000    0.113875 ^ ff3/D (DFF_X1)
+               0.113875   data arrival time
+
+   0.000000    0.000000   clock clk (rise edge)
+   0.155343    0.155343   clock network delay (propagated)
+  -0.024916    0.130427   clock reconvergence pessimism
+               0.130427 ^ ff3/CK (DFF_X1)
+   0.007254    0.137682   library hold time
+               0.137682   data required time
+-----------------------------------------------------------------
+               0.137682   data required time
+              -0.113875   data arrival time
+-----------------------------------------------------------------
+              -0.023806   slack (VIOLATED)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: ff3 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.000000    0.029618 ^ ff1/CK (DFF_X1)
+   0.044717    0.074335 v ff1/Q (DFF_X1)
+   0.021219    0.095554 v comb_ff1/ZN (OR2_X1)
+   0.013121    0.108675 v comb_ff3/ZN (AND2_X1)
+   0.011705    0.120380 v b_d3/Z (BUF_X1)
+   0.000000    0.120380 v ff3/D (DFF_X1)
+               0.120380   data arrival time
+
+   0.000000    0.000000   clock clk (rise edge)
+   0.155343    0.155343   clock network delay (propagated)
+  -0.024916    0.130427   clock reconvergence pessimism
+               0.130427 ^ ff3/CK (DFF_X1)
+   0.003371    0.133799   library hold time
+               0.133799   data required time
+-----------------------------------------------------------------
+               0.133799   data required time
+              -0.120380   data arrival time
+-----------------------------------------------------------------
+              -0.013419   slack (VIOLATED)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: ff3 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.000000    0.029618 ^ ff1/CK (DFF_X1)
+   0.049387    0.079005 ^ ff1/Q (DFF_X1)
+   0.013874    0.092879 ^ b_d1a/Z (BUF_X1)
+   0.012555    0.105435 ^ b_d1b/Z (BUF_X1)
+   0.011202    0.116637 ^ comb_ff1/ZN (OR2_X1)
+   0.013287    0.129923 ^ comb_ff3/ZN (AND2_X1)
+   0.009792    0.139715 ^ b_d3/Z (BUF_X1)
+   0.000000    0.139715 ^ ff3/D (DFF_X1)
+               0.139715   data arrival time
+
+   0.000000    0.000000   clock clk (rise edge)
+   0.155343    0.155343   clock network delay (propagated)
+  -0.024916    0.130427   clock reconvergence pessimism
+               0.130427 ^ ff3/CK (DFF_X1)
+   0.007254    0.137682   library hold time
+               0.137682   data required time
+-----------------------------------------------------------------
+               0.137682   data required time
+              -0.139715   data arrival time
+-----------------------------------------------------------------
+               0.002033   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: ff3 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.000000    0.029618 ^ ff1/CK (DFF_X1)
+   0.044717    0.074335 v ff1/Q (DFF_X1)
+   0.014468    0.088802 v b_d1a/Z (BUF_X1)
+   0.013749    0.102551 v b_d1b/Z (BUF_X1)
+   0.023062    0.125613 v comb_ff1/ZN (OR2_X1)
+   0.013121    0.138734 v comb_ff3/ZN (AND2_X1)
+   0.011705    0.150439 v b_d3/Z (BUF_X1)
+   0.000000    0.150439 v ff3/D (DFF_X1)
+               0.150439   data arrival time
+
+   0.000000    0.000000   clock clk (rise edge)
+   0.155343    0.155343   clock network delay (propagated)
+  -0.024916    0.130427   clock reconvergence pessimism
+               0.130427 ^ ff3/CK (DFF_X1)
+   0.003371    0.133799   library hold time
+               0.133799   data required time
+-----------------------------------------------------------------
+               0.133799   data required time
+              -0.150439   data arrival time
+-----------------------------------------------------------------
+               0.016641   slack (MET)
+
+
+--- reconvergent CRPR max epc 4 ---
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: ff3 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.134150    0.223004 v ff1/Q (DFF_X1)
+   0.043403    0.266407 v b_d1a/Z (BUF_X1)
+   0.041247    0.307653 v b_d1b/Z (BUF_X1)
+   0.069186    0.376839 v comb_ff1/ZN (OR2_X1)
+   0.039364    0.416203 v comb_ff3/ZN (AND2_X1)
+   0.035278    0.451481 v b_d3/Z (BUF_X1)
+   0.000000    0.451481 v ff3/D (DFF_X1)
+               0.451481   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.051781   10.051781   clock network delay (propagated)
+   0.024916   10.076697   clock reconvergence pessimism
+              10.076697 ^ ff3/CK (DFF_X1)
+  -0.035968   10.040729   library setup time
+              10.040729   data required time
+-----------------------------------------------------------------
+              10.040729   data required time
+              -0.451481   data arrival time
+-----------------------------------------------------------------
+               9.589248   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: ff3 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.148161    0.237015 ^ ff1/Q (DFF_X1)
+   0.041623    0.278638 ^ b_d1a/Z (BUF_X1)
+   0.037666    0.316305 ^ b_d1b/Z (BUF_X1)
+   0.033605    0.349910 ^ comb_ff1/ZN (OR2_X1)
+   0.039885    0.389794 ^ comb_ff3/ZN (AND2_X1)
+   0.029376    0.419170 ^ b_d3/Z (BUF_X1)
+   0.000000    0.419170 ^ ff3/D (DFF_X1)
+               0.419170   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.051781   10.051781   clock network delay (propagated)
+   0.024916   10.076697   clock reconvergence pessimism
+              10.076697 ^ ff3/CK (DFF_X1)
+  -0.029758   10.046940   library setup time
+              10.046940   data required time
+-----------------------------------------------------------------
+              10.046940   data required time
+              -0.419170   data arrival time
+-----------------------------------------------------------------
+               9.627770   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: ff3 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.134150    0.223004 v ff1/Q (DFF_X1)
+   0.063657    0.286661 v comb_ff1/ZN (OR2_X1)
+   0.039364    0.326025 v comb_ff3/ZN (AND2_X1)
+   0.035278    0.361302 v b_d3/Z (BUF_X1)
+   0.000000    0.361302 v ff3/D (DFF_X1)
+               0.361302   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.051781   10.051781   clock network delay (propagated)
+   0.024916   10.076697   clock reconvergence pessimism
+              10.076697 ^ ff3/CK (DFF_X1)
+  -0.035968   10.040729   library setup time
+              10.040729   data required time
+-----------------------------------------------------------------
+              10.040729   data required time
+              -0.361302   data arrival time
+-----------------------------------------------------------------
+               9.679426   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: ff3 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.148161    0.237015 ^ ff1/Q (DFF_X1)
+   0.035376    0.272391 ^ comb_ff1/ZN (OR2_X1)
+   0.039885    0.312275 ^ comb_ff3/ZN (AND2_X1)
+   0.029376    0.341651 ^ b_d3/Z (BUF_X1)
+   0.000000    0.341651 ^ ff3/D (DFF_X1)
+               0.341651   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.051781   10.051781   clock network delay (propagated)
+   0.024916   10.076697   clock reconvergence pessimism
+              10.076697 ^ ff3/CK (DFF_X1)
+  -0.029758   10.046940   library setup time
+              10.046940   data required time
+-----------------------------------------------------------------
+              10.046940   data required time
+              -0.341651   data arrival time
+-----------------------------------------------------------------
+               9.705289   slack (MET)
+
+
+--- latch D->Q head max epc 4 ---
+Startpoint: lat1 (positive level-sensitive latch clocked by clk)
+Endpoint: ff_lat (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.305947    0.335565   time given to startpoint
+   0.000000    0.335565 v lat1/D (DLH_X1)
+   0.084014    0.419579 v lat1/Q (DLH_X1)
+   0.064355    0.483934 v comb_lat_out/ZN (OR2_X1)
+   0.000000    0.483934 v ff_lat/D (DFF_X1)
+               0.483934   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.029618   10.029618   clock network delay (propagated)
+   0.000000   10.029618   clock reconvergence pessimism
+              10.029618 ^ ff_lat/CK (DFF_X1)
+  -0.036053    9.993566   library setup time
+               9.993566   data required time
+-----------------------------------------------------------------
+               9.993566   data required time
+              -0.483934   data arrival time
+-----------------------------------------------------------------
+               9.509631   slack (MET)
+
+
+Startpoint: lat1 (positive level-sensitive latch clocked by clk)
+Endpoint: ff_lat (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.282642    0.312260   time given to startpoint
+   0.000000    0.312260 ^ lat1/D (DLH_X1)
+   0.048947    0.361207 ^ lat1/Q (DLH_X1)
+   0.030811    0.392018 ^ comb_lat_out/ZN (OR2_X1)
+   0.000000    0.392018 ^ ff_lat/D (DFF_X1)
+               0.392018   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.029618   10.029618   clock network delay (propagated)
+   0.000000   10.029618   clock reconvergence pessimism
+              10.029618 ^ ff_lat/CK (DFF_X1)
+  -0.029391   10.000228   library setup time
+              10.000228   data required time
+-----------------------------------------------------------------
+              10.000228   data required time
+              -0.392018   data arrival time
+-----------------------------------------------------------------
+               9.608210   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: ff_lat (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.134150    0.223004 v ff1/Q (DFF_X1)
+   0.043403    0.266407 v b_d1a/Z (BUF_X1)
+   0.041247    0.307653 v b_d1b/Z (BUF_X1)
+   0.070003    0.377656 v comb_lat_out/ZN (OR2_X1)
+   0.000000    0.377656 v ff_lat/D (DFF_X1)
+               0.377656   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.029618   10.029618   clock network delay (propagated)
+   0.059236   10.088855   clock reconvergence pessimism
+              10.088855 ^ ff_lat/CK (DFF_X1)
+  -0.036053   10.052801   library setup time
+              10.052801   data required time
+-----------------------------------------------------------------
+              10.052801   data required time
+              -0.377656   data arrival time
+-----------------------------------------------------------------
+               9.675145   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: ff_lat (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.148161    0.237015 ^ ff1/Q (DFF_X1)
+   0.041623    0.278638 ^ b_d1a/Z (BUF_X1)
+   0.037666    0.316305 ^ b_d1b/Z (BUF_X1)
+   0.034541    0.350846 ^ comb_lat_out/ZN (OR2_X1)
+   0.000000    0.350846 ^ ff_lat/D (DFF_X1)
+               0.350846   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.029618   10.029618   clock network delay (propagated)
+   0.059236   10.088855   clock reconvergence pessimism
+              10.088855 ^ ff_lat/CK (DFF_X1)
+  -0.029391   10.059464   library setup time
+              10.059464   data required time
+-----------------------------------------------------------------
+              10.059464   data required time
+              -0.350846   data arrival time
+-----------------------------------------------------------------
+               9.708618   slack (MET)
+
+
+--- latch D->Q head min epc 4 ---
+Startpoint: lat1 (positive level-sensitive latch clocked by clk)
+Endpoint: ff_lat (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.000000    0.029618 ^ lat1/G (DLH_X1)
+   0.027049    0.056667 ^ lat1/Q (DLH_X1)
+   0.010270    0.066938 ^ comb_lat_out/ZN (OR2_X1)
+   0.000000    0.066938 ^ ff_lat/D (DFF_X1)
+               0.066938   data arrival time
+
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+  -0.059236    0.029618   clock reconvergence pessimism
+               0.029618 ^ ff_lat/CK (DFF_X1)
+   0.008363    0.037981   library hold time
+               0.037981   data required time
+-----------------------------------------------------------------
+               0.037981   data required time
+              -0.066938   data arrival time
+-----------------------------------------------------------------
+               0.028957   slack (MET)
+
+
+Startpoint: lat1 (positive level-sensitive latch clocked by clk)
+Endpoint: ff_lat (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.000000    0.029618 ^ lat1/G (DLH_X1)
+   0.028641    0.058259 v lat1/Q (DLH_X1)
+   0.021452    0.079711 v comb_lat_out/ZN (OR2_X1)
+   0.000000    0.079711 v ff_lat/D (DFF_X1)
+               0.079711   data arrival time
+
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+  -0.059236    0.029618   clock reconvergence pessimism
+               0.029618 ^ ff_lat/CK (DFF_X1)
+   0.004307    0.033925   library hold time
+               0.033925   data required time
+-----------------------------------------------------------------
+               0.033925   data required time
+              -0.079711   data arrival time
+-----------------------------------------------------------------
+               0.045786   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: ff_lat (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.000000    0.029618 ^ ff1/CK (DFF_X1)
+   0.049387    0.079005 ^ ff1/Q (DFF_X1)
+   0.013874    0.092879 ^ b_d1a/Z (BUF_X1)
+   0.012555    0.105435 ^ b_d1b/Z (BUF_X1)
+   0.011514    0.116949 ^ comb_lat_out/ZN (OR2_X1)
+   0.000000    0.116949 ^ ff_lat/D (DFF_X1)
+               0.116949   data arrival time
+
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+  -0.059236    0.029618   clock reconvergence pessimism
+               0.029618 ^ ff_lat/CK (DFF_X1)
+   0.008363    0.037981   library hold time
+               0.037981   data required time
+-----------------------------------------------------------------
+               0.037981   data required time
+              -0.116949   data arrival time
+-----------------------------------------------------------------
+               0.078968   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: ff_lat (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.000000    0.029618 ^ ff1/CK (DFF_X1)
+   0.044717    0.074335 v ff1/Q (DFF_X1)
+   0.014468    0.088802 v b_d1a/Z (BUF_X1)
+   0.013749    0.102551 v b_d1b/Z (BUF_X1)
+   0.023334    0.125885 v comb_lat_out/ZN (OR2_X1)
+   0.000000    0.125885 v ff_lat/D (DFF_X1)
+               0.125885   data arrival time
+
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+  -0.059236    0.029618   clock reconvergence pessimism
+               0.029618 ^ ff_lat/CK (DFF_X1)
+   0.004307    0.033925   library hold time
+               0.033925   data required time
+-----------------------------------------------------------------
+               0.033925   data required time
+              -0.125885   data arrival time
+-----------------------------------------------------------------
+               0.091960   slack (MET)
+
+
+--- latch check endpoint max epc 2 ---
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: lat1 (positive level-sensitive latch clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.134150    0.223004 v ff1/Q (DFF_X1)
+   0.043403    0.266407 v b_d1a/Z (BUF_X1)
+   0.069158    0.335565 v comb_lat_in/ZN (OR2_X1)
+   0.000000    0.335565 v lat1/D (DLH_X1)
+               0.335565   data arrival time
+
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.059236    0.088854   clock reconvergence pessimism
+               0.088854 ^ lat1/G (DLH_X1)
+   0.246711    0.335565   time borrowed from endpoint
+               0.335565   data required time
+-----------------------------------------------------------------
+               0.335565   data required time
+              -0.335565   data arrival time
+-----------------------------------------------------------------
+               0.000000   slack (MET)
+
+Time Borrowing Information
+------------------------------------------------
+clk nominal pulse width                 5.000000
+clock latency difference               -0.000680
+library setup time                     -0.050651
+------------------------------------------------
+CRPR difference                        -0.001360
+max time borrow                         4.947309
+------------------------------------------------
+actual time borrow                      0.246711
+open edge CRPR                          0.059236
+------------------------------------------------
+time given to startpoint                0.305947
+------------------------------------------------
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: lat1 (positive level-sensitive latch clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.148161    0.237015 ^ ff1/Q (DFF_X1)
+   0.041623    0.278638 ^ b_d1a/Z (BUF_X1)
+   0.033621    0.312260 ^ comb_lat_in/ZN (OR2_X1)
+   0.000000    0.312260 ^ lat1/D (DLH_X1)
+               0.312260   data arrival time
+
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.059236    0.088854   clock reconvergence pessimism
+               0.088854 ^ lat1/G (DLH_X1)
+   0.223406    0.312260   time borrowed from endpoint
+               0.312260   data required time
+-----------------------------------------------------------------
+               0.312260   data required time
+              -0.312260   data arrival time
+-----------------------------------------------------------------
+               0.000000   slack (MET)
+
+Time Borrowing Information
+------------------------------------------------
+clk nominal pulse width                 5.000000
+clock latency difference               -0.000680
+library setup time                     -0.009980
+------------------------------------------------
+CRPR difference                        -0.001360
+max time borrow                         4.987980
+------------------------------------------------
+actual time borrow                      0.223406
+open edge CRPR                          0.059236
+------------------------------------------------
+time given to startpoint                0.282642
+------------------------------------------------
+
+
+--- output-delay endpoint max epc 4 ---
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: out1 (output port clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.134150    0.223004 v ff1/Q (DFF_X1)
+   0.043403    0.266407 v b_d1a/Z (BUF_X1)
+   0.069181    0.335587 v comb_out1/ZN (OR2_X1)
+   0.039364    0.374951 v comb_out2/ZN (AND2_X1)
+   0.031739    0.406691 v b_out1/Z (BUF_X1)
+   0.000000    0.406691 v out1 (out)
+               0.406691   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.000000   10.000000   clock network delay (propagated)
+   0.000000   10.000000   clock reconvergence pessimism
+  -1.000000    9.000000   output external delay
+               9.000000   data required time
+-----------------------------------------------------------------
+               9.000000   data required time
+              -0.406691   data arrival time
+-----------------------------------------------------------------
+               8.593309   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: out1 (output port clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.148161    0.237015 ^ ff1/Q (DFF_X1)
+   0.041623    0.278638 ^ b_d1a/Z (BUF_X1)
+   0.037666    0.316305 ^ b_d1b/Z (BUF_X1)
+   0.043561    0.359866 ^ comb_out2/ZN (AND2_X1)
+   0.024686    0.384552 ^ b_out1/Z (BUF_X1)
+   0.000000    0.384552 ^ out1 (out)
+               0.384552   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.000000   10.000000   clock network delay (propagated)
+   0.000000   10.000000   clock reconvergence pessimism
+  -1.000000    9.000000   output external delay
+               9.000000   data required time
+-----------------------------------------------------------------
+               9.000000   data required time
+              -0.384552   data arrival time
+-----------------------------------------------------------------
+               8.615448   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: out1 (output port clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.134150    0.223004 v ff1/Q (DFF_X1)
+   0.043403    0.266407 v b_d1a/Z (BUF_X1)
+   0.041247    0.307653 v b_d1b/Z (BUF_X1)
+   0.041639    0.349292 v comb_out2/ZN (AND2_X1)
+   0.031739    0.381032 v b_out1/Z (BUF_X1)
+   0.000000    0.381032 v out1 (out)
+               0.381032   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.000000   10.000000   clock network delay (propagated)
+   0.000000   10.000000   clock reconvergence pessimism
+  -1.000000    9.000000   output external delay
+               9.000000   data required time
+-----------------------------------------------------------------
+               9.000000   data required time
+              -0.381032   data arrival time
+-----------------------------------------------------------------
+               8.618968   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: out1 (output port clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.148161    0.237015 ^ ff1/Q (DFF_X1)
+   0.041623    0.278638 ^ b_d1a/Z (BUF_X1)
+   0.033638    0.312277 ^ comb_out1/ZN (OR2_X1)
+   0.039885    0.352162 ^ comb_out2/ZN (AND2_X1)
+   0.024686    0.376848 ^ b_out1/Z (BUF_X1)
+   0.000000    0.376848 ^ out1 (out)
+               0.376848   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.000000   10.000000   clock network delay (propagated)
+   0.000000   10.000000   clock reconvergence pessimism
+  -1.000000    9.000000   output external delay
+               9.000000   data required time
+-----------------------------------------------------------------
+               9.000000   data required time
+              -0.376848   data arrival time
+-----------------------------------------------------------------
+               8.623152   slack (MET)
+
+
+--- output-delay endpoint min epc 4 ---
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: out1 (output port clocked by clk)
+Path Group: clk
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.000000    0.029618 ^ ff1/CK (DFF_X1)
+   0.049387    0.079005 ^ ff1/Q (DFF_X1)
+   0.011792    0.090797 ^ comb_out1/ZN (OR2_X1)
+   0.013287    0.104084 ^ comb_out2/ZN (AND2_X1)
+   0.008228    0.112312 ^ b_out1/Z (BUF_X1)
+   0.000000    0.112312 ^ out1 (out)
+               0.112312   data arrival time
+
+   0.000000    0.000000   clock clk (rise edge)
+   0.000000    0.000000   clock network delay (propagated)
+   0.000000    0.000000   clock reconvergence pessimism
+  -1.000000   -1.000000   output external delay
+              -1.000000   data required time
+-----------------------------------------------------------------
+              -1.000000   data required time
+              -0.112312   data arrival time
+-----------------------------------------------------------------
+               1.112312   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: out1 (output port clocked by clk)
+Path Group: clk
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.000000    0.029618 ^ ff1/CK (DFF_X1)
+   0.044717    0.074335 v ff1/Q (DFF_X1)
+   0.021219    0.095554 v comb_out1/ZN (OR2_X1)
+   0.013121    0.108675 v comb_out2/ZN (AND2_X1)
+   0.010525    0.119200 v b_out1/Z (BUF_X1)
+   0.000000    0.119200 v out1 (out)
+               0.119200   data arrival time
+
+   0.000000    0.000000   clock clk (rise edge)
+   0.000000    0.000000   clock network delay (propagated)
+   0.000000    0.000000   clock reconvergence pessimism
+  -1.000000   -1.000000   output external delay
+              -1.000000   data required time
+-----------------------------------------------------------------
+              -1.000000   data required time
+              -0.119200   data arrival time
+-----------------------------------------------------------------
+               1.119200   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: out1 (output port clocked by clk)
+Path Group: clk
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.000000    0.029618 ^ ff1/CK (DFF_X1)
+   0.049387    0.079005 ^ ff1/Q (DFF_X1)
+   0.013874    0.092879 ^ b_d1a/Z (BUF_X1)
+   0.011213    0.104092 ^ comb_out1/ZN (OR2_X1)
+   0.013287    0.117379 ^ comb_out2/ZN (AND2_X1)
+   0.008228    0.125607 ^ b_out1/Z (BUF_X1)
+   0.000000    0.125607 ^ out1 (out)
+               0.125607   data arrival time
+
+   0.000000    0.000000   clock clk (rise edge)
+   0.000000    0.000000   clock network delay (propagated)
+   0.000000    0.000000   clock reconvergence pessimism
+  -1.000000   -1.000000   output external delay
+              -1.000000   data required time
+-----------------------------------------------------------------
+              -1.000000   data required time
+              -0.125607   data arrival time
+-----------------------------------------------------------------
+               1.125607   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: out1 (output port clocked by clk)
+Path Group: clk
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.000000    0.029618 ^ ff1/CK (DFF_X1)
+   0.044717    0.074335 v ff1/Q (DFF_X1)
+   0.014468    0.088802 v b_d1a/Z (BUF_X1)
+   0.013749    0.102551 v b_d1b/Z (BUF_X1)
+   0.013880    0.116431 v comb_out2/ZN (AND2_X1)
+   0.010525    0.126956 v b_out1/Z (BUF_X1)
+   0.000000    0.126956 v out1 (out)
+               0.126956   data arrival time
+
+   0.000000    0.000000   clock clk (rise edge)
+   0.000000    0.000000   clock network delay (propagated)
+   0.000000    0.000000   clock reconvergence pessimism
+  -1.000000   -1.000000   output external delay
+              -1.000000   data required time
+-----------------------------------------------------------------
+              -1.000000   data required time
+              -0.126956   data arrival time
+-----------------------------------------------------------------
+               1.126956   slack (MET)
+
+
+--- gated-clock endpoint max epc 2 ---
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: clk_gate (rising clock gating-check end-point clocked by clk)
+Path Group: gated clock
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.134150    0.223004 v ff1/Q (DFF_X1)
+   0.038029    0.261033 v b_en/Z (BUF_X1)
+   0.068135    0.329168 v comb_en/ZN (OR2_X1)
+   0.000000    0.329168 v clk_gate/A2 (AND2_X1)
+               0.329168   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.029618   10.029618   clock network delay (propagated)
+   0.059236   10.088855   clock reconvergence pessimism
+              10.088855 ^ clk_gate/A1 (AND2_X1)
+   0.000000   10.088855   clock gating setup time
+              10.088855   data required time
+-----------------------------------------------------------------
+              10.088855   data required time
+              -0.329168   data arrival time
+-----------------------------------------------------------------
+               9.759686   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: clk_gate (rising clock gating-check end-point clocked by clk)
+Path Group: gated clock
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.148161    0.237015 ^ ff1/Q (DFF_X1)
+   0.034120    0.271135 ^ b_en/Z (BUF_X1)
+   0.031360    0.302495 ^ comb_en/ZN (OR2_X1)
+   0.000000    0.302495 ^ clk_gate/A2 (AND2_X1)
+               0.302495   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.029618   10.029618   clock network delay (propagated)
+   0.059236   10.088855   clock reconvergence pessimism
+              10.088855 ^ clk_gate/A1 (AND2_X1)
+   0.000000   10.088855   clock gating setup time
+              10.088855   data required time
+-----------------------------------------------------------------
+              10.088855   data required time
+              -0.302495   data arrival time
+-----------------------------------------------------------------
+               9.786360   slack (MET)
+
+
+--- gated-clock endpoint min epc 2 ---
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: clk_gate (rising clock gating-check end-point clocked by clk)
+Path Group: gated clock
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.000000    0.029618 ^ ff1/CK (DFF_X1)
+   0.049387    0.079005 ^ ff1/Q (DFF_X1)
+   0.011870    0.090875 ^ comb_en/ZN (OR2_X1)
+   0.000000    0.090875 ^ clk_gate/A2 (AND2_X1)
+               0.090875   data arrival time
+
+   5.000000    5.000000   clock clk (fall edge)
+   0.086814    5.086814   clock network delay (propagated)
+  -0.057876    5.028938   clock reconvergence pessimism
+               5.028938 v clk_gate/A1 (AND2_X1)
+   0.000000    5.028938   clock gating hold time
+               5.028938   data required time
+-----------------------------------------------------------------
+               5.028938   data required time
+              -0.090875   data arrival time
+-----------------------------------------------------------------
+              -4.938064   slack (VIOLATED)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: clk_gate (rising clock gating-check end-point clocked by clk)
+Path Group: gated clock
+Path Type: min
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.029618    0.029618   clock network delay (propagated)
+   0.000000    0.029618 ^ ff1/CK (DFF_X1)
+   0.044717    0.074335 v ff1/Q (DFF_X1)
+   0.021247    0.095582 v comb_en/ZN (OR2_X1)
+   0.000000    0.095582 v clk_gate/A2 (AND2_X1)
+               0.095582   data arrival time
+
+   5.000000    5.000000   clock clk (fall edge)
+   0.086814    5.086814   clock network delay (propagated)
+  -0.057876    5.028938   clock reconvergence pessimism
+               5.028938 v clk_gate/A1 (AND2_X1)
+   0.000000    5.028938   clock gating hold time
+               5.028938   data required time
+-----------------------------------------------------------------
+               5.028938   data required time
+              -0.095582   data arrival time
+-----------------------------------------------------------------
+              -4.933357   slack (VIOLATED)
+
+
+--- debug path_enum level 3 on lazy endpoint ---
+path_enum: insert out1 v default/max 31
+path_enum: diversion out1 v default/max 31 slack 8.593
+path_enum: insert out1 ^ default/max 30
+path_enum: diversion out1 ^ default/max 30 slack 8.615
+path_enum: next path 1 out1 v default/max 31 delay 0.407 slack 8.593
+path_enum:  out1 v default/max 31 0.407 <-after diversion
+path_enum:  b_out1/Z v default/max 31 0.407
+path_enum:  b_out1/A v default/max 31 0.375
+path_enum:  comb_out2/ZN v default/max 31 0.375
+path_enum:  comb_out2/A1 v default/max 31 0.336
+path_enum:  comb_out1/ZN v default/max 31 0.336
+path_enum:  comb_out1/A2 v default/max 31 0.266
+path_enum:  b_d1a/Z v default/max 31 0.266
+path_enum:  b_d1a/A v default/max 31 0.223
+path_enum:  ff1/Q v default/max 31 0.223
+path_enum:  ff1/CK ^ default/max 22 0.089
+path_enum:  ckb_a1/Z ^ default/max 12 0.089
+path_enum:  ckb_a1/A ^ default/max 12 0.037
+path_enum:  ckb_root/Z ^ default/max 12 0.037
+path_enum:  ckb_root/A ^ default/max 12 0.000
+path_enum:  clk ^ default/max 12 0.000
+path_enum: visit fanin b_out1/Z v default/max 31 -> out1 v 0.000
+path_enum:       pruned same_arc  b_out1/Z -> out1 wire wire v -> v
+path_enum: visit fanin b_out1/A v default/max 31 -> b_out1/Z v 0.032
+path_enum:       pruned same_arc  b_out1/A -> b_out1/Z combinational A v -> Z v
+path_enum: visit fanin comb_out2/ZN v default/max 31 -> b_out1/A v 0.000
+path_enum:       pruned same_arc  comb_out2/ZN -> b_out1/A wire wire v -> v
+path_enum: visit fanin comb_out2/A2 v default/max 31 -> comb_out2/ZN v 0.042
+path_enum: visit fanin comb_out2/A2 v default/max 31 -> comb_out2/ZN v 0.042
+path_enum: diversion out1 v default/max 31 slack 8.593 -> 8.619
+path_enum:  from comb_out2/A1 v default/max 31 -> comb_out2/ZN v default/max 31
+path_enum:    to comb_out2/A2 v default/max 31
+path_enum: visit fanin comb_out2/A1 v default/max 31 -> comb_out2/ZN v 0.039
+path_enum:       pruned same_arc  comb_out2/A1 -> comb_out2/ZN combinational A1 v -> ZN v
+path_enum: visit fanin comb_out1/ZN v default/max 31 -> comb_out2/A1 v 0.000
+path_enum:       pruned same_arc  comb_out1/ZN -> comb_out2/A1 wire wire v -> v
+path_enum: visit fanin comb_out1/A2 v default/max 31 -> comb_out1/ZN v 0.069
+path_enum:       pruned same_arc  comb_out1/A2 -> comb_out1/ZN combinational A2 v -> ZN v
+path_enum: visit fanin comb_out1/A1 v default/max 31 -> comb_out1/ZN v 0.064
+path_enum: visit fanin comb_out1/A1 v default/max 31 -> comb_out1/ZN v 0.064
+path_enum: diversion out1 v default/max 31 slack 8.593 -> 8.642
+path_enum:  from comb_out1/A2 v default/max 31 -> comb_out1/ZN v default/max 31
+path_enum:    to comb_out1/A1 v default/max 31
+path_enum: visit fanin b_d1a/Z v default/max 31 -> comb_out1/A2 v 0.000
+path_enum:       pruned same_arc  b_d1a/Z -> comb_out1/A2 wire wire v -> v
+path_enum: visit fanin b_d1a/A v default/max 31 -> b_d1a/Z v 0.043
+path_enum:       pruned same_arc  b_d1a/A -> b_d1a/Z combinational A v -> Z v
+path_enum: visit fanin ff1/Q v default/max 31 -> b_d1a/A v 0.000
+path_enum:       pruned same_arc  ff1/Q -> b_d1a/A wire wire v -> v
+path_enum: visit fanin ff1/CK ^ default/max 22 -> ff1/Q v 0.134
+path_enum:       pruned same_arc  ff1/CK -> ff1/Q Reg Clk to Q CK ^ -> Q v
+path_enum: next path 2 out1 ^ default/max 30 delay 0.385 slack 8.615
+path_enum:  out1 ^ default/max 30 0.385 <-after diversion
+path_enum:  b_out1/Z ^ default/max 30 0.385
+path_enum:  b_out1/A ^ default/max 30 0.360
+path_enum:  comb_out2/ZN ^ default/max 30 0.360
+path_enum:  comb_out2/A2 ^ default/max 30 0.316
+path_enum:  b_d1b/Z ^ default/max 30 0.316
+path_enum:  b_d1b/A ^ default/max 30 0.279
+path_enum:  b_d1a/Z ^ default/max 30 0.279
+path_enum:  b_d1a/A ^ default/max 30 0.237
+path_enum:  ff1/Q ^ default/max 30 0.237
+path_enum:  ff1/CK ^ default/max 22 0.089
+path_enum:  ckb_a1/Z ^ default/max 12 0.089
+path_enum:  ckb_a1/A ^ default/max 12 0.037
+path_enum:  ckb_root/Z ^ default/max 12 0.037
+path_enum:  ckb_root/A ^ default/max 12 0.000
+path_enum:  clk ^ default/max 12 0.000
+path_enum: visit fanin b_out1/Z ^ default/max 30 -> out1 ^ 0.000
+path_enum:       pruned same_arc  b_out1/Z -> out1 wire wire ^ -> ^
+path_enum: visit fanin b_out1/A ^ default/max 30 -> b_out1/Z ^ 0.025
+path_enum:       pruned same_arc  b_out1/A -> b_out1/Z combinational A ^ -> Z ^
+path_enum: visit fanin comb_out2/ZN ^ default/max 30 -> b_out1/A ^ 0.000
+path_enum:       pruned same_arc  comb_out2/ZN -> b_out1/A wire wire ^ -> ^
+path_enum: visit fanin comb_out2/A2 ^ default/max 30 -> comb_out2/ZN ^ 0.044
+path_enum:       pruned same_arc  comb_out2/A2 -> comb_out2/ZN combinational A2 ^ -> ZN ^
+path_enum: visit fanin comb_out2/A1 ^ default/max 30 -> comb_out2/ZN ^ 0.040
+path_enum: visit fanin comb_out2/A1 ^ default/max 30 -> comb_out2/ZN ^ 0.040
+path_enum: diversion out1 ^ default/max 30 slack 8.615 -> 8.623
+path_enum:  from comb_out2/A2 ^ default/max 30 -> comb_out2/ZN ^ default/max 30
+path_enum:    to comb_out2/A1 ^ default/max 30
+path_enum: visit fanin b_d1b/Z ^ default/max 30 -> comb_out2/A2 ^ 0.000
+path_enum:       pruned same_arc  b_d1b/Z -> comb_out2/A2 wire wire ^ -> ^
+path_enum: visit fanin b_d1b/A ^ default/max 30 -> b_d1b/Z ^ 0.038
+path_enum:       pruned same_arc  b_d1b/A -> b_d1b/Z combinational A ^ -> Z ^
+path_enum: visit fanin b_d1a/Z ^ default/max 30 -> b_d1b/A ^ 0.000
+path_enum:       pruned same_arc  b_d1a/Z -> b_d1b/A wire wire ^ -> ^
+path_enum: visit fanin b_d1a/A ^ default/max 30 -> b_d1a/Z ^ 0.042
+path_enum:       pruned same_arc  b_d1a/A -> b_d1a/Z combinational A ^ -> Z ^
+path_enum: visit fanin ff1/Q ^ default/max 30 -> b_d1a/A ^ 0.000
+path_enum:       pruned same_arc  ff1/Q -> b_d1a/A wire wire ^ -> ^
+path_enum: visit fanin ff1/CK ^ default/max 22 -> ff1/Q ^ 0.148
+path_enum:       pruned same_arc  ff1/CK -> ff1/Q Reg Clk to Q CK ^ -> Q ^
+path_enum: next path 3 out1 v default/max 31 delay 0.381 slack 8.619
+path_enum:  out1 v default/max 31 0.381
+path_enum:  b_out1/Z v default/max 31 0.381
+path_enum:  b_out1/A v default/max 31 0.349
+path_enum:  comb_out2/ZN v default/max 31 0.349
+path_enum:  comb_out2/A2 v default/max 31 0.308 <-after diversion
+path_enum:  b_d1b/Z v default/max 31 0.308
+path_enum:  b_d1b/A v default/max 31 0.266
+path_enum:  b_d1a/Z v default/max 31 0.266
+path_enum:  b_d1a/A v default/max 31 0.223
+path_enum:  ff1/Q v default/max 31 0.223
+path_enum:  ff1/CK ^ default/max 22 0.089
+path_enum:  ckb_a1/Z ^ default/max 12 0.089
+path_enum:  ckb_a1/A ^ default/max 12 0.037
+path_enum:  ckb_root/Z ^ default/max 12 0.037
+path_enum:  ckb_root/A ^ default/max 12 0.000
+path_enum:  clk ^ default/max 12 0.000
+path_enum: endpoint_path_count reached for out1
+path_enum: next path 4 out1 ^ default/max 30 delay 0.377 slack 8.623
+path_enum:  out1 ^ default/max 30 0.377
+path_enum:  b_out1/Z ^ default/max 30 0.377
+path_enum:  b_out1/A ^ default/max 30 0.352
+path_enum:  comb_out2/ZN ^ default/max 30 0.352
+path_enum:  comb_out2/A1 ^ default/max 30 0.312 <-after diversion
+path_enum:  comb_out1/ZN ^ default/max 30 0.312
+path_enum:  comb_out1/A2 ^ default/max 30 0.279
+path_enum:  b_d1a/Z ^ default/max 30 0.279
+path_enum:  b_d1a/A ^ default/max 30 0.237
+path_enum:  ff1/Q ^ default/max 30 0.237
+path_enum:  ff1/CK ^ default/max 22 0.089
+path_enum:  ckb_a1/Z ^ default/max 12 0.089
+path_enum:  ckb_a1/A ^ default/max 12 0.037
+path_enum:  ckb_root/Z ^ default/max 12 0.037
+path_enum:  ckb_root/A ^ default/max 12 0.000
+path_enum:  clk ^ default/max 12 0.000
+path_enum: endpoint_path_count reached for out1
+path_enum: next path 5 out1 v default/max 31 delay 0.358 slack 8.642
+path_enum:  out1 v default/max 31 0.358
+path_enum:  b_out1/Z v default/max 31 0.358
+path_enum:  b_out1/A v default/max 31 0.326
+path_enum:  comb_out2/ZN v default/max 31 0.326
+path_enum:  comb_out2/A1 v default/max 31 0.287
+path_enum:  comb_out1/ZN v default/max 31 0.287
+path_enum:  comb_out1/A1 v default/max 31 0.223 <-after diversion
+path_enum:  ff1/Q v default/max 31 0.223
+path_enum:  ff1/CK ^ default/max 22 0.089
+path_enum:  ckb_a1/Z ^ default/max 12 0.089
+path_enum:  ckb_a1/A ^ default/max 12 0.037
+path_enum:  ckb_root/Z ^ default/max 12 0.037
+path_enum:  ckb_root/A ^ default/max 12 0.000
+path_enum:  clk ^ default/max 12 0.000
+path_enum: endpoint_path_count reached for out1
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: out1 (output port clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.134150    0.223004 v ff1/Q (DFF_X1)
+   0.043403    0.266407 v b_d1a/Z (BUF_X1)
+   0.069181    0.335587 v comb_out1/ZN (OR2_X1)
+   0.039364    0.374951 v comb_out2/ZN (AND2_X1)
+   0.031739    0.406691 v b_out1/Z (BUF_X1)
+   0.000000    0.406691 v out1 (out)
+               0.406691   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.000000   10.000000   clock network delay (propagated)
+   0.000000   10.000000   clock reconvergence pessimism
+  -1.000000    9.000000   output external delay
+               9.000000   data required time
+-----------------------------------------------------------------
+               9.000000   data required time
+              -0.406691   data arrival time
+-----------------------------------------------------------------
+               8.593309   slack (MET)
+
+
+Startpoint: ff1 (rising edge-triggered flip-flop clocked by clk)
+Endpoint: out1 (output port clocked by clk)
+Path Group: clk
+Path Type: max
+
+      Delay        Time   Description
+-----------------------------------------------------------------
+   0.000000    0.000000   clock clk (rise edge)
+   0.088854    0.088854   clock network delay (propagated)
+   0.000000    0.088854 ^ ff1/CK (DFF_X1)
+   0.148161    0.237015 ^ ff1/Q (DFF_X1)
+   0.041623    0.278638 ^ b_d1a/Z (BUF_X1)
+   0.037666    0.316305 ^ b_d1b/Z (BUF_X1)
+   0.043561    0.359866 ^ comb_out2/ZN (AND2_X1)
+   0.024686    0.384552 ^ b_out1/Z (BUF_X1)
+   0.000000    0.384552 ^ out1 (out)
+               0.384552   data arrival time
+
+  10.000000   10.000000   clock clk (rise edge)
+   0.000000   10.000000   clock network delay (propagated)
+   0.000000   10.000000   clock reconvergence pessimism
+  -1.000000    9.000000   output external delay
+               9.000000   data required time
+-----------------------------------------------------------------
+               9.000000   data required time
+              -0.384552   data arrival time
+-----------------------------------------------------------------
+               8.615448   slack (MET)
+
+
