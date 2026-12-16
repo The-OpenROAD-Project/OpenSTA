@@ -52,6 +52,7 @@ public:
   using PropertyHandler = std::function<PropertyValue (TYPE object, Sta *sta)>;
   void defineProperty(std::string_view property,
                       PropertyHandler handler);
+  bool hasProperty(std::string_view property) const;
   PropertyValue getProperty(TYPE object,
                             std::string_view property,
                             std::string_view type_name,

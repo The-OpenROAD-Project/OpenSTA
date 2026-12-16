@@ -736,8 +736,16 @@ Properties::getProperty(const LibertyCell *cell,
     return PropertyValue(cell->isInverter());
   else if (property == "is_memory")
     return PropertyValue(cell->isMemory());
-  else if (property == "dont_use")
-    return PropertyValue(cell->dontUse());
+  else if (property == "dont_use") {
+    PropertyValue value;
+    if (registry_liberty_cell_.hasProperty(property))
+      value = registry_liberty_cell_.getProperty(cell, property,
+                                                 "liberty_cell", sta_);
+    if (value.type() != PropertyValue::Type::none)
+      return value;
+    else
+      return PropertyValue(cell->dontUse());
+  }
   else if (property == "area")
     return PropertyValue(cell->area(), sta_->units()->scalarUnit());
   else {
@@ -1635,11 +1643,24 @@ PropertyRegistry<TYPE>::getProperty(TYPE object,
 }
 
 template<class TYPE>
+bool
+PropertyRegistry<TYPE>::hasProperty(std::string_view property) const
+{
+  return registry_.find(property) != registry_.end();
+}
+
+template<class TYPE>
 void
 PropertyRegistry<TYPE>::defineProperty(std::string_view property,
                                        PropertyHandler handler)
 {
-  registry_[std::string(property)] = std::move(handler);
+  if (handler)
+    registry_[std::string(property)] = std::move(handler);
+  else {
+    auto itr = registry_.find(property);
+    if (itr != registry_.end())
+      registry_.erase(itr);
+  }
 }
 
 } // namespace sta
