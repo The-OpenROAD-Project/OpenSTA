@@ -25,6 +25,7 @@
 #include "TimingRole.hh"
 
 #include "MinMax.hh"
+#include "ContainerHelpers.hh"
 
 namespace sta {
 
@@ -114,7 +115,7 @@ TimingRole::TimingRole(const char *name,
 const TimingRole *
 TimingRole::find(const char *name)
 {
-  return timing_roles_[name];
+  return findStringKey(timing_roles_, name);
 }
 
 const TimingRole *

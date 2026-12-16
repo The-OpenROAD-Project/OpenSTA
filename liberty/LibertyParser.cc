@@ -157,7 +157,7 @@ LibertyParser::makeDefine(const LibertyAttrValueSeq *values,
                           int line)
 {
   LibertyDefine *define = nullptr;
-  if (values->size() == 3) {
+  if (values && values->size() == 3) {
     std::string &define_name = (*values)[0]->stringValue();
     const std::string &group_type_name = (*values)[1]->stringValue();
     const std::string &value_type_name = (*values)[2]->stringValue();
@@ -170,9 +170,15 @@ LibertyParser::makeDefine(const LibertyAttrValueSeq *values,
       delete value;
     delete values;
   }
-  else
+  else {
     report_->fileWarn(24, filename_, line,
                       "define does not have three arguments.");
+    if (values) {
+      for (auto value : *values)
+        delete value;
+      delete values;
+    }
+  }
   return define;
 }
 
@@ -277,9 +283,13 @@ LibertyParser::makeComplexAttr(std::string &&name,
     return nullptr;  // Define is not a complex attr; already added to group
   }
   else {
+    LibertyAttrValueSeq attr_values;
+    if (values) {
+      attr_values = std::move(*values);
+      delete values;
+    }
     LibertyComplexAttr *attr = new LibertyComplexAttr(std::move(name),
-                                                      std::move(*values), line);
-    delete values;
+                                                      std::move(attr_values), line);
     LibertyGroup *group = this->group();
     group->addAttr(attr);
     group_visitor_->visitAttr(attr);
@@ -375,6 +385,8 @@ LibertyScanner::fileEnd()
     delete stream_;
   stream_ = stream_prev_;
   filename_ = filename_prev_;
+  if (reader_)
+    reader_->setFilename(filename_);
   stream_prev_ = nullptr;
 
   yypop_buffer_state();
