@@ -3,6 +3,13 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/08
+
+The read_spef command now grounds coupling capacitors on hierarchical
+nets crossing module boundaries when -keep_capacitive_coupling is not
+specified. This raises wire capacitance, delay, and switching power
+on hierarchical designs.
+
 ## 2026/11/21
 
 The cmake build no longer enables tclreadline by default because
