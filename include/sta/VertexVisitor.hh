@@ -37,6 +37,11 @@ public:
   virtual VertexVisitor *copy() const = 0;
   virtual void visit(Vertex *vertex) = 0;
   void operator()(Vertex *vertex) { visit(vertex); }
+  [[nodiscard]] int workerId() const { return worker_id_; }
+  void setWorkerId(int worker_id) { worker_id_ = worker_id; }
+
+protected:
+  int worker_id_{-1};
 };
 
 // Collect visited pins into a PinSet.

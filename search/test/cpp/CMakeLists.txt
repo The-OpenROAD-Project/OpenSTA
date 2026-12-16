@@ -25,6 +25,7 @@ sta_cpp_test(TestSearchStaDesignB)
 sta_cpp_test(TestSearchIncremental)
 # OpenROAD fork: lazy-indexed invalid vertex queue.
 sta_cpp_test(TestInvalidVertexQueue)
+sta_cpp_test(TestBfsParallelEnqueue)
 
 # Compatibility aggregate target for legacy scripts that still build TestSearch.
 add_custom_target(TestSearch
@@ -36,4 +37,5 @@ add_custom_target(TestSearch
     TestSearchStaDesignB
     TestSearchIncremental
     TestInvalidVertexQueue
+    TestBfsParallelEnqueue
 )

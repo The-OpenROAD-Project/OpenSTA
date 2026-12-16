@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <functional>
 #include <mutex>
 #include <vector>
@@ -43,6 +44,21 @@ using VertexFn = std::function<void(Vertex*)>;
 
 // LevelQueue is a vector of vertex vectors indexed by logic level.
 using LevelQueue = std::vector<VertexSeq>;
+
+// ---- OpenROAD fork: BFS chunked dispatch (begin) ----
+static constexpr size_t bfs_cache_line_bytes = 64;
+
+struct BfsEnqueuedVertex
+{
+  Vertex *vertex;
+  Level level;
+};
+
+struct alignas(bfs_cache_line_bytes) BfsWorkerEnqueueBuf
+{
+  std::vector<BfsEnqueuedVertex> vertices;
+};
+// ---- OpenROAD fork: BFS chunked dispatch (end) ----
 
 // Abstract base class for forward and backward breadth first search iterators.
 // Visit all of the vertices at a level before moving to the next.
@@ -65,6 +81,8 @@ public:
   [[nodiscard]] bool empty() const;
   // Enqueue a vertex to search from.
   void enqueue(Vertex *vertex);
+  void enqueue(Vertex *vertex,
+               int worker_id);
   // Enqueue vertices adjacent to a vertex.
   virtual void enqueueAdjacentVertices(Vertex *vertex) = 0;
   virtual void enqueueAdjacentVertices(Vertex *vertex,
@@ -116,6 +134,9 @@ protected:
   void visitLevelChunked(VertexSeq &level_vertices,
                          Level level,
                          std::vector<VertexVisitor *> &visitors);
+
+  std::vector<BfsWorkerEnqueueBuf> worker_enqueues_;
+  int active_worker_count_{0};
   // ---- OpenROAD fork: BFS chunked dispatch (end) ----
 
   BfsIndex bfs_index_;
@@ -144,7 +165,8 @@ public:
   void enqueueAdjacentVertices(Vertex *vertex,
                                const Mode *mode) override;
   using BfsIterator::enqueueAdjacentVertices;
-  void enqueueFanout(Vertex *vertex);
+  void enqueueFanout(Vertex *vertex,
+                     int worker_id = -1);
   void enqueueFanout(Vertex *vertex,
                      const Mode *mode);
 
@@ -167,7 +189,8 @@ public:
   void enqueueAdjacentVertices(Vertex *vertex,
                                const Mode *mode) override;
   using BfsIterator::enqueueAdjacentVertices;
-  void enqueueFanin(Vertex *vertex);
+  void enqueueFanin(Vertex *vertex,
+                    int worker_id = -1);
   void enqueueFanin(Vertex *vertex,
                     const Mode *mode);
 
