@@ -2,6 +2,11 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/17
+
+`Sta::writeTimingModel` takes a `bool reduced` argument after `scene`.
+When true the model keeps one input to output arc per output.
+
 ## 2026/12/14
 
 Added `Sdc::haveInputDelayRefPins()` and `Sdc::haveOutputDelayRefPins()` to report

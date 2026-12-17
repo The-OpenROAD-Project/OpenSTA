@@ -37,6 +37,7 @@ makeTimingModel(std::string_view lib_name,
                 std::string_view cell_name,
                 std::string_view filename,
                 const Scene *scene,
+                bool reduced,
                 Sta *sta);
 
 } // namespace sta

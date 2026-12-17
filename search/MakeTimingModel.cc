@@ -90,9 +90,10 @@ makeTimingModel(std::string_view lib_name,
                 std::string_view cell_name,
                 std::string_view filename,
                 const Scene *scene,
+                bool reduced,
                 Sta *sta)
 {
-  MakeTimingModel maker(lib_name, cell_name, filename, scene, sta);
+  MakeTimingModel maker(lib_name, cell_name, filename, scene, reduced, sta);
   return maker.makeTimingModel();
 }
 
@@ -100,12 +101,14 @@ MakeTimingModel::MakeTimingModel(std::string_view lib_name,
                                  std::string_view cell_name,
                                  std::string_view filename,
                                  const Scene *scene,
+                                 bool reduced,
                                  Sta *sta) :
   StaState(sta),
   lib_name_(lib_name),
   cell_name_(cell_name),
   filename_(filename),
   scene_(scene),
+  reduced_(reduced),
   min_max_(MinMax::max()),
   lib_builder_(new LibertyBuilder(debug_,
                                   report_)),
@@ -131,6 +134,8 @@ MakeTimingModel::makeTimingModel()
 
   setConstantOutputs();
   findTimingFromInputs();
+  if (reduced_)
+    makeReducedOutputArcs();
   // A filtered search from an input deletes the arrivals in its cone.
   search_->findAllArrivals();
   findClkedOutputPaths();
@@ -1483,45 +1488,103 @@ MakeTimingModel::makeSetupHoldTimingArcs(const Pin *input_pin,
   }
 }
 
+// The largest max delay of either output transition.
+static float
+maxOutputDelay(const OutputDelays &output_delays)
+{
+  float max_delay = MinMax::max()->initValue();
+  for (const RiseFall *output_rf : RiseFall::range()) {
+    float delay;
+    bool exists;
+    output_delays.delays.value(output_rf, MinMax::max(), delay, exists);
+    if (exists)
+      max_delay = std::max(max_delay, delay);
+  }
+  return max_delay;
+}
+
 void
 MakeTimingModel::makeInputOutputTimingArcs(const Pin *input_pin,
                                            const OutputPinDelays &output_pin_delays)
 {
-  // Table templates are named in the order they are first used, so the
-  // outputs are visited by name rather than in pin pointer order.
-  std::vector<std::pair<const Pin *, const OutputDelays *>> outputs;
-  for (const auto &[output_pin, output_delays] : output_pin_delays)
-    outputs.emplace_back(output_pin, &output_delays);
+  if (reduced_) {
+    // Keep the slowest input to each output. Inputs are visited in port
+    // order, so of equal delays the first input's is kept.
+    for (const auto &[output_pin, output_delays] : output_pin_delays) {
+      auto kept_itr = reduced_output_arcs_.find(output_pin);
+      if (kept_itr == reduced_output_arcs_.end())
+        reduced_output_arcs_.emplace(output_pin,
+                                     std::make_pair(input_pin, output_delays));
+      else if (maxOutputDelay(output_delays)
+               > maxOutputDelay(kept_itr->second.second))
+        kept_itr->second = std::make_pair(input_pin, output_delays);
+    }
+  }
+  else {
+    // Table templates are named in the order they are first used, so the
+    // outputs are visited by name rather than in pin pointer order.
+    std::vector<std::pair<const Pin *, const OutputDelays *>> outputs;
+    for (const auto &[output_pin, output_delays] : output_pin_delays)
+      outputs.emplace_back(output_pin, &output_delays);
+    PinPathNameLess pin_less(network_);
+    std::sort(outputs.begin(), outputs.end(),
+              [&pin_less](const auto &a, const auto &b) {
+                return pin_less(a.first, b.first);
+              });
+    for (const auto &[output_pin, output_delays] : outputs)
+      makeInputOutputTimingArc(input_pin, output_pin, *output_delays);
+  }
+}
+
+// A reduced model has one input to output arc per output, from the
+// input with the largest delay to it. Every arc to an output has the
+// same drive tables, so the kept arc gives the output its drive.
+void
+MakeTimingModel::makeReducedOutputArcs()
+{
+  // Visited by output name, as makeInputOutputTimingArcs does.
+  std::vector<const ReducedOutputArcs::value_type *> outputs;
+  for (const auto &output_arc : reduced_output_arcs_)
+    outputs.push_back(&output_arc);
   PinPathNameLess pin_less(network_);
   std::sort(outputs.begin(), outputs.end(),
-            [&pin_less](const auto &a, const auto &b) {
-              return pin_less(a.first, b.first);
+            [&pin_less](const auto *a, const auto *b) {
+              return pin_less(a->first, b->first);
             });
-  for (const auto &[output_pin, output_delays_ptr] : outputs) {
-    const OutputDelays &output_delays = *output_delays_ptr;
-    TimingArcAttrsPtr attrs = nullptr;
-    for (const RiseFall *output_rf : RiseFall::range()) {
-      const MinMax *min_max = MinMax::max();
-      float delay;
-      bool exists;
-      output_delays.delays.value(output_rf, min_max, delay, exists);
-      if (exists) {
-        debugPrint(debug_, "make_timing_model", 2, "{} -> {} {} delay {}",
-                   network_->pathName(input_pin), network_->pathName(output_pin),
-                   output_rf->shortName(), delayAsString(delay, sta_));
-        TimingModel *gate_model = makeGateModelTable(output_pin, delay, output_rf);
-        if (attrs == nullptr)
-          attrs = std::make_shared<TimingArcAttrs>();
-        attrs->setModel(output_rf, gate_model);
-      }
+  for (const auto *output_arc : outputs) {
+    const auto &[output_pin, kept] = *output_arc;
+    makeInputOutputTimingArc(kept.first, output_pin, kept.second);
+  }
+  reduced_output_arcs_.clear();
+}
+
+void
+MakeTimingModel::makeInputOutputTimingArc(const Pin *input_pin,
+                                          const Pin *output_pin,
+                                          const OutputDelays &output_delays)
+{
+  TimingArcAttrsPtr attrs = nullptr;
+  for (const RiseFall *output_rf : RiseFall::range()) {
+    const MinMax *min_max = MinMax::max();
+    float delay;
+    bool exists;
+    output_delays.delays.value(output_rf, min_max, delay, exists);
+    if (exists) {
+      debugPrint(debug_, "make_timing_model", 2, "{} -> {} {} delay {}",
+                 network_->pathName(input_pin), network_->pathName(output_pin),
+                 output_rf->shortName(), delayAsString(delay, sta_));
+      TimingModel *gate_model = makeGateModelTable(output_pin, delay, output_rf);
+      if (attrs == nullptr)
+        attrs = std::make_shared<TimingArcAttrs>();
+      attrs->setModel(output_rf, gate_model);
     }
-    if (attrs) {
-      LibertyPort *output_port = modelPort(output_pin);
-      LibertyPort *input_port = modelPort(input_pin);
-      attrs->setTimingSense(output_delays.timingSense());
-      lib_builder_->makeCombinationalArcs(cell_, input_port, output_port, true, true,
-                                          attrs);
-    }
+  }
+  if (attrs) {
+    LibertyPort *output_port = modelPort(output_pin);
+    LibertyPort *input_port = modelPort(input_pin);
+    attrs->setTimingSense(output_delays.timingSense());
+    lib_builder_->makeCombinationalArcs(cell_, input_port, output_port, true, true,
+                                        attrs);
   }
 }
 

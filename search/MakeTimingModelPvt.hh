@@ -31,6 +31,7 @@
 #include <unordered_map>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "Delay.hh"
 #include "LibertyClass.hh"
@@ -71,6 +72,9 @@ using ClockEdgeDelays = std::map<const ClockEdge*, RiseFallMinMax,
 using OutputPinDelays = std::map<const Pin *, OutputDelays>;
 using InputMargins = std::unordered_map<const Pin *, ClockEdgeDelays>;
 using InputOutputDelays = std::unordered_map<const Pin *, OutputPinDelays>;
+// Output pin -> the input of the one arc a reduced model keeps to it.
+using ReducedOutputArcs = std::unordered_map<const Pin *,
+                                             std::pair<const Pin *, OutputDelays>>;
 
 class TableModels;
 
@@ -93,6 +97,7 @@ public:
                   std::string_view cell_name,
                   std::string_view filename,
                   const Scene *scene,
+                  bool reduced,
                   Sta *sta);
   ~MakeTimingModel() override;
   LibertyLibrary *makeTimingModel();
@@ -121,6 +126,10 @@ private:
                                const ClockEdgeDelays &clk_margins);
   void makeInputOutputTimingArcs(const Pin *input_pin,
                                  const OutputPinDelays &output_pin_delays);
+  void makeInputOutputTimingArc(const Pin *input_pin,
+                                const Pin *output_pin,
+                                const OutputDelays &output_delays);
+  void makeReducedOutputArcs();
   TimingModel *makeScalarCheckModel(float value,
                                     ScaleFactorType scale_factor_type,
                                     const RiseFall *rf);
@@ -147,6 +156,8 @@ private:
   std::string cell_name_;
   std::string filename_;
   const Scene *scene_{nullptr};
+  bool reduced_{false};
+  ReducedOutputArcs reduced_output_arcs_;
   SceneSet scenes_;
   LibertyLibrary *library_{nullptr};
   LibertyCell *cell_{nullptr};
