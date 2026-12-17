@@ -91,6 +91,8 @@ class LibertyReader : public LibertyGroupVisitor
 public:
   LibertyReader(std::string_view filename,
                 bool infer_latches,
+                bool skip_ccs,
+                bool skip_internal_power,
                 Network *network);
   LibertyLibrary *readLibertyFile(std::string_view filename);
   LibertyLibrary *library() { return library_; }
@@ -573,6 +575,9 @@ protected:
 
   std::string_view filename_;
   bool infer_latches_{false};
+  // OpenROAD fork: read_liberty -skip_ccs/-skip_internal_power.
+  bool skip_ccs_{false};
+  bool skip_internal_power_{false};
   Report *report_{nullptr};
   Debug *debug_{nullptr};
   Network *network_{nullptr};

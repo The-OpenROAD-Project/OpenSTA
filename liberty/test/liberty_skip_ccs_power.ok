@@ -1,0 +1,5 @@
+dmp_ceff_elmore delays equal: 1
+ccs_ceff full read differs from table delays: 1
+ccs_ceff skipping read equals table delays: 1
+report_power -scene full reports: 1
+report_power -scene skip: Error: 2421 skip.lib.gz was read with read_liberty -skip_internal_power.
