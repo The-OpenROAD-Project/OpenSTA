@@ -79,7 +79,8 @@ public:
   Path *crprClkPath(const StaState *sta);
   const Path *crprClkPath(const StaState *sta) const;
   const Path *crprClkPathRaw() const;
-  VertexId crprClkVertexId(const StaState *sta) const;
+  // OpenROAD fork: cached crpr_clk_path_ vertex id (param kept for signature).
+  VertexId crprClkVertexId(const StaState *) const { return crpr_clk_vertex_id_; }
   const MinMax *crprClkMinMax(const StaState *sta) const;
   bool hasCrprClkPin() const { return !crpr_clk_path_.isNull(); }
   // This clk_info/tag is used for a generated clock source path.
@@ -105,6 +106,8 @@ private:
   const ClockUncertainties *uncertainties_;
   Arrival insertion_;
   float latency_;
+  // OpenROAD fork: cached crpr_clk_path_.vertexId(sta) in trailing padding.
+  VertexId crpr_clk_vertex_id_;
   size_t hash_;
   bool is_propagated_:1;
   bool is_gen_clk_src_path_:1;
