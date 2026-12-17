@@ -12,9 +12,12 @@
 #include <vector>
 
 #include "LibertyBinaryCommon.hh"
+#include "LibertyClass.hh"
 #include "LibertyParser.hh"
 
 namespace sta {
+
+class StaState;
 
 // Heterogeneous lookup so the table can be probed with a string_view
 // without allocating a key.
@@ -86,5 +89,13 @@ writeLibertyBinary(const char *in_filename,
                    const char *out_filename,
                    Report *report,
                    size_t buffer_size = liberty_binary_buffer_size);
+
+// lib as binary liberty, through its Liberty text without keeping it: the
+// file write_liberty_binary makes of the text write_liberty writes, with
+// write_timing_model recorded as its source.
+void
+writeLibertyBinary(LibertyLibrary *lib,
+                   const char *out_filename,
+                   StaState *sta);
 
 } // namespace sta

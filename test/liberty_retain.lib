@@ -93,4 +93,44 @@ library (liberty_retain) {
       }
     }
   }
+
+  cell (buf_retain_equal_slew) {
+    pin (A) {
+      capacitance : 0.001;
+      direction : "input";
+    }
+    pin (Y) {
+      function : "A";
+      direction : "output";
+      max_capacitance : 0.1;
+      timing () {
+        related_pin : "A";
+        timing_sense : "positive_unate";
+        cell_rise (scalar) {
+          values ("4.0");
+        }
+        cell_fall (scalar) {
+          values ("5.0");
+        }
+        rise_transition (scalar) {
+          values ("0.4");
+        }
+        fall_transition (scalar) {
+          values ("0.5");
+        }
+        retaining_rise (scalar) {
+          values ("1.0");
+        }
+        retaining_fall (scalar) {
+          values ("1.2");
+        }
+        retain_rise_slew (scalar) {
+          values ("0.4");
+        }
+        retain_fall_slew (scalar) {
+          values ("0.5");
+        }
+      }
+    }
+  }
 }
