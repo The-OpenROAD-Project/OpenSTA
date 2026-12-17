@@ -534,7 +534,9 @@ ActivitySim::loadSignal(const Pin *load)
     sig = 0;
   else if (value == LogicValue::one)
     sig = constOneSignal();
-  else if (user != user_activity.end() && !sameActivity(user->second, drvr))
+  else if (user != user_activity.end()
+           && !sameActivity(user->second, drvr)
+           && !(full_ && clk_network_->isClock(load)))
     // Annotated apart from its driver (set_power_activity -pins on a load).
     // read_vcd and read_saif annotate a whole net alike.
     sig = sourceSignal(user->second);

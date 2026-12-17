@@ -5637,6 +5637,7 @@ Sta::disconnectPinBefore(const Pin *pin)
     if (!is_hierarchical)
       mode->clkNetwork()->disconnectPinBefore(pin);
   }
+  power_->disconnectPinBefore(pin);
 
   if (graph_) {
     if (network_->isDriver(pin)) {
