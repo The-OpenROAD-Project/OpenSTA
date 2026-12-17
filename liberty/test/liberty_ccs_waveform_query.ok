@@ -1,0 +1,22 @@
+A rise -> Y fall
+ final_resistance 796.9
+ time_voltage 0.6983
+ time_current 1.543e-07
+ voltage_time 1.853e-11
+ voltage_current -8.893e-05
+ voltage_waveform 2
+ voltage_waveform_raw 2
+ current_waveform 2
+ current_waveform_raw 2
+ voltage_current_waveform 2
+A fall -> Y rise
+ final_resistance 979.1
+ time_voltage 0.688
+ time_current 4.063e-06
+ voltage_time 1.99e-11
+ voltage_current 7.288e-05
+ voltage_waveform 2
+ voltage_waveform_raw 2
+ current_waveform 2
+ current_waveform_raw 2
+ voltage_current_waveform 2
