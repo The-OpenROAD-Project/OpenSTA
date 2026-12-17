@@ -1728,6 +1728,12 @@ Power::findInstPowers()
   while (inst_iter->hasNext()) {
     Instance *inst = inst_iter->next();
     if (LibertyCell *cell = network_->libertyCell(inst)) {
+      const LibertyLibrary *skipped_lib = internalPowerSkippedLibrary(cell);
+      if (skipped_lib) {
+        delete inst_iter;
+        report_->error(2421, "{} was read with read_liberty -skip_internal_power.",
+                       skipped_lib->filename());
+      }
       if (parallel) {
         cap_offsets.push_back(load_caps.size());
         insts.emplace_back(inst, cell);
@@ -1811,6 +1817,18 @@ Power::findInstPowers()
     }
   }
   stats.report("Find power");
+}
+
+// OpenROAD fork: read_liberty -skip_internal_power.
+// The library of the cell's internal power models if it was read without them.
+const LibertyLibrary *
+Power::internalPowerSkippedLibrary(LibertyCell *cell)
+{
+  LibertyCell *scene_cell = cell->sceneCell(scene_, MinMax::max());
+  const LibertyLibrary *library = scene_cell
+    ? scene_cell->libertyLibrary()
+    : cell->libertyLibrary();
+  return library->internalPowerSkipped() ? library : nullptr;
 }
 
 PowerResult

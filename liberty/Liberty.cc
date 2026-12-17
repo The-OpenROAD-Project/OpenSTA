@@ -110,6 +110,13 @@ LibertyLibrary::hasCcsModels() const
   return false;
 }
 
+// OpenROAD fork: read_liberty -skip_internal_power.
+void
+LibertyLibrary::setInternalPowerSkipped(bool skipped)
+{
+  internal_power_skipped_ = skipped;
+}
+
 LibertyCell *
 LibertyLibrary::findLibertyCell(std::string_view name) const
 {
