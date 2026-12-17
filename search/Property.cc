@@ -736,8 +736,16 @@ Properties::getProperty(const LibertyCell *cell,
     return PropertyValue(cell->isInverter());
   else if (property == "is_memory")
     return PropertyValue(cell->isMemory());
-  else if (property == "dont_use")
-    return PropertyValue(cell->dontUse());
+  else if (property == "dont_use") {
+    PropertyValue value;
+    if (registry_liberty_cell_.hasProperty(property))
+      value = registry_liberty_cell_.getProperty(cell, property,
+                                                 "liberty_cell", sta_);
+    if (value.type() != PropertyValue::Type::none)
+      return value;
+    else
+      return PropertyValue(cell->dontUse());
+  }
   else if (property == "area")
     return PropertyValue(cell->area(), sta_->units()->scalarUnit());
   else {
@@ -1330,88 +1338,103 @@ Properties::capacitancePropertyValue(float cap)
 
 ////////////////////////////////////////////////////////////////
 
+template<class TYPE>
+void
+Properties::defineProperty(
+  PropertyRegistry<TYPE> &registry,
+  std::string_view object_type,
+  std::string_view property,
+  const typename PropertyRegistry<TYPE>::PropertyHandler &handler)
+{
+  if (!handler && isUserProperty(object_type, property))
+    sta_->report()->error(2216, "cannot clear user {} property '{}'.",
+                          object_type, property);
+  else
+    registry.defineProperty(property, handler);
+}
+
 void
 Properties::defineProperty(std::string_view property,
                            const PropertyRegistry<const Library *>::PropertyHandler &handler)
 {
-  registry_library_.defineProperty(property, handler);
+  defineProperty(registry_library_, "library", property, handler);
 }
 
 void
 Properties::defineProperty(std::string_view property,
                            const PropertyRegistry<const LibertyLibrary *>::PropertyHandler &handler)
 {
-  registry_liberty_library_.defineProperty(property, handler);
+  defineProperty(registry_liberty_library_, "liberty_library", property, handler);
 }
 
 void
 Properties::defineProperty(std::string_view property,
                            const PropertyRegistry<const Cell *>::PropertyHandler &handler)
 {
-  registry_cell_.defineProperty(property, handler);
+  defineProperty(registry_cell_, "cell", property, handler);
 }
 
 void
 Properties::defineProperty(std::string_view property,
                            const PropertyRegistry<const LibertyCell *>::PropertyHandler &handler)
 {
-  registry_liberty_cell_.defineProperty(property, handler);
+  defineProperty(registry_liberty_cell_, "liberty_cell", property, handler);
 }
 
 void
 Properties::defineProperty(std::string_view property,
                            const PropertyRegistry<const Port *>::PropertyHandler &handler)
 {
-  registry_port_.defineProperty(property, handler);
+  defineProperty(registry_port_, "port", property, handler);
 }
 
 void
 Properties::defineProperty(std::string_view property,
                            const PropertyRegistry<const LibertyPort *>::PropertyHandler &handler)
 {
-  registry_liberty_port_.defineProperty(property, handler);
+  defineProperty(registry_liberty_port_, "liberty_port", property, handler);
 }
 
 void
 Properties::defineProperty(std::string_view property,
                            const PropertyRegistry<const Instance *>::PropertyHandler &handler)
 {
-  registry_instance_.defineProperty(property, handler);
-}  
+  defineProperty(registry_instance_, "instance", property, handler);
+}
 
 void
 Properties::defineProperty(std::string_view property,
                            const PropertyRegistry<const Pin *>::PropertyHandler &handler)
 {
-  registry_pin_.defineProperty(property, handler);
+  defineProperty(registry_pin_, "pin", property, handler);
 }
 
 void
 Properties::defineProperty(std::string_view property,
                            const PropertyRegistry<const Net *>::PropertyHandler &handler)
 {
-  registry_net_.defineProperty(property, handler);
+  defineProperty(registry_net_, "net", property, handler);
 }
 
 void
 Properties::defineProperty(std::string_view property,
                            const PropertyRegistry<const Clock *>::PropertyHandler &handler)
 {
-  registry_clock_.defineProperty(property, handler);
+  defineProperty(registry_clock_, "clock", property, handler);
 }
 
 void
 Properties::defineProperty(std::string_view property,
                            const PropertyRegistry<const Scene *>::PropertyHandler &handler)
 {
-  registry_scene_.defineProperty(property, handler);
+  defineProperty(registry_scene_, "scene", property, handler);
 }
 
 void
 Properties::defineProperty(std::string_view property,
                            const PropertyRegistry<const Mode *>::PropertyHandler &handler)
 {
-  registry_mode_.defineProperty(property, handler);
+  defineProperty(registry_mode_, "mode", property, handler);
 }
 
 // OpenROAD fork: analysis_corner support.
@@ -1419,7 +1442,7 @@ void
 Properties::defineProperty(std::string_view property,
                            const PropertyRegistry<const AnalysisCorner *>::PropertyHandler &handler)
 {
-  registry_analysis_corner_.defineProperty(property, handler);
+  defineProperty(registry_analysis_corner_, "analysis_corner", property, handler);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -1639,7 +1662,13 @@ void
 PropertyRegistry<TYPE>::defineProperty(std::string_view property,
                                        PropertyHandler handler)
 {
-  registry_[std::string(property)] = std::move(handler);
+  if (handler)
+    registry_[std::string(property)] = std::move(handler);
+  else {
+    auto itr = registry_.find(property);
+    if (itr != registry_.end())
+      registry_.erase(itr);
+  }
 }
 
 } // namespace sta

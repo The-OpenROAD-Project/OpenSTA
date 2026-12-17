@@ -25,6 +25,8 @@ sta_cpp_test(TestSearchStaDesignB)
 sta_cpp_test(TestSearchIncremental)
 # OpenROAD fork: lazy-indexed invalid vertex queue.
 sta_cpp_test(TestInvalidVertexQueue)
+# OpenROAD fork: LibertyCell dont_use property override and handler removal.
+sta_cpp_test(TestProperty)
 
 # Compatibility aggregate target for legacy scripts that still build TestSearch.
 add_custom_target(TestSearch
@@ -36,4 +38,5 @@ add_custom_target(TestSearch
     TestSearchStaDesignB
     TestSearchIncremental
     TestInvalidVertexQueue
+    TestProperty
 )
