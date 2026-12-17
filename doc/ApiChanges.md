@@ -17,6 +17,13 @@ search.
 `Sdc::inputDelayPinMap()` and `Sdc::outputDelaysPinMap()`) now use
 `std::unordered_map` instead of `std::map`.
 
+## 2026/12/09
+
+`GateTableModel` holds its slew models through a `std::shared_ptr`, so
+that timing arcs can share them, and has a constructor that takes a
+`std::shared_ptr<TableModels> slew_models`. The existing constructors
+are unchanged. `sizeof(GateTableModel)` grows by one pointer.
+
 ## 2026/12/04
 
 `Sim::evalExpr` accepts an optional `Bdd *bdd_mgr = nullptr` parameter for
