@@ -13,6 +13,7 @@ sta_module_tests("search"
     clk_arrivals_threads
     clk_skew_interclk
     clk_skew_multiclock
+    clk_slew_limit_rf
     clock_latency_incr
     corner_io_gates
     corner_move_constraints
