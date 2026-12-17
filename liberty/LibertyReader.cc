@@ -25,9 +25,7 @@
 #include "LibertyReader.hh"
 
 #include <algorithm>
-#include <bit>
 #include <cctype>
-#include <cstdint>
 #include <cstdlib>
 #include <functional>
 #include <memory>
@@ -68,85 +66,6 @@
 extern int LibertyParse_debug;
 
 namespace sta {
-
-// Floats are compared and hashed by their bits, so only identical
-// tables are shared.
-static size_t
-hashFloats(const FloatSeq &floats,
-           size_t hash)
-{
-  for (float value : floats)
-    hash = hash * 31 + std::bit_cast<uint32_t>(value);
-  return hash;
-}
-
-static bool
-equalFloats(const FloatSeq &floats1,
-            const FloatSeq &floats2)
-{
-  return floats1.size() == floats2.size()
-    && std::equal(floats1.begin(), floats1.end(), floats2.begin(),
-                  [](float value1, float value2) {
-                    return std::bit_cast<uint32_t>(value1)
-                      == std::bit_cast<uint32_t>(value2);
-                  });
-}
-
-size_t
-TableAxisValueHash::operator()(const TableAxisPtr &axis) const
-{
-  return hashFloats(axis->values(), static_cast<size_t>(axis->variable()));
-}
-
-bool
-TableAxisValueEqual::operator()(const TableAxisPtr &axis1,
-                                const TableAxisPtr &axis2) const
-{
-  return axis1->variable() == axis2->variable()
-    && equalFloats(axis1->values(), axis2->values());
-}
-
-size_t
-TableValueHash::operator()(const TablePtr &table) const
-{
-  size_t hash = table->order();
-  hash = hash * 31 + std::hash<const TableAxis*>{}(table->axis1());
-  hash = hash * 31 + std::hash<const TableAxis*>{}(table->axis2());
-  hash = hash * 31 + std::hash<const TableAxis*>{}(table->axis3());
-  if (table->order() == 0)
-    hash = hash * 31 + std::bit_cast<uint32_t>(table->value(0, 0, 0));
-  else if (table->order() == 1)
-    hash = hashFloats(*table->values(), hash);
-  else {
-    for (const FloatSeq &row : *table->values3())
-      hash = hashFloats(row, hash);
-  }
-  return hash;
-}
-
-bool
-TableValueEqual::operator()(const TablePtr &table1,
-                            const TablePtr &table2) const
-{
-  bool equal = table1->order() == table2->order()
-    && table1->axis1() == table2->axis1()
-    && table1->axis2() == table2->axis2()
-    && table1->axis3() == table2->axis3();
-  if (equal) {
-    if (table1->order() == 0)
-      equal = std::bit_cast<uint32_t>(table1->value(0, 0, 0))
-        == std::bit_cast<uint32_t>(table2->value(0, 0, 0));
-    else if (table1->order() == 1)
-      equal = equalFloats(*table1->values(), *table2->values());
-    else {
-      const FloatTable &rows1 = *table1->values3();
-      const FloatTable &rows2 = *table2->values3();
-      equal = rows1.size() == rows2.size()
-        && std::equal(rows1.begin(), rows1.end(), rows2.begin(), equalFloats);
-    }
-  }
-  return equal;
-}
 
 // OpenROAD fork: binary liberty support.
 static void
@@ -242,19 +161,11 @@ void
 LibertyReader::end(const LibertyGroup *group,
                    LibertyGroup *parent_group)
 {
-  const std::string &type = group->type();
-  // Identical tables are shared within one port group, where an output's
-  // transition tables repeat for every related pin.
-  const bool ends_port_group = type == "pin" || type == "bus"
-                               || type == "bundle" || type == "cell"
-                               || type == "scaled_cell";
-  LibraryGroupVisitor *visitor = findKeyValuePtr(group_end_map_, type);
+  LibraryGroupVisitor *visitor = findKeyValuePtr(group_end_map_, group->type());
   // The visitor may delete the group (endTiming, endCell, endScaledCell,
-  // endLibrary), so neither group nor type is used after it.
+  // endLibrary), so it is not used after it.
   if (visitor)
     (this->**visitor)(group, parent_group);
-  if (ends_port_group)
-    table_intern_.clear();
   group_stack_.pop_back();
 }
 
@@ -2907,14 +2818,6 @@ LibertyReader::readTableModel(const LibertyGroup *table_group,
                                                               template_type);
     if (tbl_template) {
       TablePtr table = readTableModel(table_group, tbl_template, scale);
-      // Output current tables are taken apart when they are read.
-      // LibertyWriter tells an explicit retain slew from the transition
-      // it falls back to by table identity, so retain slews are not shared.
-      const std::string &table_type = table_group->type();
-      if (table && template_type == TableTemplateType::delay
-          && table_type != "retain_rise_slew"
-          && table_type != "retain_fall_slew")
-        table = *table_intern_.insert(table).first;
       if (table) {
         TableModel *table_model = new TableModel(table, tbl_template,
                                                  scale_factor_type, rf);
@@ -2992,8 +2895,7 @@ LibertyReader::makeTableAxis(const LibertyGroup *table_group,
       const Units *units = library_->units();
       float scale = tableVariableUnit(axis_var, units)->scale();
       scaleFloats(axis_values, scale);
-      TableAxisPtr axis = make_shared<TableAxis>(axis_var, std::move(axis_values));
-      return *axis_intern_.insert(axis).first;
+      return make_shared<TableAxis>(axis_var, std::move(axis_values));
     }
   }
   return template_axis;

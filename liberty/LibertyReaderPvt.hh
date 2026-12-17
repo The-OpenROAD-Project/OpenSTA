@@ -32,7 +32,6 @@
 #include <string_view>
 #include <vector>
 #include <unordered_map>
-#include <unordered_set>
 
 #include "StringUtil.hh"
 #include "MinMax.hh"
@@ -63,38 +62,6 @@ using LibraryGroupVisitorMap = std::unordered_map<std::string, LibraryGroupVisit
 using LibertyPortGroupMap = std::map<const LibertyGroup*, LibertyPortSeq,
                                      LibertyGroupLineLess>;
 using OutputWaveformSeq = std::vector<OutputWaveform>;
-
-// Tables and axes with equal contents.
-class TableAxisValueHash
-{
-public:
-  size_t operator()(const TableAxisPtr &axis) const;
-};
-
-class TableAxisValueEqual
-{
-public:
-  bool operator()(const TableAxisPtr &axis1,
-                  const TableAxisPtr &axis2) const;
-};
-
-class TableValueHash
-{
-public:
-  size_t operator()(const TablePtr &table) const;
-};
-
-class TableValueEqual
-{
-public:
-  bool operator()(const TablePtr &table1,
-                  const TablePtr &table2) const;
-};
-
-using TableAxisInternSet = std::unordered_set<TableAxisPtr, TableAxisValueHash,
-                                              TableAxisValueEqual>;
-using TableInternSet = std::unordered_set<TablePtr, TableValueHash,
-                                          TableValueEqual>;
 
 // Timing group attributes most timing groups do not have.
 class PendingTimingRare
@@ -618,8 +585,6 @@ protected:
   LibertyCell *cell_{nullptr};
   std::unordered_map<const LibertyGroup*, PendingTimingSeq> pending_timings_;
   std::unordered_map<const LibertyGroup*, bool> timing_port_resolves_;
-  TableAxisInternSet axis_intern_;
-  TableInternSet table_intern_;
 
   float time_scale_;
   float cap_scale_;
