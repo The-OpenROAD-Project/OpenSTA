@@ -1,0 +1,201 @@
+library (end_deletes_group) {
+  delay_model : table_lookup;
+  time_unit : "1ns";
+  voltage_unit : "1V";
+  current_unit : "1mA";
+  capacitive_load_unit (1, pf);
+  pulling_resistance_unit : "1kohm";
+  leakage_power_unit : "1nW";
+  input_threshold_pct_rise : 50;
+  input_threshold_pct_fall : 50;
+  output_threshold_pct_rise : 50;
+  output_threshold_pct_fall : 50;
+  slew_lower_threshold_pct_rise : 20;
+  slew_lower_threshold_pct_fall : 20;
+  slew_upper_threshold_pct_rise : 80;
+  slew_upper_threshold_pct_fall : 80;
+  nom_process : 1;
+  nom_voltage : 1;
+  nom_temperature : 25;
+  operating_conditions (typ) {
+    process : 1;
+    voltage : 1;
+    temperature : 25;
+  }
+  operating_conditions (slow) {
+    process : 1.2;
+    voltage : 0.9;
+    temperature : 100;
+  }
+  default_operating_conditions : typ;
+  lu_table_template (tbl2) {
+    variable_1 : input_net_transition;
+    variable_2 : total_output_net_capacitance;
+    index_1 ("0.01, 0.1");
+    index_2 ("0.001, 0.01");
+  }
+  type (bus4) {
+    base_type : array;
+    data_type : bit;
+    bit_width : 4;
+    bit_from : 3;
+    bit_to : 0;
+  }
+  cell (INV) {
+    area : 1;
+    pin (A) {
+      direction : input;
+      capacitance : 0.001;
+    }
+    pin (Y) {
+      direction : output;
+      function : "!A";
+      timing () {
+        related_pin : "A";
+        timing_sense : negative_unate;
+        cell_rise (tbl2) { values ("0.01, 0.02", "0.03, 0.04"); }
+        cell_fall (tbl2) { values ("0.01, 0.02", "0.03, 0.04"); }
+        rise_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+        fall_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+      }
+    }
+  }
+  cell (NAND2) {
+    area : 2;
+    pin (A) {
+      direction : input;
+      capacitance : 0.001;
+    }
+    pin (B) {
+      direction : input;
+      capacitance : 0.001;
+    }
+    pin (Y) {
+      direction : output;
+      function : "!(A & B)";
+      timing () {
+        related_pin : "A";
+        timing_sense : negative_unate;
+        cell_rise (tbl2) { values ("0.02, 0.03", "0.04, 0.05"); }
+        cell_fall (tbl2) { values ("0.02, 0.03", "0.04, 0.05"); }
+        rise_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+        fall_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+      }
+      timing () {
+        related_pin : "B";
+        timing_sense : negative_unate;
+        cell_rise (tbl2) { values ("0.03, 0.04", "0.05, 0.06"); }
+        cell_fall (tbl2) { values ("0.03, 0.04", "0.05, 0.06"); }
+        rise_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+        fall_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+      }
+    }
+  }
+  cell (BUF4) {
+    area : 4;
+    bus (D) {
+      bus_type : bus4;
+      direction : input;
+      capacitance : 0.001;
+    }
+    bus (Q) {
+      bus_type : bus4;
+      direction : output;
+      function : "D";
+      timing () {
+        related_pin : "D";
+        timing_sense : positive_unate;
+        cell_rise (tbl2) { values ("0.04, 0.05", "0.06, 0.07"); }
+        cell_fall (tbl2) { values ("0.04, 0.05", "0.06, 0.07"); }
+        rise_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+        fall_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+      }
+    }
+  }
+  cell (BUSPINS) {
+    area : 4;
+    type (bus2) {
+      base_type : array;
+      data_type : bit;
+      bit_width : 2;
+      bit_from : 1;
+      bit_to : 0;
+    }
+    bus (D) {
+      bus_type : bus4;
+      direction : input;
+      capacitance : 0.001;
+    }
+    bus (Q) {
+      bus_type : bus4;
+      direction : output;
+      pin (Q[0]) {
+        function : "D[0]";
+        timing () {
+          related_pin : "D[0]";
+          timing_sense : positive_unate;
+          cell_rise (tbl2) { values ("0.11, 0.12", "0.13, 0.14"); }
+          cell_fall (tbl2) { values ("0.11, 0.12", "0.13, 0.14"); }
+          rise_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+          fall_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+        }
+      }
+    }
+    pin (Y) {
+      direction : output;
+      function : "D[1]";
+      timing () {
+        related_bus_pins : "D";
+        timing_sense : non_unate;
+        cell_rise (tbl2) { values ("0.21, 0.22", "0.23, 0.24"); }
+        cell_fall (tbl2) { values ("0.21, 0.22", "0.23, 0.24"); }
+        rise_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+        fall_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+      }
+    }
+    bus (S) {
+      bus_type : bus2;
+      direction : output;
+      timing () {
+        related_pin : "D[1:0]";
+        timing_sense : positive_unate;
+        cell_rise (tbl2) { values ("0.31, 0.32", "0.33, 0.34"); }
+        cell_fall (tbl2) { values ("0.31, 0.32", "0.33, 0.34"); }
+        rise_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+        fall_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+      }
+    }
+    bus (R) {
+      direction : output;
+      function : "D";
+      timing () {
+        related_pin : "D";
+        timing_sense : positive_unate;
+        cell_rise (tbl2) { values ("0.41, 0.42", "0.43, 0.44"); }
+        cell_fall (tbl2) { values ("0.41, 0.42", "0.43, 0.44"); }
+        rise_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+        fall_transition (tbl2) { values ("0.05, 0.06", "0.07, 0.08"); }
+      }
+      bus_type : bus4;
+    }
+  }
+  scaled_cell (INV, slow) {
+    area : 1;
+    pin (A) {
+      direction : input;
+      capacitance : 0.002;
+    }
+    pin (Y) {
+      direction : output;
+      function : "!A";
+      timing () {
+        related_pin : "A";
+        timing_sense : negative_unate;
+        cell_rise (tbl2) { values ("0.02, 0.04", "0.06, 0.08"); }
+        cell_fall (tbl2) { values ("0.02, 0.04", "0.06, 0.08"); }
+        rise_transition (tbl2) { values ("0.10, 0.12", "0.14, 0.16"); }
+        fall_transition (tbl2) { values ("0.10, 0.12", "0.14, 0.16"); }
+      }
+    }
+  }
+}
