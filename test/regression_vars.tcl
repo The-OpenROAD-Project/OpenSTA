@@ -198,6 +198,7 @@ record_public_tests {
   parasitic_network_new_net
   path_delay_to_sets
   path_group_names
+  path_group_sort_batch
   port_delay_delete_inst
   port_delay_hier_pin
   power_network_changed

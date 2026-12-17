@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <map>
 #include <mutex>
 #include <string>
@@ -107,9 +108,9 @@ protected:
   PathEndSeq path_ends_;
   const MinMax *min_max_;
   bool cmp_slack_;
-  float threshold_;
+  std::atomic<float> threshold_;
 
-  std::mutex lock_;
+  alignas(64) std::mutex lock_;
   const StaState *sta_;
 };
 
@@ -177,7 +178,7 @@ protected:
                     bool unique_edges,
                     bool cmp_slack);
 
-  void pushEnds(PathEndSeq &path_ends);
+  size_t pushEnds(PathEndSeq &path_ends);
   void pushUnconstrainedPathEnds(PathEndSeq &path_ends,
                                  const MinMaxAll *min_max);
 
