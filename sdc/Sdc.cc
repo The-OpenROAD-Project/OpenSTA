@@ -3961,14 +3961,33 @@ Sdc::isDisabled(const Edge *edge) const
 bool
 Sdc::isDisabledConstraint(const Edge *edge) const
 {
-  Pin *from_pin = edge->from(graph_)->pin();
-  Pin *to_pin = edge->to(graph_)->pin();
-  const Instance *inst = network_->instance(from_pin);
-  TimingArcSet *arc_set = edge->timingArcSet();
-  return isDisabled(inst, from_pin, to_pin, edge->role())
-    || isDisabled(edge)
-    || isDisabledWire(from_pin, to_pin)
-    || isDisabled(arc_set);
+  bool disabled = isDisabled(edge);
+  if (!disabled
+      && (!disabled_wire_edges_.empty()
+          || !disabled_inst_ports_.empty()
+          || !disabled_cell_ports_.empty())) {
+    const Pin *from_pin = nullptr;
+    const Pin *to_pin = nullptr;
+    if (!disabled_wire_edges_.empty()) {
+      from_pin = edge->from(graph_)->pin();
+      to_pin = edge->to(graph_)->pin();
+      disabled = isDisabledWire(from_pin, to_pin);
+    }
+    if (!disabled
+        && (!disabled_inst_ports_.empty() || !disabled_cell_ports_.empty())) {
+      TimingArcSet *arc_set = edge->timingArcSet();
+      if (arc_set->role() != TimingRole::wire()) {
+        if (from_pin == nullptr) {
+          from_pin = edge->from(graph_)->pin();
+          to_pin = edge->to(graph_)->pin();
+        }
+        disabled = isDisabled(network_->instance(from_pin),
+                              from_pin, to_pin, arc_set->role())
+          || (!disabled_cell_ports_.empty() && isDisabled(arc_set));
+      }
+    }
+  }
+  return disabled;
 }
 
 class DisableEdgesThruHierPin : public HierPinThruVisitor
@@ -4052,11 +4071,11 @@ Sdc::removeDisable(Pin *pin)
 bool
 Sdc::isDisabledConstraint(const Pin *pin) const
 {
-  Port *port = network_->port(pin);
-  LibertyPort *lib_port = network_->libertyPort(pin);
   return disabled_pins_.contains(pin)
-    || disabled_ports_.contains(port)
-    || disabled_lib_ports_.contains(lib_port);
+    || (!disabled_ports_.empty()
+        && disabled_ports_.contains(network_->port(pin)))
+    || (!disabled_lib_ports_.empty()
+        && disabled_lib_ports_.contains(network_->libertyPort(pin)));
 }
 
 bool

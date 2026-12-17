@@ -13,6 +13,7 @@ sta_module_tests("sdc"
     derate_disable_deep
     design_rules_limits
     disable_case
+    disable_guards
     drive_input_pvt
     environment
     exception_advanced
