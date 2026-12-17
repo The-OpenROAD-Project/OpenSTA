@@ -52,7 +52,10 @@ public:
   using PropertyHandler = std::function<PropertyValue (TYPE object, Sta *sta)>;
   void defineProperty(std::string_view property,
                       PropertyHandler handler);
-  bool hasProperty(std::string_view property) const;
+  bool hasProperty(std::string_view property) const
+  {
+    return registry_.find(property) != registry_.end();
+  }
   PropertyValue getProperty(TYPE object,
                             std::string_view property,
                             std::string_view type_name,
@@ -219,7 +222,9 @@ public:
   PropertyValue getProperty(TimingArcSet *arc_set,
                             std::string_view property);
 
-  // Define handler for external property.
+  // Define handler for external property. Passing an empty handler removes
+  // a previously registered external handler (user properties defined via
+  // define_property cannot be cleared).
   // properties->defineProperty("foo",
   //                            [] (const Instance *, Sta *) -> PropertyValue {
   //                              return PropertyValue(std::string("bar"));
@@ -315,6 +320,12 @@ protected:
   PropertyValue::Type propertyType(std::string_view type);
   PropertyValue coercePropertyValue(PropertyValue::Type type,
                                     std::string_view value);
+  template<class TYPE>
+  void defineProperty(
+    PropertyRegistry<TYPE> &registry,
+    std::string_view object_type,
+    std::string_view property,
+    const typename PropertyRegistry<TYPE>::PropertyHandler &handler);
 
   PropertyRegistry<const Library*> registry_library_;
   PropertyRegistry<const LibertyLibrary*> registry_liberty_library_;

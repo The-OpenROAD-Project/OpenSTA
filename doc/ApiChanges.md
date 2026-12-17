@@ -5,9 +5,12 @@ This file summarizes STA API changes for each release.
 ## 2026/12/17
 
 Added `PropertyRegistry::hasProperty(std::string_view)`. Passing an empty
-`PropertyHandler` to `PropertyRegistry::defineProperty()` now removes any
-registered handler for that property. `Properties::getProperty(const LibertyCell *, "dont_use")`
-consults a registered `LibertyCell` property handler before falling back to
+`PropertyHandler` to `Properties::defineProperty()` or
+`PropertyRegistry::defineProperty()` now removes any registered external
+handler for that property; clearing user-defined properties via
+`Properties::defineProperty()` is rejected with an error.
+`Properties::getProperty(const LibertyCell *, "dont_use")` consults a
+registered `LibertyCell` property handler before falling back to
 `LibertyCell::dontUse()`.
 
 ## 2026/12/14

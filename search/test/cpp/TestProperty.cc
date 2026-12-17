@@ -16,6 +16,7 @@
 
 #include "Error.hh"
 #include "Liberty.hh"
+#include "Network.hh"
 #include "Property.hh"
 #include "Sta.hh"
 
@@ -58,22 +59,23 @@ library(test_property_lib) {
 }
 )";
 
-class ScopedTempLibFile
+class ScopedTempFile
 {
 public:
-  explicit ScopedTempLibFile(std::string_view contents)
+  explicit ScopedTempFile(std::string_view contents,
+                          std::string_view suffix = ".lib")
     : path_(::testing::TempDir())
   {
     static std::atomic<int> counter{0};
     if (!path_.empty() && path_.back() != '/')
       path_.push_back('/');
     path_ += "opensta_prop_" + std::to_string(getpid()) + "_"
-             + std::to_string(counter.fetch_add(1)) + ".lib";
+             + std::to_string(counter.fetch_add(1)) + std::string(suffix);
     std::ofstream out(path_);
     out << contents;
   }
 
-  ~ScopedTempLibFile()
+  ~ScopedTempFile()
   {
     std::remove(path_.c_str());
   }
@@ -96,7 +98,7 @@ protected:
     sta_->makeComponents();
     sta_->setTclInterp(interp_);
 
-    ScopedTempLibFile lib_file(kTestLiberty);
+    ScopedTempFile lib_file(kTestLiberty);
     lib_ = sta_->readLiberty(lib_file.path(), false);
     ASSERT_NE(lib_, nullptr);
     buf_x1_ = lib_->findLibertyCell("BUF_X1");
@@ -228,6 +230,108 @@ TEST_F(PropertyDontUseTest, EmptyHandlerUnregistersCustomProperty)
       PropertyRegistry<const LibertyCell *>::PropertyHandler{});
   EXPECT_THROW(sta_->properties()->getProperty(buf_x1_, "custom_tag"),
                Exception);
+}
+
+TEST_F(PropertyDontUseTest, HasPropertyWorksForOtherRegistryTypes)
+{
+  PropertyRegistry<const Instance *> inst_registry;
+  EXPECT_FALSE(inst_registry.hasProperty("custom"));
+  inst_registry.defineProperty(
+      "custom",
+      [](const Instance *, Sta *) -> PropertyValue {
+        return PropertyValue(true);
+      });
+  EXPECT_TRUE(inst_registry.hasProperty("custom"));
+  inst_registry.defineProperty(
+      "custom",
+      PropertyRegistry<const Instance *>::PropertyHandler{});
+  EXPECT_FALSE(inst_registry.hasProperty("custom"));
+
+  PropertyRegistry<const Pin *> pin_registry;
+  EXPECT_FALSE(pin_registry.hasProperty("flag"));
+  pin_registry.defineProperty(
+      "flag",
+      [](const Pin *, Sta *) -> PropertyValue {
+        return PropertyValue(false);
+      });
+  EXPECT_TRUE(pin_registry.hasProperty("flag"));
+  pin_registry.defineProperty(
+      "flag",
+      PropertyRegistry<const Pin *>::PropertyHandler{});
+  EXPECT_FALSE(pin_registry.hasProperty("flag"));
+}
+
+TEST_F(PropertyDontUseTest, EmptyHandlerRejectsClearingUserProperty)
+{
+  sta_->properties()->defineProperty<LibertyCell>("liberty_cell",
+                                                  "user_tag",
+                                                  "string");
+  sta_->properties()->setProperty(buf_x1_, "liberty_cell", "user_tag", "keep");
+
+  EXPECT_THROW(
+      sta_->properties()->defineProperty(
+          "user_tag",
+          PropertyRegistry<const LibertyCell *>::PropertyHandler{}),
+      Exception);
+
+  EXPECT_TRUE(sta_->properties()->isUserProperty("liberty_cell", "user_tag"));
+  PropertyValue val = sta_->properties()->getProperty(buf_x1_, "user_tag");
+  EXPECT_EQ(val.type(), PropertyValue::Type::string);
+  EXPECT_EQ(val.stringValue(), "keep");
+  PropertyValue unset_val = sta_->properties()->getProperty(inv_x1_, "user_tag");
+  EXPECT_EQ(unset_val.type(), PropertyValue::Type::none);
+
+  sta_->properties()->setProperty(inv_x1_, "liberty_cell", "user_tag", "other");
+  PropertyValue inv_val = sta_->properties()->getProperty(inv_x1_, "user_tag");
+  EXPECT_EQ(inv_val.type(), PropertyValue::Type::string);
+  EXPECT_EQ(inv_val.stringValue(), "other");
+
+  // Clearing an external handler with the same name on a different object type
+  // is allowed and leaves the liberty_cell user property intact.
+  sta_->properties()->defineProperty(
+      "user_tag",
+      [](const Instance *, Sta *) -> PropertyValue {
+        return PropertyValue(std::string("inst_ext"));
+      });
+  EXPECT_NO_THROW(sta_->properties()->defineProperty(
+      "user_tag",
+      PropertyRegistry<const Instance *>::PropertyHandler{}));
+  EXPECT_TRUE(sta_->properties()->isUserProperty("liberty_cell", "user_tag"));
+  EXPECT_EQ(sta_->properties()->getProperty(buf_x1_, "user_tag").stringValue(),
+            "keep");
+}
+
+TEST_F(PropertyDontUseTest, UserStringPropertyIntactAfterRejectedClear)
+{
+  static const char *kTestVerilog = R"(
+module top (input a, output z1, output z2);
+  BUF_X1 u1 (.A(a), .Z(z1));
+  BUF_X1 u2 (.A(a), .Z(z2));
+endmodule
+)";
+  ScopedTempFile verilog_file(kTestVerilog, ".v");
+  ASSERT_TRUE(sta_->readVerilog(verilog_file.path()));
+  ASSERT_TRUE(sta_->linkDesign("top", true));
+
+  const Instance *u1 = sta_->cmdNetwork()->findInstance("u1");
+  const Instance *u2 = sta_->cmdNetwork()->findInstance("u2");
+  ASSERT_NE(u1, nullptr);
+  ASSERT_NE(u2, nullptr);
+
+  sta_->properties()->defineProperty<Instance>("instance",
+                                               "user_attr",
+                                               "string");
+  sta_->properties()->setProperty(u1, "instance", "user_attr", "val1");
+
+  EXPECT_THROW(
+      sta_->properties()->defineProperty(
+          "user_attr",
+          PropertyRegistry<const Instance *>::PropertyHandler{}),
+      Exception);
+
+  EXPECT_TRUE(sta_->properties()->isUserProperty("instance", "user_attr"));
+  EXPECT_EQ(sta_->properties()->stringProperty(u1, "user_attr"), "val1");
+  EXPECT_EQ(sta_->properties()->stringProperty(u2, "user_attr"), "");
 }
 
 } // namespace sta
