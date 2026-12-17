@@ -34,6 +34,21 @@
 
 using namespace sta;
 
+// The arc's CCS output waveforms with their voltage waveforms made.
+static OutputWaveforms *
+arcVoltageWaveforms(TimingArc *arc)
+{
+  GateTableModel *gate_model = arc->gateTableModel();
+  if (gate_model) {
+    OutputWaveforms *waveforms = gate_model->outputWaveforms();
+    if (waveforms) {
+      arc->to()->libertyCell()->ensureVoltageWaveforms();
+      return waveforms;
+    }
+  }
+  return nullptr;
+}
+
 %}
 
 ////////////////////////////////////////////////////////////////
@@ -318,8 +333,7 @@ timing_arc_sets()
 void
 ensure_voltage_waveforms()
 {
-  const SceneSeq &scenes = Sta::sta()->scenes();
-  self->ensureVoltageWaveforms(scenes);
+  self->ensureVoltageWaveforms();
 }
 
 LibertyCell *test_cell() { return self->testCell(); }
@@ -427,12 +441,9 @@ time_voltage(float in_slew,
              float load_cap,
              float time)
 {
-  GateTableModel *gate_model = self->gateTableModel();
-  if (gate_model) {
-    OutputWaveforms *waveforms = gate_model->outputWaveforms();
-    if (waveforms)
-      return waveforms->timeVoltage(in_slew, load_cap, time);
-  }
+  OutputWaveforms *waveforms = arcVoltageWaveforms(self);
+  if (waveforms)
+    return waveforms->timeVoltage(in_slew, load_cap, time);
   return 0.0;
 }
 
@@ -441,12 +452,9 @@ time_current(float in_slew,
              float load_cap,
              float time)
 {
-  GateTableModel *gate_model = self->gateTableModel();
-  if (gate_model) {
-    OutputWaveforms *waveforms = gate_model->outputWaveforms();
-    if (waveforms)
-      return waveforms->timeCurrent(in_slew, load_cap, time);
-  }
+  OutputWaveforms *waveforms = arcVoltageWaveforms(self);
+  if (waveforms)
+    return waveforms->timeCurrent(in_slew, load_cap, time);
   return 0.0;
 }
 
@@ -455,12 +463,9 @@ voltage_current(float in_slew,
                 float load_cap,
                 float voltage)
 {
-  GateTableModel *gate_model = self->gateTableModel();
-  if (gate_model) {
-    OutputWaveforms *waveforms = gate_model->outputWaveforms();
-    if (waveforms)
-      return waveforms->voltageCurrent(in_slew, load_cap, voltage);
-  }
+  OutputWaveforms *waveforms = arcVoltageWaveforms(self);
+  if (waveforms)
+    return waveforms->voltageCurrent(in_slew, load_cap, voltage);
   return 0.0;
 }
 
@@ -469,12 +474,9 @@ voltage_time(float in_slew,
              float load_cap,
              float voltage)
 {
-  GateTableModel *gate_model = self->gateTableModel();
-  if (gate_model) {
-    OutputWaveforms *waveforms = gate_model->outputWaveforms();
-    if (waveforms)
-      return waveforms->voltageTime(in_slew, load_cap, voltage);
-  }
+  OutputWaveforms *waveforms = arcVoltageWaveforms(self);
+  if (waveforms)
+    return waveforms->voltageTime(in_slew, load_cap, voltage);
   return 0.0;
 }
 
@@ -482,13 +484,10 @@ Table
 voltage_waveform(float in_slew,
                  float load_cap)
 {
-  GateTableModel *gate_model = self->gateTableModel();
-  if (gate_model) {
-    OutputWaveforms *waveforms = gate_model->outputWaveforms();
-    if (waveforms) {
-      Table waveform = waveforms->voltageWaveform(in_slew, load_cap);
-      return waveform;
-    }
+  OutputWaveforms *waveforms = arcVoltageWaveforms(self);
+  if (waveforms) {
+    Table waveform = waveforms->voltageWaveform(in_slew, load_cap);
+    return waveform;
   }
   return Table();
 }
@@ -497,13 +496,10 @@ const Table *
 voltage_waveform_raw(float in_slew,
                      float load_cap)
 {
-  GateTableModel *gate_model = self->gateTableModel();
-  if (gate_model) {
-    OutputWaveforms *waveforms = gate_model->outputWaveforms();
-    if (waveforms) {
-      const Table *waveform = waveforms->voltageWaveformRaw(in_slew, load_cap);
-      return waveform;
-    }
+  OutputWaveforms *waveforms = arcVoltageWaveforms(self);
+  if (waveforms) {
+    const Table *waveform = waveforms->voltageWaveformRaw(in_slew, load_cap);
+    return waveform;
   }
   return nullptr;
 }
@@ -512,13 +508,10 @@ Table
 current_waveform(float in_slew,
                  float load_cap)
 {
-  GateTableModel *gate_model = self->gateTableModel();
-  if (gate_model) {
-    OutputWaveforms *waveforms = gate_model->outputWaveforms();
-    if (waveforms) {
-      Table waveform = waveforms->currentWaveform(in_slew, load_cap);
-      return waveform;
-    }
+  OutputWaveforms *waveforms = arcVoltageWaveforms(self);
+  if (waveforms) {
+    Table waveform = waveforms->currentWaveform(in_slew, load_cap);
+    return waveform;
   }
   return Table();
 }
@@ -542,13 +535,10 @@ Table
 voltage_current_waveform(float in_slew,
                          float load_cap)
 {
-  GateTableModel *gate_model = self->gateTableModel();
-  if (gate_model) {
-    OutputWaveforms *waveforms = gate_model->outputWaveforms();
-    if (waveforms) {
-      Table waveform = waveforms->voltageCurrentWaveform(in_slew, load_cap);
-      return waveform;
-    }
+  OutputWaveforms *waveforms = arcVoltageWaveforms(self);
+  if (waveforms) {
+    Table waveform = waveforms->voltageCurrentWaveform(in_slew, load_cap);
+    return waveform;
   }
   return Table();
 }
@@ -556,12 +546,9 @@ voltage_current_waveform(float in_slew,
 float
 final_resistance()
 {
-  GateTableModel *gate_model = self->gateTableModel();
-  if (gate_model) {
-    OutputWaveforms *waveforms = gate_model->outputWaveforms();
-    if (waveforms) {
-      return waveforms->finalResistance();
-    }
+  OutputWaveforms *waveforms = arcVoltageWaveforms(self);
+  if (waveforms) {
+    return waveforms->finalResistance();
   }
   return 0.0;
 }
