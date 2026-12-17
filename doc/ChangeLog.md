@@ -3,6 +3,20 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/17
+
+write_timing_model -reduced writes a model with one combinational arc
+per output, from the input with the largest delay to it. The pins, the
+setup and hold checks, the clock to output arcs and the clock tree paths
+are those of the full model. A block whose inputs reach its outputs
+through logic has an arc for each input and output pair in the full
+model; the reduced model is for steps that need the block's registers
+and the drive of each output but time no path through the block.
+
+```tcl
+write_timing_model -reduced block_reduced.lib
+```
+
 ## 2026/12/14
 
 write_timing_model writes binary liberty when the filename ends in `.blib`:
