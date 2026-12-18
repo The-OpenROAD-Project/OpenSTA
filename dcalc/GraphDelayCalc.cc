@@ -440,6 +440,8 @@ GraphDelayCalc::seedDrvrSlew(Vertex *drvr_vertex,
       }
     }
   }
+  if (observer_)
+    observer_->delayChangedFrom(drvr_vertex);
 }
 
 void
@@ -984,8 +986,12 @@ GraphDelayCalc::findDriverDelays1(Vertex *drvr_vertex,
     if (!drvr_slew_set[rf->index()])
       zeroDrvrSlew(drvr_vertex, rf);
   }
-  if (delay_changed && observer_)
-    observer_->delayChangedTo(drvr_vertex);
+  if (observer_) {
+    if (delay_changed)
+      observer_->delayChangedTo(drvr_vertex);
+    else
+      observer_->delayChangedFrom(drvr_vertex);
+  }
 }
 
 // Init slews to zero on root vertices that are not inputs, such as
@@ -1104,9 +1110,18 @@ GraphDelayCalc::findDriverArcDelays(Vertex *drvr_vertex,
       for (size_t drvr_idx = 0; drvr_idx < dcalc_args.size(); drvr_idx++) {
         ArcDcalcArg &dcalc_arg = dcalc_args[drvr_idx];
         ArcDcalcResult &dcalc_result = dcalc_results[drvr_idx];
-        delay_changed |= annotateDelaysSlews(dcalc_arg.edge(), dcalc_arg.arc(),
-                                             dcalc_result, load_pin_index_map,
-                                             scene, min_max);
+        bool arg_changed = annotateDelaysSlews(dcalc_arg.edge(), dcalc_arg.arc(),
+                                               dcalc_result, load_pin_index_map,
+                                               scene, min_max);
+        if (dcalc_arg.edge() == edge)
+          delay_changed |= arg_changed;
+        else if (arg_changed && observer_) {
+          Edge *arg_edge = dcalc_arg.edge();
+          Vertex *arg_drvr = arg_edge->to(graph_);
+          observer_->delayChangedFrom(arg_edge->from(graph_));
+          observer_->delayChangedFrom(arg_drvr);
+          observer_->delayChangedTo(arg_drvr);
+        }
       }
     }
     else {
@@ -1344,8 +1359,8 @@ GraphDelayCalc::annotateDelaySlew(Edge *edge,
     float gate_delay1 = delayAsFloat(delay);
     float prev_gate_delay1 = delayAsFloat(prev_gate_delay);
     if (prev_gate_delay1 == 0.0
-        || (std::abs(gate_delay1 - prev_gate_delay1) / prev_gate_delay1
-            > incremental_delay_tolerance_))
+        || (std::abs(gate_delay1 - prev_gate_delay1)
+            / std::abs(prev_gate_delay1) > incremental_delay_tolerance_))
       delay_changed = true;
     graph_->setArcDelay(edge, arc, ap_index, delay);
   }
