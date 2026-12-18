@@ -14,7 +14,9 @@
 #include "Error.hh"
 #include "LibertyBinaryCommon.hh"
 #include "LibertyParser.hh"
+#include "LibertyWriter.hh"
 #include "Report.hh"
+#include "StaState.hh"
 #include "StringUtil.hh"
 #include "util/gzstream.hh"
 
@@ -85,8 +87,10 @@ isLibertyBinaryFile(const char *filename)
   return std::string_view(magic, stream.gcount()) == liberty_binary_magic;
 }
 
-void
+// in_filename as binary liberty, its source recorded as source_filename.
+static void
 writeLibertyBinary(const char *in_filename,
+                   const std::string &source_filename,
                    const char *out_filename,
                    Report *report)
 {
@@ -106,9 +110,6 @@ writeLibertyBinary(const char *in_filename,
   uint64_t source_hash;
   if (!hashFile(in_filename, source_hash))
     throw FileNotReadable(in_filename);
-  // Keep directory paths out of the metadata for reproducible, shareable files.
-  std::string source_filename =
-    std::filesystem::path(in_filename).filename().string();
 
   std::ofstream out_stream(out_filename, std::ios::binary);
   if (!out_stream)
@@ -165,6 +166,39 @@ writeLibertyBinary(const char *in_filename,
     std::filesystem::remove(out_filename, error);
     report->error(1901, "error writing {}.", out_filename);
   }
+}
+
+void
+writeLibertyBinary(const char *in_filename,
+                   const char *out_filename,
+                   Report *report)
+{
+  // Keep directory paths out of the metadata for reproducible, shareable files.
+  writeLibertyBinary(in_filename,
+                     std::filesystem::path(in_filename).filename().string(),
+                     out_filename, report);
+}
+
+void
+writeLibertyBinary(LibertyLibrary *lib,
+                   const char *out_filename,
+                   StaState *sta)
+{
+  // The text goes to a temporary file beside the output, which is removed
+  // whether or not the conversion succeeds.
+  // The text is never kept, so the source recorded is the command that
+  // wrote it rather than a file name.
+  std::string text_filename = std::string(out_filename) + ".tmp";
+  try {
+    writeLiberty(lib, text_filename.c_str(), sta);
+    writeLibertyBinary(text_filename.c_str(), "write_timing_model",
+                       out_filename, sta->report());
+  }
+  catch (...) {
+    std::remove(text_filename.c_str());
+    throw;
+  }
+  std::remove(text_filename.c_str());
 }
 
 LibertyBinaryWriter::LibertyBinaryWriter(std::ostream *stream) :

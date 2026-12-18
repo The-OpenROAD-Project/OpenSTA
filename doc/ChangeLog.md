@@ -16,6 +16,20 @@ mode. Existing flows with SAIF `(PORT ...)` blocks or netlist edits after
 `read_saif`/`read_vcd` may observe different annotated activities and
 `report_power` results.
 
+The define_scene command now preserves port and net loads (set_load
+and set_port_fanout_number) read into a mode via read_sdc -mode
+before define_scene is called.
+
+## 2026/12/14
+
+write_timing_model writes binary liberty when the filename ends in `.blib`:
+the file write_liberty_binary makes of the Liberty text, which read_liberty
+loads faster. Any other filename writes Liberty text as before.
+
+```tcl
+write_timing_model block.blib
+```
+
 ## 2026/12/08
 
 The read_spef command now grounds coupling capacitors on hierarchical

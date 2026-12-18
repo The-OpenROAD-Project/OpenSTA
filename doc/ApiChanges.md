@@ -2,6 +2,10 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/18
+
+`Sdc::makeSceneBefore()` has been removed.
+
 ## 2026/12/14
 
 Added `Sdc::haveInputDelayRefPins()` and `Sdc::haveOutputDelayRefPins()` to report
@@ -16,6 +20,13 @@ search.
 `InputDelaysPinMap` and `OutputDelaysPinMap` (returned by
 `Sdc::inputDelayPinMap()` and `Sdc::outputDelaysPinMap()`) now use
 `std::unordered_map` instead of `std::map`.
+
+## 2026/12/09
+
+`GateTableModel` holds its slew models through a `std::shared_ptr`, so
+that timing arcs can share them, and has a constructor that takes a
+`std::shared_ptr<TableModels> slew_models`. The existing constructors
+are unchanged. `sizeof(GateTableModel)` grows by one pointer.
 
 ## 2026/12/04
 

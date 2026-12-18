@@ -27,7 +27,7 @@
   (INSTANCE buf1)
   (DELAY
    (ABSOLUTE
-    (IOPATH A Z (0.100::0.300))
+    (IOPATH A Z (0.100::0.300) (0.100::0.300))
    )
   )
  )
@@ -37,7 +37,7 @@
   (DELAY
    (ABSOLUTE
     (IOPATH CK QN (0.056::0.056) (0.057::0.057))
-    (IOPATH CK Q (0.200::0.400))
+    (IOPATH CK Q (0.200::0.400) (0.200::0.400))
    )
   )
   (TIMINGCHECK

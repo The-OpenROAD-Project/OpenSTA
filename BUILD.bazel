@@ -393,6 +393,7 @@ cc_library(
         "sdf/SdfReader.hh",
         "sdf/ReportAnnotation.hh",
         "sdf/SdfWriter.hh",
+        "search/ClkInfo.hh",
         "search/Levelize.hh",
         "search/ReportPath.hh",
         "spice/WritePathSpice.hh",
