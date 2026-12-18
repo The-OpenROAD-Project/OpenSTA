@@ -53,6 +53,8 @@ sta_module_tests("search"
     path_enum_lazy
     path_enum_nworst
     port_pin_properties
+    port_slew_default
+    port_slew_driver_limit
     power_activity
     property
     property_deep

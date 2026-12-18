@@ -156,6 +156,16 @@ protected:
                  // Return values.
                  float &limit,
                  bool &limit_exists) const;
+  // Top level output ports are not liberty pins, so default to the
+  // tightest limit of the liberty pins driving the port net: the pin
+  // max_transition, or the library default_max_transition if the pin
+  // has none. A net with no liberty driver has no default limit.
+  void findPortDriverLimit(const Pin *pin,
+                           const Scene *scene,
+                           const MinMax *min_max,
+                           // Return values.
+                           float &limit,
+                           bool &exists) const;
   ConstClockSet clockDomains(const Vertex *vertex,
                              const Scene *scene) const;
 
