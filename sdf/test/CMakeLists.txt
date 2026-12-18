@@ -9,6 +9,7 @@ sta_module_tests("sdf"
     read_write
     reread_cond
     timing_checks
+    write_cond_order
     write_interconnect
 )
 
