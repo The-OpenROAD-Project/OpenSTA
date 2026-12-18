@@ -1093,17 +1093,50 @@ Search::findArrivals()
 void
 Search::findArrivals(Level level)
 {
+  findArrivals(0, level);
+}
+
+// OpenROAD fork: find arrival times from min_level thru level
+// without draining invalid_arrivals_ below min_level.
+void
+Search::findArrivals(Level min_level,
+                     Level level)
+{
   arrival_visitor_->init(false, false, eval_pred_);
   arrival_iter_->ensureSize();
-  findArrivals1(level);
+  findArrivals1(min_level, level);
 }
 
 void
 Search::findArrivals1(Level level)
 {
-  debugPrint(debug_, "search", 1, "find arrivals to level {}", level);
-  findArrivalsSeed();
+  findArrivals1(0, level);
+}
+
+void
+Search::findArrivals1(Level min_level,
+                      Level level)
+{
+  if (min_level > 0) {
+    debugPrint(debug_, "search", 1, "find arrivals from level {} to {}",
+               min_level, level);
+  }
+  else {
+    debugPrint(debug_, "search", 1, "find arrivals to level {}", level);
+  }
+  bool seeded = arrivals_seeded_;
+  if (min_level > 0 && seeded && !arrival_iter_->empty()) {
+    arrival_iter_->clear([this] (Vertex *vertex) {
+      arrivalInvalid(vertex);
+    });
+  }
+  findArrivalsSeed(seeded ? min_level : 0, level);
   findArrivals2(level);
+  if (min_level > 0 && seeded && !arrival_iter_->empty()) {
+    arrival_iter_->clear([this] (Vertex *vertex) {
+      arrivalInvalid(vertex);
+    });
+  }
 }
 
 // Caller seeds arrival_iter_.
@@ -1118,7 +1151,9 @@ Search::findArrivals2(Level level)
   // OpenROAD fork: snapshot full-search tag watermark once per tag table.
   if (arrivals_seeded_
       && level == levelize_->maxLevel()
-      && full_search_tag_next_ == 0)
+      && full_search_tag_next_ == 0
+      && invalid_arrivals_->empty()
+      && arrival_iter_->empty())
     full_search_tag_next_ = tag_next_;
   stats.report("Find arrivals");
   debugPrint(debug_, "search", 1, "found {} arrivals", arrival_count);
@@ -1127,13 +1162,20 @@ Search::findArrivals2(Level level)
 void
 Search::findArrivalsSeed()
 {
+  findArrivalsSeed(0, levelize_->maxLevel());
+}
+
+void
+Search::findArrivalsSeed(Level min_level,
+                         Level max_level)
+{
   if (!arrivals_seeded_) {
     for (const Mode *mode : modes_)
       mode->genclks()->ensureInsertionDelays();
     seedArrivals();
     arrivals_seeded_ = true;
   }
-  seedInvalidArrivals();
+  seedInvalidArrivals(min_level, max_level);
 }
 
 ////////////////////////////////////////////////////////////////
@@ -1543,13 +1585,27 @@ Search::findClockVertices(VertexSet &vertices)
 }
 
 void
-Search::seedInvalidArrivals()
+Search::seedInvalidArrivals(Level min_level,
+                            Level max_level)
 {
-  invalid_arrivals_->forEach([this](Vertex *vertex) {
-    vertex->setBfsInQueue(BfsIndex::arrival_invalid, false);
-    arrival_iter_->enqueue(vertex);
-  });
-  invalid_arrivals_->clear();
+  if (min_level <= 0) {
+    invalid_arrivals_->forEach([this](Vertex *vertex) {
+      vertex->setBfsInQueue(BfsIndex::arrival_invalid, false);
+      arrival_iter_->enqueue(vertex);
+    });
+    invalid_arrivals_->clear();
+  }
+  else {
+    invalid_arrivals_->eraseIf([this, min_level, max_level](Vertex *vertex) {
+      Level level = vertex->level();
+      bool in_range = level >= min_level && level <= max_level;
+      if (in_range) {
+        vertex->setBfsInQueue(BfsIndex::arrival_invalid, false);
+        arrival_iter_->enqueue(vertex);
+      }
+      return in_range;
+    });
+  }
 }
 
 // Find all of the clock leaf pins.
