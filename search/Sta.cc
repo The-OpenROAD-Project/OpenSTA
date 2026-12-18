@@ -5691,14 +5691,22 @@ removeDisabledEdges(Vertex *vertex,
 {
   for (Mode *mode : modes) {
     Sdc *sdc = mode->sdc();
-    if (sdc->disabledEdges()->empty())
-      continue;
+    Sim *sim = mode->sim();
+    bool has_sdc_disables = !sdc->disabledEdges()->empty();
     VertexInEdgeIterator in_edge_iter(vertex, graph);
-    while (in_edge_iter.hasNext())
-      sdc->removeDisable(in_edge_iter.next());
+    while (in_edge_iter.hasNext()) {
+      Edge *edge = in_edge_iter.next();
+      if (has_sdc_disables)
+        sdc->removeDisable(edge);
+      sim->deleteEdgeBefore(edge);
+    }
     VertexOutEdgeIterator out_edge_iter(vertex, graph);
-    while (out_edge_iter.hasNext())
-      sdc->removeDisable(out_edge_iter.next());
+    while (out_edge_iter.hasNext()) {
+      Edge *edge = out_edge_iter.next();
+      if (has_sdc_disables)
+        sdc->removeDisable(edge);
+      sim->deleteEdgeBefore(edge);
+    }
   }
 }
 
@@ -5717,8 +5725,10 @@ Sta::deleteEdge(Edge *edge)
     for (Mode *mode : modes_)
       mode->sdc()->clkHpinDisablesChanged(edge->from(graph_)->pin());
   }
-  for (Mode *mode : modes_)
+  for (Mode *mode : modes_) {
     mode->sdc()->removeDisable(edge);
+    mode->sim()->deleteEdgeBefore(edge);
+  }
   graph_->deleteEdge(edge);
 }
 
