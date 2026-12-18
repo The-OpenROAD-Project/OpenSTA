@@ -33,7 +33,7 @@ namespace sta {
 
 class TimingRole;
 
-using TimingRoleMap = std::map<std::string, const TimingRole*>;
+using TimingRoleMap = std::map<std::string, const TimingRole*, std::less<>>;
 
 class TimingRole
 {
