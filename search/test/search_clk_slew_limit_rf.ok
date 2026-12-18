@@ -1,0 +1,18 @@
+--- rise tighter than fall ---
+max slew
+
+Pin buf3/A ^
+max slew    0.0050
+slew        0.0092
+------------------
+Slack      -0.0042 (VIOLATED)
+
+--- fall tighter than rise ---
+max slew
+
+Pin reg1/QN v
+max slew    0.0050
+slew        0.0094
+------------------
+Slack      -0.0044 (VIOLATED)
+
