@@ -2194,14 +2194,15 @@ PathVisitor::visitEdge(const Pin *from_pin,
     const Mode *prev_mode = nullptr;
     while (from_iter.hasNext()) {
       Path *from_path = from_iter.next();
-      const Mode *mode = from_path->mode(this);
+      const Tag *from_tag = from_path->tag(this);
+      const Mode *mode = from_tag->scene()->mode();
       if (mode == prev_mode
           || (pred_->searchFrom(from_vertex, mode)
               && pred_->searchThru(edge, mode)
               && pred_->searchTo(to_vertex, mode))) {
         prev_mode = mode;
-        const MinMax *min_max = from_path->minMax(this);
-        const RiseFall *from_rf = from_path->transition(this);
+        const MinMax *min_max = from_tag->minMax();
+        const RiseFall *from_rf = from_tag->transition();
         TimingArc *arc1, *arc2;
         arc_set->arcsFrom(from_rf, arc1, arc2);
         if (!visitArc(from_pin, from_vertex, from_rf, from_path, edge, arc1, to_pin,
@@ -2260,7 +2261,7 @@ PathVisitor::visitFromPath(const Pin *from_pin,
   const Clock *clk = from_clk_info->clock();
   Arrival from_arrival = from_path->arrival();
   ArcDelay arc_delay = 0.0;
-  DcalcAPIndex dcalc_ap = from_path->dcalcAnalysisPtIndex(this);
+  DcalcAPIndex dcalc_ap = scene->dcalcAnalysisPtIndex(min_max);
   Arrival to_arrival;
   if (from_clk_info->isGenClkSrcPath()) {
     if (!sdc->clkStopPropagation(clk, from_pin, from_rf, to_pin, to_rf)
@@ -3723,10 +3724,11 @@ RequiredCmp::requiredsSave(Vertex *vertex,
   Debug *debug = sta->debug();
   // OpenROAD fork: ideal clock network requireds.
   const bool reg_clk = vertex->isRegClk();
+  Path *paths = vertex->paths();
   VertexPathIterator path_iter(vertex, sta);
   while (path_iter.hasNext()) {
     Path *path = path_iter.next();
-    size_t path_index = path->pathIndex(sta);
+    size_t path_index = static_cast<size_t>(path - paths);
     const Required req = requireds_[path_index];
     const Required &prev_req = path->required();
     bool changed = !delayEqual(prev_req, req, sta);
@@ -3796,7 +3798,7 @@ RequiredVisitor::visit(Vertex *vertex)
 
 bool
 RequiredVisitor::visitFromToPath(const Pin *,
-                                 Vertex * /* from_vertex */,
+                                 Vertex *from_vertex,
                                  const RiseFall *from_rf,
                                  Tag *from_tag,
                                  Path *from_path,
@@ -3820,7 +3822,7 @@ RequiredVisitor::visitFromToPath(const Pin *,
                to_rf->shortName(), min_max->to_string());
     debugPrint(debug_, "search", 3, "  from tag {:2}: {}", from_tag->index(),
                from_tag->to_string(this));
-    size_t path_index = from_path->pathIndex(this);
+    size_t path_index = static_cast<size_t>(from_path - from_vertex->paths());
     const MinMax *req_min = min_max->opposite();
     TagGroup *to_tag_group = search_->tagGroup(to_vertex);
     // Check to see if to_tag was pruned.
@@ -3845,8 +3847,8 @@ RequiredVisitor::visitFromToPath(const Pin *,
         // Arrival on to_vertex that differs by crpr_pin was pruned.
         // Find an arrival that matches everything but the crpr_pin
         // as an appromate required.
-        VertexPathIterator to_iter(to_vertex, from_path->scene(this),
-                                   from_path->minMax(this), to_rf, this);
+        VertexPathIterator to_iter(to_vertex, from_tag->scene(),
+                                   min_max, to_rf, this);
         while (to_iter.hasNext()) {
           Path *to_path = to_iter.next();
           Tag *to_path_tag = to_path->tag(this);
