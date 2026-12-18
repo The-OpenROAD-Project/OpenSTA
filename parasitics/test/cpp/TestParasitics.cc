@@ -35,7 +35,7 @@ TEST_F(ParasiticsSmokeTest, MinMaxAnnotation) {
 
 } // namespace sta
 
-#include "parasitics/SpefNamespace.hh"
+#include "SpefNamespace.hh"
 
 namespace sta {
 

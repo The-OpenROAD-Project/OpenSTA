@@ -2,6 +2,32 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/18
+
+`Sdc::makeSceneBefore()` has been removed.
+
+## 2026/12/14
+
+Added `Sdc::haveInputDelayRefPins()` and `Sdc::haveOutputDelayRefPins()` to report
+whether any `set_input_delay -reference_pin` or `set_output_delay -reference_pin`
+has been added to an `Sdc`. Both flags stay true after removing the delay until
+`Sdc::clear()`.
+
+Added `Search::tagNext()` and `Search::fullSearchTagNext()` to report the current
+monotonic tag watermark and the watermark recorded after the last full arrival
+search.
+
+`InputDelaysPinMap` and `OutputDelaysPinMap` (returned by
+`Sdc::inputDelayPinMap()` and `Sdc::outputDelaysPinMap()`) now use
+`std::unordered_map` instead of `std::map`.
+
+## 2026/12/09
+
+`GateTableModel` holds its slew models through a `std::shared_ptr`, so
+that timing arcs can share them, and has a constructor that takes a
+`std::shared_ptr<TableModels> slew_models`. The existing constructors
+are unchanged. `sizeof(GateTableModel)` grows by one pointer.
+
 ## 2026/12/04
 
 `Sim::evalExpr` accepts an optional `Bdd *bdd_mgr = nullptr` parameter for

@@ -69,6 +69,7 @@
 #include "LibertyClass.hh"
 #include "LibertyGenClk.hh"
 #include "LibertyWriter.hh"
+#include "liberty/LibertyBinaryWriter.hh"
 #include "Machine.hh"
 #include "MakeConcreteNetwork.hh"
 #include "MakeTimingModel.hh"
@@ -1372,6 +1373,108 @@ Sta::clockSlewChanged(Clock *clk)
   search_->arrivalsInvalid();
 }
 
+static bool
+isLeafRegClkLatencySafe(const Pin *pin,
+                        const Sdc *sdc,
+                        const StaState *sta)
+{
+  bool sdc_is_mode_primary = false;
+  bool unsafe = false;
+  for (const Mode *mode : sta->modes()) {
+    const Sdc *mode_sdc = mode->sdc();
+    if (mode_sdc == sdc)
+      sdc_is_mode_primary = true;
+    if (mode_sdc->isLeafPinClock(pin)
+        || mode_sdc->isPropagatedClock(pin)
+        || mode_sdc->haveOutputDelayRefPins())
+      unsafe = true;
+    // OpenROAD fork: analysis_corner support (corner overlay SDCs).
+    for (const auto &entry : mode->cornerSdcs()) {
+      if (entry.second->haveInputDelayRefPins()
+          || entry.second->haveOutputDelayRefPins())
+        unsafe = true;
+    }
+    for (const Clock *clk : mode_sdc->clocks()) {
+      if (clk->isGenerated())
+        unsafe = true;
+    }
+  }
+  return sdc_is_mode_primary && !unsafe;
+}
+
+// OpenROAD fork: helper for clockLatencyChanged fanin invalidation.
+static bool
+hasPropagatedClkPath(Vertex *vertex,
+                     const StaState *sta)
+{
+  bool propagated = false;
+  VertexPathIterator path_iter(vertex, sta);
+  while (path_iter.hasNext() && !propagated) {
+    const ClkInfo *clk_info = path_iter.next()->clkInfo(sta);
+    if (clk_info && clk_info->isPropagated())
+      propagated = true;
+  }
+  return propagated;
+}
+
+// Cap tag_next_ relative to the full-search baseline so repeated latency
+// updates and filter tag churn reclaim tags well below tag_index_max.
+static constexpr TagIndex incr_clk_latency_tag_floor = 4096;
+static constexpr TagIndex incr_clk_latency_tag_ceiling = 1 << 20;
+static constexpr TagIndex incr_clk_latency_tag_mult = 16;
+
+static TagIndex
+incrClkLatencyTagLimit(const Search *search)
+{
+  const TagIndex base = search->fullSearchTagNext();
+  const TagIndex scaled =
+      (base > incr_clk_latency_tag_ceiling / incr_clk_latency_tag_mult)
+          ? incr_clk_latency_tag_ceiling
+          : base * incr_clk_latency_tag_mult;
+  return std::clamp(scaled, incr_clk_latency_tag_floor,
+                    incr_clk_latency_tag_ceiling);
+}
+
+static void
+clockLatencyChanged(const Pin *pin,
+                    bool safe_mode_sdc,
+                    const StaState *sta)
+{
+  Graph *graph = sta->graph();
+  const Network *network = sta->network();
+  Search *search = sta->search();
+  Vertex *leaf_reg_clk = nullptr;
+  if (pin != nullptr
+      && safe_mode_sdc
+      && graph != nullptr
+      && !network->isHierarchical(pin)) {
+    Vertex *vertex = graph->pinLoadVertex(pin);
+    if (vertex != nullptr && vertex->isRegClk()) {
+      bool leaf_reg_clk_only = true;
+      VertexOutEdgeIterator edge_iter(vertex, graph);
+      while (edge_iter.hasNext() && leaf_reg_clk_only) {
+        const TimingRole *role = edge_iter.next()->role();
+        if (role != TimingRole::regClkToQ() && !role->isTimingCheck())
+          leaf_reg_clk_only = false;
+      }
+      if (leaf_reg_clk_only)
+        leaf_reg_clk = vertex;
+    }
+  }
+  // Fall back to full invalidation when a propagated clock pin becomes ideal,
+  // because ideal reg clk pins stop required propagation and a later
+  // requiredsInvalid() would leave upstream clock-network requireds stale.
+  if (leaf_reg_clk != nullptr
+      && !hasPropagatedClkPath(leaf_reg_clk, sta)
+      && search->tagNext() < incrClkLatencyTagLimit(search)) {
+    // Cached path groups hold pre-latency slacks and arrivals.
+    search->deletePathGroups();
+    search->arrivalInvalid(leaf_reg_clk);
+  }
+  else
+    search->arrivalsInvalid();
+}
+
 void
 Sta::setClockLatency(Clock *clk,
                      Pin *pin,
@@ -1380,8 +1483,11 @@ Sta::setClockLatency(Clock *clk,
                      float delay,
                      Sdc *sdc)
 {
+  // Must run before sdc->setClockLatency(), which clears
+  // set_propagated_clock on pin.
+  const bool safe = pin != nullptr && isLeafRegClkLatencySafe(pin, sdc, this);
   sdc->setClockLatency(clk, pin, rf, min_max, delay);
-  search_->arrivalsInvalid();
+  clockLatencyChanged(pin, safe, this);
 }
 
 void
@@ -1389,8 +1495,10 @@ Sta::removeClockLatency(const Clock *clk,
                         const Pin *pin,
                         Sdc *sdc)
 {
+  // Evaluate before mutating sdc, matching setClockLatency().
+  const bool safe = pin != nullptr && isLeafRegClkLatencySafe(pin, sdc, this);
   sdc->removeClockLatency(clk, pin);
-  search_->arrivalsInvalid();
+  clockLatencyChanged(pin, safe, this);
 }
 
 void
@@ -2702,7 +2810,6 @@ Sta::makeScene(const std::string &name,
       report_->error(1559, "Spef file {} not found.", spef_max_file);
   }
 
-  mode->sdc()->makeSceneBefore();
   Scene *scene = makeScene(name, mode, parasitics_min, parasitics_max);
   updateComponentsState();
   if (graph_)
@@ -5584,14 +5691,22 @@ removeDisabledEdges(Vertex *vertex,
 {
   for (Mode *mode : modes) {
     Sdc *sdc = mode->sdc();
-    if (sdc->disabledEdges()->empty())
-      continue;
+    Sim *sim = mode->sim();
+    bool has_sdc_disables = !sdc->disabledEdges()->empty();
     VertexInEdgeIterator in_edge_iter(vertex, graph);
-    while (in_edge_iter.hasNext())
-      sdc->removeDisable(in_edge_iter.next());
+    while (in_edge_iter.hasNext()) {
+      Edge *edge = in_edge_iter.next();
+      if (has_sdc_disables)
+        sdc->removeDisable(edge);
+      sim->deleteEdgeBefore(edge);
+    }
     VertexOutEdgeIterator out_edge_iter(vertex, graph);
-    while (out_edge_iter.hasNext())
-      sdc->removeDisable(out_edge_iter.next());
+    while (out_edge_iter.hasNext()) {
+      Edge *edge = out_edge_iter.next();
+      if (has_sdc_disables)
+        sdc->removeDisable(edge);
+      sim->deleteEdgeBefore(edge);
+    }
   }
 }
 
@@ -5610,8 +5725,10 @@ Sta::deleteEdge(Edge *edge)
     for (Mode *mode : modes_)
       mode->sdc()->clkHpinDisablesChanged(edge->from(graph_)->pin());
   }
-  for (Mode *mode : modes_)
+  for (Mode *mode : modes_) {
     mode->sdc()->removeDisable(edge);
+    mode->sim()->deleteEdgeBefore(edge);
+  }
   graph_->deleteEdge(edge);
 }
 
@@ -6783,7 +6900,10 @@ Sta::writeTimingModel(std::string_view lib_name,
   ensureGraph();
   LibertyLibrary *library = makeTimingModel(lib_name, cell_name,
                                             filename, scene, this);
-  writeLiberty(library, std::string(filename).c_str(), this);
+  if (filename.ends_with(".blib"))
+    writeLibertyBinary(library, std::string(filename).c_str(), this);
+  else
+    writeLiberty(library, std::string(filename).c_str(), this);
 }
 
 ////////////////////////////////////////////////////////////////

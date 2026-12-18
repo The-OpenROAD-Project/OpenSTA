@@ -5,12 +5,15 @@ sta_module_tests("search"
     analysis_corner_props
     annotated_write_verilog
     assigned_delays
+    bfs_lazy_visitors
+    bfs_parallel
     check_setup_max_delay
     check_timing
     check_types_deep
     clk_arrivals_threads
     clk_skew_interclk
     clk_skew_multiclock
+    clock_latency_incr
     corner_io_gates
     corner_move_constraints
     corner_scope_audit
@@ -47,6 +50,7 @@ sta_module_tests("search"
     path_end_types
     path_enum_deep
     path_enum_groups
+    path_enum_lazy
     path_enum_nworst
     port_pin_properties
     power_activity

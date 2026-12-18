@@ -7,6 +7,7 @@ sta_module_tests("liberty"
     cell_deep
     clkgate_lvlshift
     ecsm
+    end_deletes_group
     equiv_cells
     equiv_cross_lib
     equiv_deep

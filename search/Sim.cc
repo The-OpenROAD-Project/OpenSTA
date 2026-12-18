@@ -510,6 +510,13 @@ Sim::invalidateClockGateTestLoads(const Pin *drvr_pin)
 }
 
 void
+Sim::deleteEdgeBefore(Edge *edge)
+{
+  edge_disabled_cond_set_.erase(edge);
+  edge_timing_sense_map_.erase(edge);
+}
+
+void
 Sim::pinSetFuncAfter(const Pin *pin)
 {
   if (incremental_) {
