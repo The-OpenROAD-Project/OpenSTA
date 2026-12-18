@@ -258,6 +258,8 @@ void
 GraphDelayCalc::levelsChangedBefore()
 {
   delaysInvalid();
+  // OpenROAD fork: discard cached dcalcDrvr() levels across full relevelization.
+  deleteMultiDrvrNets();
 }
 
 void
@@ -265,6 +267,8 @@ GraphDelayCalc::levelChangedBefore(Vertex *vertex)
 {
   iter_->remove(vertex);
   delayInvalid(vertex);
+  // OpenROAD fork: discard stale dcalcDrvr() if a multi-driver vertex changes level.
+  deleteMultiDrvrNet(vertex);
 }
 
 void
@@ -273,6 +277,12 @@ GraphDelayCalc::deleteVertexBefore(Vertex *vertex)
   iter_->deleteVertexBefore(vertex);
   if (delays_exist_)
     invalid_delays_.erase(vertex);
+  deleteMultiDrvrNet(vertex);
+}
+
+void
+GraphDelayCalc::deleteMultiDrvrNet(Vertex *vertex)
+{
   MultiDrvrNet *multi_drvr = multiDrvrNet(vertex);
   if (multi_drvr) {
     // Don't bother incrementally updating MultiDrvrNet.
@@ -341,22 +351,48 @@ GraphDelayCalc::findDelays()
 void
 GraphDelayCalc::findDelays(Level level)
 {
+  findDelays(0, level);
+}
+
+// OpenROAD fork: find arc delays and vertex slews from min_level thru level
+// without draining invalid_delays_ below min_level.
+void
+GraphDelayCalc::findDelays(Level min_level,
+                           Level level)
+{
   Stats stats(debug_, report_);
   int dcalc_count = 0;
-  debugPrint(debug_, "delay_calc", 1, "find delays to level {}", level);
+  if (min_level > 0) {
+    debugPrint(debug_, "delay_calc", 1, "find delays from level {} to {}",
+               min_level, level);
+  }
+  else {
+    debugPrint(debug_, "delay_calc", 1, "find delays to level {}", level);
+  }
   if (!delays_seeded_) {
     iter_->clear();
     seedRootSlews();
     delays_seeded_ = true;
   }
-  else
+  else {
     iter_->ensureSize();
+    if (min_level > 0 && delays_exist_ && !iter_->empty()) {
+      iter_->clear([this] (Vertex *vertex) {
+        delayInvalid(vertex);
+      });
+    }
+  }
   if (delays_exist_)
-    seedInvalidDelays();
+    seedInvalidDelays(min_level, level);
 
   if (!iter_->empty()) {
     FindVertexDelays visitor(this);
     dcalc_count += iter_->visitParallel(level, &visitor);
+  }
+  if (min_level > 0 && delays_exist_ && !iter_->empty()) {
+    iter_->clear([this] (Vertex *vertex) {
+      delayInvalid(vertex);
+    });
   }
   if (dcalc_count > 0 && observer_)
     observer_->delaysChanged();
@@ -377,11 +413,42 @@ GraphDelayCalc::findDelays(Level level)
 }
 
 void
-GraphDelayCalc::seedInvalidDelays()
+GraphDelayCalc::seedInvalidDelays(Level min_level,
+                                  Level max_level)
 {
-  for (Vertex *vertex : invalid_delays_)
-    iter_->enqueue(vertex);
-  invalid_delays_.clear();
+  if (min_level <= 0) {
+    for (Vertex *vertex : invalid_delays_)
+      enqueueDelayVertex(vertex);
+    invalid_delays_.clear();
+  }
+  else {
+    std::erase_if(invalid_delays_, [this, min_level, max_level] (Vertex *vertex) {
+      Level level = vertex->level();
+      bool in_range = level >= min_level && level <= max_level;
+      if (in_range)
+        enqueueDelayVertex(vertex);
+      return in_range;
+    });
+  }
+}
+
+// OpenROAD fork: enqueue vertex and its multi-driver dcalc driver when
+// incremental delays exist so deferred lower-level fanin updates re-trigger
+// multi-driver net evaluation.
+void
+GraphDelayCalc::enqueueDelayVertex(Vertex *vertex)
+{
+  iter_->enqueue(vertex);
+  if (delays_exist_
+      && network_->isLeaf(vertex->pin())
+      && vertex->isDriver(network_)) {
+    MultiDrvrNet *multi_drvr = findMultiDrvrNet(vertex);
+    if (multi_drvr) {
+      Vertex *dcalc_drvr = multi_drvr->dcalcDrvr();
+      if (dcalc_drvr != vertex)
+        iter_->enqueue(dcalc_drvr);
+    }
+  }
 }
 
 void
@@ -399,7 +466,10 @@ GraphDelayCalc::seedRootSlew(Vertex *vertex,
     seedDrvrSlew(vertex, arc_delay_calc);
   else
     seedLoadSlew(vertex);
-  iter_->enqueueFanout(vertex);
+  graph_->visitFanouts(vertex, search_non_latch_pred_,
+                       [this] (Vertex *fanout) {
+                         enqueueDelayVertex(fanout);
+                       });
 }
 
 void
@@ -709,7 +779,7 @@ GraphDelayCalc::findVertexDelay(Vertex *vertex,
                            if (!delays_exist_
                                || loadSlewChanged(fanout, load_slew_prev,
                                                   load_pin_index_map)) {
-                             iter_->enqueue(fanout);
+                             enqueueDelayVertex(fanout);
                            }
                          });
   }
@@ -719,7 +789,7 @@ GraphDelayCalc::findVertexDelay(Vertex *vertex,
     enqueueCheckEdges(vertex);
     graph_->visitFanouts(vertex, search_non_latch_pred_,
                          [this] (Vertex *fanout) {
-                           iter_->enqueue(fanout);
+                           enqueueDelayVertex(fanout);
                          });
   }
 }

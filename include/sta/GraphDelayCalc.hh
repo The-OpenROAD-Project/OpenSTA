@@ -71,6 +71,12 @@ public:
   void findDelays();
   // Find arc delays and vertex slews thru level.
   void findDelays(Level level);
+  // OpenROAD fork: find arc delays and vertex slews from min_level thru level
+  // without draining invalid_delays_ below min_level.
+  void findDelays(Level min_level,
+                  Level level);
+  // OpenROAD fork: true when delays have been calculated and not invalidated.
+  bool delaysExist() const { return delays_exist_; }
   // Find and annotate drvr_vertex gate and load delays/slews.
   void findDelays(Vertex *drvr_vertex);
   // Returned string is owned by the caller.
@@ -146,7 +152,11 @@ public:
   bool bidirectDrvrSlewFromLoad(const Pin *pin) const;
 
 protected:
-  void seedInvalidDelays();
+  void seedInvalidDelays(Level min_level,
+                         Level max_level);
+  // OpenROAD fork: enqueue vertex and its multi-driver dcalc driver when
+  // incremental delays exist.
+  void enqueueDelayVertex(Vertex *vertex);
   void initSlew(Vertex *vertex);
   void seedRootSlew(Vertex *vertex,
                     ArcDelayCalc *arc_delay_calc);
@@ -293,6 +303,7 @@ protected:
   void findLatchEdgeDelays(Edge *edge);
   void findCheckEdgeDelays(Edge *edge,
                            ArcDelayCalc *arc_delay_calc);
+  void deleteMultiDrvrNet(Vertex *vertex);
   void deleteMultiDrvrNets();
   Slew checkEdgeClkSlew(const Vertex *from_vertex,
                         const RiseFall *from_rf,

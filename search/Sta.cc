@@ -3882,6 +3882,16 @@ Sta::findDelays(Level level)
   graph_delay_calc_->findDelays(level);
 }
 
+// OpenROAD fork: find arc delays and vertex slews from min_level thru level
+// without draining invalid_delays_ below min_level.
+void
+Sta::findDelays(Level min_level,
+                Level level)
+{
+  delayCalcPreamble();
+  graph_delay_calc_->findDelays(min_level, level);
+}
+
 void
 Sta::delayCalcPreamble()
 {
