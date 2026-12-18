@@ -23,6 +23,8 @@
 // This notice may not be removed or altered from any source distribution.
 
 %{
+#include <algorithm>
+
 #include "PatternMatch.hh"
 #include "PortDirection.hh"
 #include "Liberty.hh"
@@ -122,6 +124,15 @@ read_liberty_cmd(char *filename,
   Sta *sta = Sta::sta();
   LibertyLibrary *lib = sta->readLiberty(filename, infer_latches);
   return (lib != nullptr);
+}
+
+bool
+read_liberty_files_cmd(StringSeq filenames,
+                       bool infer_latches)
+{
+  Sta *sta = Sta::sta();
+  LibertyLibrarySeq libs = sta->readLibertyFiles(filenames, infer_latches);
+  return std::find(libs.begin(), libs.end(), nullptr) == libs.end();
 }
 
 void

@@ -205,8 +205,10 @@ timingSenseOpposite(TimingSense sense);
 class LibertyLibrary : public ConcreteLibrary
 {
 public:
+  // id_count as ConcreteLibrary's.
   LibertyLibrary(std::string_view name,
-                 std::string_view filename);
+                 std::string_view filename,
+                 ObjectId *id_count = nullptr);
   ~LibertyLibrary() override;
   bool hasCcsModels() const;
   LibertyCell *findLibertyCell(std::string_view name) const;
@@ -557,6 +559,7 @@ public:
   // timing arcs.
   bool hasInferedRegTimingArcs() const { return has_infered_reg_timing_arcs_; }
   TestCell *testCell() const { return test_cell_; }
+  const ScaledCellMap &scaledCells() const { return scaled_cells_; }
   void latchEnable(const TimingArcSet *d_to_q_set,
                    // Return values.
                    const LibertyPort *&enable_port,
