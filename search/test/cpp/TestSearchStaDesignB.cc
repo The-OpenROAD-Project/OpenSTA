@@ -2422,6 +2422,75 @@ TEST_F(StaDesignTest, ClkInfoHashEqual) {
   }
 }
 
+TEST_F(StaDesignTest, ClkInfoIdealCrprIgnoresFilterTag) {
+  Pin *clk_pin = findPin("clk1");
+  ASSERT_NE(clk_pin, nullptr);
+  Vertex *v = sta_->graph()->pinDrvrVertex(clk_pin);
+  ASSERT_NE(v, nullptr);
+  Path *path = sta_->vertexWorstArrivalPath(v, MinMax::max());
+  ASSERT_NE(path, nullptr);
+  const ClkInfo *base_ci = path->tag(sta_)->clkInfo();
+  ASSERT_NE(base_ci, nullptr);
+  Scene *scene = sta_->cmdScene();
+  Sdc *sdc = scene->sdc();
+  sdc->makeFilter(nullptr, nullptr);
+  FilterPath *filter = sdc->filter();
+  ASSERT_NE(filter, nullptr);
+  ExceptionState *state = filter->firstState();
+  ASSERT_NE(state, nullptr);
+  ExceptionStateSet *states = new ExceptionStateSet();
+  states->insert(state);
+  Tag *filter_tag = sta_->search()->findTag(scene, RiseFall::rise(),
+                                            MinMax::max(), base_ci, true,
+                                            nullptr, false, states, true,
+                                            nullptr);
+  ASSERT_TRUE(filter_tag->isFilter());
+  Path filter_path;
+  filter_path.init(v, filter_tag, sta_);
+
+  // Ideal clock ignores crpr_clk_path even when filter-tagged (direct + interned).
+  const ClkInfo ideal_ci(scene, base_ci->clkEdge(), base_ci->clkSrc(), false,
+                         nullptr, false, nullptr, 0.0, 0.0, nullptr,
+                         MinMax::max(), &filter_path, sta_);
+  EXPECT_FALSE(ideal_ci.hasCrprClkPin());
+  EXPECT_FALSE(ideal_ci.crprPathRefsFilter());
+
+  const ClkInfo *interned_ideal = sta_->search()->findClkInfo(
+    scene, base_ci->clkEdge(), base_ci->clkSrc(), false, nullptr, false,
+    nullptr, 0.0, 0.123f, nullptr, MinMax::max(), &filter_path);
+  ASSERT_NE(interned_ideal, nullptr);
+  EXPECT_FALSE(interned_ideal->hasCrprClkPin());
+  EXPECT_FALSE(interned_ideal->crprPathRefsFilter());
+
+  // Propagated clock preserves filter-ref state across all three path cases.
+  const ClkInfo prop_filter_ci(scene, base_ci->clkEdge(), base_ci->clkSrc(),
+                               true, nullptr, false, nullptr, 0.0, 0.0,
+                               nullptr, MinMax::max(), &filter_path, sta_);
+  EXPECT_TRUE(prop_filter_ci.hasCrprClkPin());
+  EXPECT_TRUE(prop_filter_ci.crprPathRefsFilter());
+
+  const ClkInfo prop_null_ci(scene, base_ci->clkEdge(), base_ci->clkSrc(),
+                             true, nullptr, false, nullptr, 0.0, 0.0, nullptr,
+                             MinMax::max(), nullptr, sta_);
+  EXPECT_FALSE(prop_null_ci.hasCrprClkPin());
+  EXPECT_FALSE(prop_null_ci.crprPathRefsFilter());
+
+  const ClkInfo prop_plain_ci(scene, base_ci->clkEdge(), base_ci->clkSrc(),
+                              true, nullptr, false, nullptr, 0.0, 0.0, nullptr,
+                              MinMax::max(), path, sta_);
+  EXPECT_TRUE(prop_plain_ci.hasCrprClkPin());
+  EXPECT_FALSE(prop_plain_ci.crprPathRefsFilter());
+
+  // Delete filter tags before freeing the filter, and verify the interned
+  // ideal ClkInfo survives cleanup.
+  sta_->search()->deleteFilteredArrivals();
+  sdc->deleteFilter();
+  const ClkInfo *after_cleanup = sta_->search()->findClkInfo(
+    scene, base_ci->clkEdge(), base_ci->clkSrc(), false, nullptr, false,
+    nullptr, 0.0, 0.123f, nullptr, MinMax::max(), nullptr);
+  EXPECT_EQ(after_cleanup, interned_ideal);
+}
+
 // --- Report MPW checks ---
 
 TEST_F(StaDesignTest, ReportMpwChecksAll) {
