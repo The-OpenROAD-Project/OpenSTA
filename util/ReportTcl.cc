@@ -26,6 +26,9 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <mutex>
+#include <thread>
+#include <vector>
 
 namespace sta {
 
@@ -120,37 +123,139 @@ Tcl_ChannelType tcl_encap_type_stdout = {
 
 ////////////////////////////////////////////////////////////////
 
+struct EncapChannelState
+{
+  std::mutex mutex;
+  std::vector<ReportTcl *> reports;
+  std::thread::id owner_thread;
+  Tcl_Channel stdout_chan{nullptr};
+  Tcl_Channel stderr_chan{nullptr};
+  int channel_refs{0};
+};
+
+static EncapChannelState *
+findChannelState(Tcl_Channel chan,
+                 Tcl_Channel &base_chan,
+                 Tcl_Channel &encap_chan)
+{
+  EncapChannelState *state = nullptr;
+  if (chan) {
+    Tcl_Channel top = Tcl_GetTopChannel(chan);
+    if (Tcl_GetChannelType(top) == &tcl_encap_type_stdout) {
+      base_chan = Tcl_GetStackedChannel(top);
+      encap_chan = top;
+      state = reinterpret_cast<EncapChannelState *>(
+        Tcl_GetChannelInstanceData(top));
+    }
+    else {
+      base_chan = chan;
+      encap_chan = nullptr;
+    }
+  }
+  else {
+    base_chan = nullptr;
+    encap_chan = nullptr;
+  }
+  return state;
+}
+
 ReportTcl::ReportTcl() = default;
 
 ReportTcl::~ReportTcl()
 {
+  EncapChannelState *state = channel_state_;
+  channel_state_ = nullptr;
+  bool is_owner = false;
+  if (state) {
+    std::scoped_lock lock(state->mutex);
+    is_owner = (std::this_thread::get_id() == state->owner_thread)
+        && (state->channel_refs > 0);
+  }
+  if (is_owner)
+    flush();
   tcl_encap_stdout_ = nullptr;
   tcl_encap_stderr_ = nullptr;
-  if (tcl_stdout_)
-    Tcl_UnstackChannel(interp_, tcl_stdout_);
-  if (tcl_stderr_)
-    Tcl_UnstackChannel(interp_, tcl_stderr_);
+  Report::logEnd();
+  Report::redirectFileEnd();
+  if (state) {
+    Tcl_Channel unstack_stdout = nullptr;
+    Tcl_Channel unstack_stderr = nullptr;
+    bool delete_state = false;
+    {
+      std::scoped_lock lock(state->mutex);
+      std::erase(state->reports, this);
+      if (state->reports.empty()) {
+        if (state->channel_refs == 0)
+          delete_state = true;
+        else if (std::this_thread::get_id() == state->owner_thread) {
+          unstack_stdout = state->stdout_chan;
+          unstack_stderr = state->stderr_chan;
+          state->stdout_chan = nullptr;
+          state->stderr_chan = nullptr;
+        }
+      }
+    }
+    if (unstack_stdout)
+      Tcl_UnstackChannel(nullptr, unstack_stdout);
+    if (unstack_stderr)
+      Tcl_UnstackChannel(nullptr, unstack_stderr);
+    if (delete_state)
+      delete state;
+  }
 }
 
 void
 ReportTcl::setTclInterp(Tcl_Interp *interp)
 {
   interp_ = interp;
-  tcl_stdout_ = Tcl_GetStdChannel(TCL_STDOUT);
-  tcl_stderr_ = Tcl_GetStdChannel(TCL_STDERR);
-  // Tcl_GetStdChannel returns null when the process has no such channel.
-  if (tcl_stdout_)
-    tcl_encap_stdout_ = Tcl_StackChannel(interp,
-                                         &tcl_encap_type_stdout,
-                                         this,
-                                         TCL_WRITABLE,
-                                         tcl_stdout_);
-  if (tcl_stderr_)
-    tcl_encap_stderr_ = Tcl_StackChannel(interp,
-                                         &tcl_encap_type_stdout,
-                                         this,
-                                         TCL_WRITABLE,
-                                         tcl_stderr_);
+  Tcl_Channel std_out = Tcl_GetStdChannel(TCL_STDOUT);
+  Tcl_Channel std_err = Tcl_GetStdChannel(TCL_STDERR);
+  EncapChannelState *state_out =
+    findChannelState(std_out, tcl_stdout_, tcl_encap_stdout_);
+  EncapChannelState *state_err =
+    findChannelState(std_err, tcl_stderr_, tcl_encap_stderr_);
+  EncapChannelState *state = state_out ? state_out : state_err;
+  if (tcl_stdout_ || tcl_stderr_) {
+    if (state)
+      flush();
+    else {
+      state = new EncapChannelState;
+      state->owner_thread = std::this_thread::get_id();
+      // Tcl_GetStdChannel returns null when the process has no such channel.
+      if (tcl_stdout_) {
+        tcl_encap_stdout_ = Tcl_StackChannel(interp,
+                                             &tcl_encap_type_stdout,
+                                             state,
+                                             TCL_WRITABLE,
+                                             tcl_stdout_);
+        if (tcl_encap_stdout_) {
+          state->stdout_chan = tcl_stdout_;
+          state->channel_refs++;
+        }
+      }
+      if (tcl_stderr_) {
+        tcl_encap_stderr_ = Tcl_StackChannel(interp,
+                                             &tcl_encap_type_stdout,
+                                             state,
+                                             TCL_WRITABLE,
+                                             tcl_stderr_);
+        if (tcl_encap_stderr_) {
+          state->stderr_chan = tcl_stderr_;
+          state->channel_refs++;
+        }
+      }
+      if (state->channel_refs == 0) {
+        delete state;
+        state = nullptr;
+      }
+    }
+    if (state) {
+      std::scoped_lock lock(state->mutex);
+      std::erase(state->reports, this);
+      state->reports.push_back(this);
+      channel_state_ = state;
+    }
+  }
 }
 
 size_t
@@ -246,8 +351,13 @@ encapOutputProc(ClientData instanceData,
                 int toWrite,
                 int *)
 {
-  ReportTcl *report = reinterpret_cast<ReportTcl *>(instanceData);
-  return report->printString(buf, toWrite);
+  EncapChannelState *state =
+      reinterpret_cast<EncapChannelState *>(instanceData);
+  std::scoped_lock lock(state->mutex);
+  if (!state->reports.empty())
+    return state->reports.back()->printString(buf, toWrite);
+  else
+    return toWrite;
 }
 
 static int
@@ -299,11 +409,28 @@ encapBlockModeProc(ClientData,
 
 // Close channel implementing CloseProc() or Close2Proc()
 static int
-closeChannel(ReportTcl *report)
+closeChannel(EncapChannelState *state)
 {
-  report->logEnd();
-  report->redirectFileEnd();
-  report->redirectStringEnd();
+  ReportTcl *report = nullptr;
+  bool delete_state = false;
+  {
+    std::scoped_lock lock(state->mutex);
+    if (!state->reports.empty())
+      report = state->reports.back();
+    state->channel_refs--;
+    if (state->channel_refs == 0) {
+      state->stdout_chan = nullptr;
+      state->stderr_chan = nullptr;
+      delete_state = state->reports.empty();
+    }
+  }
+  if (report) {
+    report->logEnd();
+    report->redirectFileEnd();
+    report->redirectStringEnd();
+  }
+  if (delete_state)
+    delete state;
   return 0;
 }
 
@@ -312,7 +439,7 @@ encapClose2Proc(ClientData instanceData,
                 Tcl_Interp *,
                 int)
 {
-  return closeChannel(reinterpret_cast<ReportTcl *>(instanceData));
+  return closeChannel(reinterpret_cast<EncapChannelState *>(instanceData));
 }
 
 #if TCL_MAJOR_VERSION < 9
@@ -321,7 +448,7 @@ static int
 encapCloseProc(ClientData instanceData,
                Tcl_Interp *)
 {
-  return closeChannel(reinterpret_cast<ReportTcl *>(instanceData));
+  return closeChannel(reinterpret_cast<EncapChannelState *>(instanceData));
 }
 
 static int
