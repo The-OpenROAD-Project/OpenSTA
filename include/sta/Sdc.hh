@@ -135,9 +135,9 @@ private:
 using ClockNameMap = std::map<std::string ,Clock*, std::less<>>;
 using ClockPinMap = std::unordered_map<const Pin*, ClockSet*, PinIdHash>;
 using InputDelaySet = std::set<InputDelay*>;
-using InputDelaysPinMap = std::map<const Pin*, InputDelaySet*, PinIdLess>;
+using InputDelaysPinMap = std::unordered_map<const Pin*, InputDelaySet*>;
 using OutputDelaySet = std::set<OutputDelay*>;
-using OutputDelaysPinMap = std::map<const Pin*, OutputDelaySet*, PinIdLess>;
+using OutputDelaysPinMap = std::unordered_map<const Pin*, OutputDelaySet*>;
 using PinExceptionsMap = std::unordered_map<const Pin*, ExceptionPathSet>;
 using ClockExceptionsMap = std::unordered_map<const Clock*, ExceptionPathSet>;
 using InstanceExceptionsMap = std::unordered_map<const Instance*,ExceptionPathSet>;
@@ -971,6 +971,11 @@ public:
   // Output delays on leaf_pin.
   OutputDelaySet *outputDelaysLeafPin(const Pin *leaf_pin) const;
   [[nodiscard]] bool hasOutputDelay(const Pin *leaf_pin) const;
+  // OpenROAD fork: used by incremental leaf reg clock latency invalidation.
+  [[nodiscard]] bool haveInputDelayRefPins() const
+  { return have_input_delay_ref_pins_; }
+  [[nodiscard]] bool haveOutputDelayRefPins() const
+  { return have_output_delay_ref_pins_; }
 
   // set_input_delay or set_output_delay defined on pin.
   bool hasPortDelays(const Pin *pin);

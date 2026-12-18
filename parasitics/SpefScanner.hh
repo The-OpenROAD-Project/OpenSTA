@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <string>
 #include <string_view>
 
 #include "SpefLocation.hh"
@@ -44,6 +45,7 @@ class SpefScanner : public SpefFlexLexer
 public:
   SpefScanner(std::istream *stream,
               std::string_view filename,
+              bool nets_only,
               SpefReader *reader,
               Report *report);
   virtual int lex(SpefParse::semantic_type *yylval,
@@ -53,15 +55,26 @@ public:
 
   void error(std::string_view msg);
   int line() const {  return yylineno; }
+  // Stop before the second net and save its offset in prefixEnd().
+  void stopAtSecondNet();
+  size_t prefixEnd() const { return prefix_end_; }
 
   // Get rid of override virtual function warning.
   using FlexLexer::yylex;
 
 private:
+  // Return true at the second net when stopAtSecondNet() was called.
+  bool atPrefixEnd();
+
   std::string_view filename_;
+  bool nets_only_;
   SpefReader *reader_;
   Report *report_;
   std::string token_;
+  bool stop_at_second_net_{false};
+  bool net_seen_{false};
+  size_t consumed_{0};
+  size_t prefix_end_{std::string::npos};
 };
 
 } // namespace sta
