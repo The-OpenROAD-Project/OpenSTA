@@ -2200,4 +2200,85 @@ TEST_F(IncrementalTimingTest, WireDelayChangeUpdatesDriverRequired) {
   }
 }
 
+// Verify that arrival updates with unchanged tags preserve required times on
+// interior vertices (avoiding requiredInvalid) while still invalidating
+// endpoints and falling back when incremental delay tolerance is non-zero.
+TEST_F(IncrementalTimingTest, PreserveRequiredsOnUnchangedTagArrivals) {
+  Network *network = sta_->cmdNetwork();
+  Sdc *sdc = sta_->cmdSdc();
+  Graph *graph = sta_->ensureGraph();
+  Pin *in1 = network->findPin("in1");
+  Pin *buf1_z = network->findPin("buf1/Z");
+  Pin *reg1_d = network->findPin("reg1/D");
+  Clock *clk = sdc->findClock("clk");
+  ASSERT_TRUE(in1 && buf1_z && reg1_d && clk);
+
+  Vertex *buf1_z_v = graph->pinDrvrVertex(buf1_z);
+  Vertex *reg1_d_v = graph->pinLoadVertex(reg1_d);
+  ASSERT_TRUE(buf1_z_v && reg1_d_v);
+
+  sta_->updateTiming(true);
+  const SceneSeq scenes = sta_->makeSceneSeq(sta_->cmdScene());
+  float orig_req_max[2];
+  for (const RiseFall *rf : RiseFall::range()) {
+    orig_req_max[rf->index()] =
+      delayAsFloat(sta_->required(buf1_z_v, rf->asRiseFallBoth(),
+                                  scenes, MinMax::max()));
+  }
+
+  // Change in1 input delay: arrivals change along buf1/Z -> reg1/D with
+  // unchanged tags and unchanged delays.
+  sta_->setInputDelay(in1, RiseFallBoth::riseFall(), clk, RiseFall::rise(),
+                      nullptr, false, false, MinMaxAll::all(), false, 1.5f,
+                      sdc);
+  sta_->search()->findAllArrivals();
+
+  // Interior vertex requireds are preserved (not queued for requiredInvalid);
+  // endpoint reg1/D is still invalidated.
+  EXPECT_FALSE(buf1_z_v->bfsInQueue(BfsIndex::required_invalid));
+  EXPECT_TRUE(reg1_d_v->bfsInQueue(BfsIndex::required_invalid));
+  for (const RiseFall *rf : RiseFall::range()) {
+    EXPECT_NEAR(delayAsFloat(sta_->required(buf1_z_v, rf->asRiseFallBoth(),
+                                            scenes, MinMax::max())),
+                orig_req_max[rf->index()], 1e-14f);
+  }
+
+  // Incremental slacks match full updateTiming(true) for both max and min.
+  float incr_buf1[2][2], incr_reg1[2][2];
+  for (const MinMax *mm : MinMax::range()) {
+    for (const RiseFall *rf : RiseFall::range()) {
+      incr_buf1[mm->index()][rf->index()] =
+        delayAsFloat(sta_->slack(buf1_z_v, rf, mm));
+      incr_reg1[mm->index()][rf->index()] =
+        delayAsFloat(sta_->slack(reg1_d_v, rf, mm));
+    }
+  }
+  sta_->updateTiming(true);
+  for (const MinMax *mm : MinMax::range()) {
+    for (const RiseFall *rf : RiseFall::range()) {
+      EXPECT_NEAR(incr_buf1[mm->index()][rf->index()],
+                  delayAsFloat(sta_->slack(buf1_z_v, rf, mm)), 1e-14f);
+      EXPECT_NEAR(incr_reg1[mm->index()][rf->index()],
+                  delayAsFloat(sta_->slack(reg1_d_v, rf, mm)), 1e-14f);
+    }
+  }
+
+  // Non-zero incremental delay tolerance disables preservation and falls back
+  // to invalidating interior vertex requireds.
+  sta_->setIncrementalDelayTolerance(0.01f);
+  sta_->setInputDelay(in1, RiseFallBoth::riseFall(), clk, RiseFall::rise(),
+                      nullptr, false, false, MinMaxAll::all(), false, 2.0f,
+                      sdc);
+  sta_->search()->findAllArrivals();
+  EXPECT_TRUE(buf1_z_v->bfsInQueue(BfsIndex::required_invalid));
+  float tol_slack = delayAsFloat(sta_->slack(buf1_z_v, RiseFall::rise(),
+                                             MinMax::max()));
+  sta_->setIncrementalDelayTolerance(0.0f);
+  sta_->updateTiming(true);
+  EXPECT_NEAR(tol_slack,
+              delayAsFloat(sta_->slack(buf1_z_v, RiseFall::rise(),
+                                       MinMax::max())),
+              1e-14f);
+}
+
 } // namespace sta
