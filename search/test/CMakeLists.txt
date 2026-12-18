@@ -35,6 +35,7 @@ sta_module_tests("search"
     json_unconstrained
     latch
     latch_timing
+    levelize_bidirect_resize
     levelize_loop_disabled
     levelize_sim
     limit_violations

@@ -28,6 +28,7 @@
 #include <cmath>
 #include <deque>
 #include <limits>
+#include <vector>
 
 #include "ContainerHelpers.hh"
 #include "Debug.hh"
@@ -357,17 +358,23 @@ VertexSeq
 Levelize::findTopologicalOrder()
 {
   Stats stats(debug_, report_);
-  std::map<Vertex *, int> in_degree;
+  std::vector<int> in_degree(static_cast<size_t>(graph_->vertexCount()) + 1, 0);
 
   VertexIterator vertex_iter(graph_);
   while (vertex_iter.hasNext()) {
     Vertex *vertex = vertex_iter.next();
+    VertexId vid = graph_->id(vertex);
+    if (vid >= in_degree.size())
+      in_degree.resize(static_cast<size_t>(vid) + 1, 0);
     VertexOutEdgeIterator edge_iter(vertex, graph_);
     while (edge_iter.hasNext()) {
       Edge *edge = edge_iter.next();
-      Vertex *to_vertex = edge->to(graph_);
-      if (searchThru(edge))
-        in_degree[to_vertex] += 1;
+      if (searchThru(edge)) {
+        VertexId to_vid = edge->to();
+        if (to_vid >= in_degree.size())
+          in_degree.resize(static_cast<size_t>(to_vid) + 1, 0);
+        in_degree[to_vid] += 1;
+      }
     }
   }
 
@@ -383,13 +390,11 @@ Levelize::findTopologicalOrder()
     VertexOutEdgeIterator edge_iter(vertex, graph_);
     while (edge_iter.hasNext()) {
       Edge *edge = edge_iter.next();
-      Vertex *to_vertex = edge->to(graph_);
       if (searchThru(edge)) {
-        const auto &to_degree_itr = in_degree.find(to_vertex);
-        int &to_in_degree = to_degree_itr->second;
+        int &to_in_degree = in_degree[edge->to()];
         to_in_degree -= 1;
         if (to_in_degree == 0)
-          queue.push_back(to_vertex);
+          queue.push_back(edge->to(graph_));
       }
     }
     // Levelize bidirect driver as if it was a fanout of the bidirect load.
@@ -397,10 +402,9 @@ Levelize::findTopologicalOrder()
     if (graph_delay_calc_->bidirectDrvrSlewFromLoad(pin)
         && !vertex->isBidirectDriver()) {
       Vertex *to_vertex = graph_->pinDrvrVertex(pin);
-      const auto &degree_itr = in_degree.find(to_vertex);
-      int &in_degree = degree_itr->second;
-      in_degree -= 1;
-      if (in_degree == 0)
+      int &to_in_degree = in_degree[graph_->id(to_vertex)];
+      to_in_degree -= 1;
+      if (to_in_degree == 0)
         queue.push_back(to_vertex);
     }
   }
@@ -409,7 +413,8 @@ Levelize::findTopologicalOrder()
     VertexIterator vertex_iter(graph_);
     while (vertex_iter.hasNext()) {
       Vertex *vertex = vertex_iter.next();
-      if (in_degree[vertex] != 0)
+      // Bidirect load->driver pseudo-edge decrements from 0 to -1.
+      if (in_degree[graph_->id(vertex)] > 0)
         debugPrint(debug_, "levelize", 2, "topological sort missing {}",
                    vertex->to_string(this));
     }
