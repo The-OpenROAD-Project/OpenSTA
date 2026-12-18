@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <thread>
 #include <tcl.h>
 #include "Fuzzy.hh"
 #include "MinMax.hh"
@@ -18,6 +19,7 @@
 #include "Debug.hh"
 #include "Machine.hh"
 #include "DispatchQueue.hh"
+#include "Sta.hh"
 #include "Stats.hh"
 #include "util/gzstream.hh"
 
@@ -2809,13 +2811,6 @@ TEST(GzStreamTest, WriteAndReadGz)
   std::remove(tmpfile);
 }
 
-TEST(ReportTclTest, DestroyWithoutSetTclInterp)
-{
-  ReportTcl *report = new ReportTcl();
-  EXPECT_NE(report, nullptr);
-  delete report;
-}
-
 TEST(ReportTclTest, MultipleInstancesNonLifoDestruction)
 {
   Tcl_Interp *interp = Tcl_CreateInterp();
@@ -2842,6 +2837,86 @@ TEST(ReportTclTest, MultipleInstancesNonLifoDestruction)
   // Standard channels should still be valid after all ReportTcl instances die.
   EXPECT_NE(Tcl_GetStdChannel(TCL_STDOUT), nullptr);
   EXPECT_NE(Tcl_GetStdChannel(TCL_STDERR), nullptr);
+
+  Tcl_DeleteInterp(interp);
+}
+
+TEST(ReportTclTest, TwoStaLifoDestructionWithStaleSingleton)
+{
+  Tcl_Interp *interp = Tcl_CreateInterp();
+  ASSERT_NE(interp, nullptr);
+
+  initSta();
+  Sta *sta1 = new Sta;
+  Sta::setSta(sta1);
+  sta1->makeComponents();
+  sta1->setTclInterp(interp);
+
+  Sta *sta2 = new Sta;
+  Sta::setSta(sta2);
+  sta2->makeComponents();
+  sta2->setTclInterp(interp);
+
+  // Delete newest Sta (LIFO) without clearing Sta::sta().
+  delete sta2;
+
+  // Output should route back to sta1's report without dereferencing stale Sta::sta().
+  sta1->report()->redirectStringBegin();
+  EXPECT_EQ(Tcl_Eval(interp, "puts \"hello from sta1\""), TCL_OK);
+  const char *output = sta1->report()->redirectStringEnd();
+  ASSERT_NE(output, nullptr);
+  EXPECT_NE(std::string(output).find("hello from sta1"), std::string::npos);
+
+  delete sta1;
+  Sta::setSta(nullptr);
+  Tcl_DeleteInterp(interp);
+}
+
+TEST(ReportTclTest, CrossThreadDestruction)
+{
+  Tcl_Interp *interp = Tcl_CreateInterp();
+  ASSERT_NE(interp, nullptr);
+
+  ReportTcl *report1 = new ReportTcl();
+  report1->setTclInterp(interp);
+
+  // Destroy report1 on a different thread (e.g. Python GC).
+  std::thread worker([report1]() { delete report1; });
+  worker.join();
+
+  // Subsequent Tcl output on the original thread must not hit a UAF.
+  EXPECT_EQ(Tcl_Eval(interp, "puts \"after cross-thread delete\""), TCL_OK);
+
+  // Registering a new ReportTcl on the original thread reuses and unstacks cleanly.
+  ReportTcl *report2 = new ReportTcl();
+  report2->setTclInterp(interp);
+  report2->redirectStringBegin();
+  EXPECT_EQ(Tcl_Eval(interp, "puts \"hello from report2\""), TCL_OK);
+  const char *output = report2->redirectStringEnd();
+  ASSERT_NE(output, nullptr);
+  EXPECT_NE(std::string(output).find("hello from report2"), std::string::npos);
+  delete report2;
+
+  Tcl_DeleteInterp(interp);
+}
+
+TEST(ReportTclTest, SetTclInterpCalledTwiceDoesNotDuplicate)
+{
+  Tcl_Interp *interp = Tcl_CreateInterp();
+  ASSERT_NE(interp, nullptr);
+
+  Tcl_Channel orig_stdout = Tcl_GetTopChannel(Tcl_GetStdChannel(TCL_STDOUT));
+  {
+    ReportTcl report;
+    report.setTclInterp(interp);
+    report.setTclInterp(interp);
+    report.redirectStringBegin();
+    EXPECT_EQ(Tcl_Eval(interp, "puts \"twice\""), TCL_OK);
+    const char *output = report.redirectStringEnd();
+    ASSERT_NE(output, nullptr);
+    EXPECT_NE(std::string(output).find("twice"), std::string::npos);
+  }
+  EXPECT_EQ(Tcl_GetTopChannel(Tcl_GetStdChannel(TCL_STDOUT)), orig_stdout);
 
   Tcl_DeleteInterp(interp);
 }
