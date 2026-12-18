@@ -1,0 +1,9 @@
+sta_module_tests("otd"
+  TESTS
+    write
+    objects
+    scope
+    measurements
+    scenes
+    latch
+)

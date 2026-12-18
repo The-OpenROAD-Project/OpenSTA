@@ -144,6 +144,7 @@ public:
                     const Scene *scene,
                     const MinMax *min_max);
   bool bidirectDrvrSlewFromLoad(const Pin *pin) const;
+  static float defaultInputSlew();
 
 protected:
   void seedInvalidDelays();

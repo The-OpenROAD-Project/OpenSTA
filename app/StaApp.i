@@ -32,6 +32,7 @@
 %include "liberty/Liberty.i"
 %include "network/Network.i"
 %include "network/NetworkEdit.i"
+%include "otd/Otd.i"
 %include "parasitics/Parasitics.i"
 %include "power/Power.i"
 %include "sdc/Sdc.i"
