@@ -5637,6 +5637,7 @@ Sta::disconnectPinBefore(const Pin *pin)
     if (!is_hierarchical)
       mode->clkNetwork()->disconnectPinBefore(pin);
   }
+  // OpenROAD fork: clear net-inherited SAIF/VCD activity on disconnected loads.
   power_->disconnectPinBefore(pin);
 
   if (graph_) {

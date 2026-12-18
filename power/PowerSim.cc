@@ -538,7 +538,9 @@ ActivitySim::loadSignal(const Pin *load)
            && !sameActivity(user->second, drvr)
            && !(full_ && clk_network_->isClock(load)))
     // Annotated apart from its driver (set_power_activity -pins on a load).
-    // read_vcd and read_saif annotate a whole net alike.
+    // read_vcd and read_saif annotate a whole net alike. In full mode, clock
+    // loads follow the clock network even when annotated (saif, vcd, or
+    // user), matching formula mode.
     sig = sourceSignal(user->second);
   else if (drvr)
     sig = signal(drvr);

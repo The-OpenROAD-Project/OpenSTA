@@ -1,10 +1,11 @@
-// Unit tests for SAIF (PORT ...) parsing, zero-duration guarding,
+// Unit tests for SAIF (PORT ...) parsing, zero/missing DURATION handling,
 // load-pin disconnect cleanup, and ActivitySim clock-load handling.
 
 #include <gtest/gtest.h>
 #include <tcl.h>
 #include <unistd.h>
 
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <string>
@@ -13,6 +14,7 @@
 #include "Network.hh"
 #include "NetworkClass.hh"
 #include "PowerClass.hh"
+#include "Report.hh"
 #include "SdcClass.hh"
 #include "Sta.hh"
 #include "power/Power.hh"
@@ -127,6 +129,79 @@ protected:
                     sta_->cmdMode());
   }
 
+  void expectSaif(std::string_view pin_name,
+                  float expected_density,
+                  float expected_duty)
+  {
+    Network *network = sta_->network();
+    Power *power = sta_->power();
+    Pin *pin = network->findPin(pin_name);
+    ASSERT_NE(pin, nullptr) << "Missing pin " << pin_name;
+    ASSERT_TRUE(power->hasUserActivity(pin)) << "Unannotated pin " << pin_name;
+    const PwrActivity &act = power->userActivity(pin);
+    EXPECT_EQ(act.origin(), PwrActivityOrigin::saif) << pin_name;
+    EXPECT_NEAR(act.density(), expected_density, expected_density * 1e-4f)
+        << pin_name;
+    EXPECT_NEAR(act.duty(), expected_duty, 1e-4f) << pin_name;
+  }
+
+  void checkClockLoadIgnoresActivityInFullMode(PwrActivityOrigin origin)
+  {
+    constexpr const char *kVerilog = R"(
+module top (
+  input wire clk,
+  input wire d,
+  output wire q
+);
+  DFF1 ff1 (.CK(clk), .D(d), .Q(q));
+endmodule
+)";
+    loadDesign(kVerilog, "top");
+    // 10 ns period => clock frequency 100 MHz, clock toggle density 2e8 / s.
+    makeClock("clk", 10.0e-9f);
+
+    // Annotate `d` via NET so this test isolates ActivitySim::loadSignal.
+    constexpr const char *kSaif = R"(
+(SAIFILE
+  (SAIFVERSION "2.0")
+  (TIMESCALE 1 ns)
+  (DURATION 1000)
+  (INSTANCE top
+    (NET
+      (d (T0 500) (T1 500) (TX 0) (TC 50))
+    )
+  )
+)
+)";
+    SaifScopedTempFile saif_file("clk_load.saif", kSaif);
+    ASSERT_TRUE(readSaif(saif_file.path().c_str(), "top", sta_));
+
+    Network *network = sta_->network();
+    Power *power = sta_->power();
+    Pin *ff1_ck = network->findPin("ff1/CK");
+    Pin *ff1_q = network->findPin("ff1/Q");
+    ASSERT_NE(ff1_ck, nullptr);
+    ASSERT_NE(ff1_q, nullptr);
+
+    // Annotate the clock load pin with zero activity (density 0 vs clock
+    // driver 2e8). In full ActivitySim mode, clock loads must still follow
+    // the real clock network rather than spawning an independent source.
+    power->setUserActivity(ff1_ck, 0.0f, 0.0f, origin);
+    power->setActivityMode(PwrActivityMode::full);
+
+    PowerResult total;
+    PowerResult seq;
+    PowerResult comb;
+    PowerResult clk;
+    PowerResult macro;
+    PowerResult pad;
+    sta_->power(sta_->cmdScene(), total, seq, comb, clk, macro, pad);
+
+    const PwrActivity q_act = power->pinActivity(ff1_q, sta_->cmdScene());
+    EXPECT_GT(q_act.density(), 1.0e7f);
+    EXPECT_NEAR(q_act.duty(), 0.5f, 0.1f);
+  }
+
   Sta *sta_{nullptr};
   Tcl_Interp *interp_{nullptr};
 };
@@ -169,29 +244,73 @@ endmodule
   SaifScopedTempFile saif_file("port_block.saif", kSaif);
   ASSERT_TRUE(readSaif(saif_file.path().c_str(), "tb/top", sta_));
 
-  Network *network = sta_->network();
-  Power *power = sta_->power();
-
-  auto expectSaif = [&](std::string_view pin_name,
-                        float expected_density,
-                        float expected_duty) {
-    Pin *pin = network->findPin(pin_name);
-    ASSERT_NE(pin, nullptr) << "Missing pin " << pin_name;
-    ASSERT_TRUE(power->hasUserActivity(pin)) << "Unannotated pin " << pin_name;
-    const PwrActivity &act = power->userActivity(pin);
-    EXPECT_EQ(act.origin(), PwrActivityOrigin::saif) << pin_name;
-    EXPECT_NEAR(act.density(), expected_density, expected_density * 1e-4f)
-        << pin_name;
-    EXPECT_NEAR(act.duty(), expected_duty, 1e-4f) << pin_name;
-  };
-
   expectSaif("a", 40.0e9f, 0.6f);
   expectSaif("u0/A", 40.0e9f, 0.6f);
   expectSaif("bus[2]", 20.0e9f, 0.25f);
   expectSaif("u1/A", 20.0e9f, 0.25f);
 }
 
-TEST_F(SaifReaderTest, ZeroDurationDoesNotAnnotateOrDivideByZero)
+TEST_F(SaifReaderTest, PortBlockAnnotatesHierarchicalAndLeafInstances)
+{
+  constexpr const char *kVerilog = R"(
+module sub (
+  input wire in,
+  output wire out
+);
+  BUF1 u_sub (.A(in), .Z(out));
+endmodule
+
+module top (
+  input wire clk,
+  input wire a,
+  input wire b,
+  output wire y_hier,
+  output wire y_leaf
+);
+  wire n_hier;
+  BUF1 u_drv (.A(a), .Z(n_hier));
+  sub u_hier (.in(n_hier), .out(y_hier));
+  BUF1 u_leaf (.A(b), .Z(y_leaf));
+endmodule
+)";
+  loadDesign(kVerilog, "top");
+  makeClock("clk", 10.0e-9f);
+
+  constexpr const char *kSaif = R"(
+(SAIFILE
+  (SAIFVERSION "2.0")
+  (DIRECTION "backward")
+  (TIMESCALE 1 ps)
+  (DURATION 1000)
+  (INSTANCE top
+    (INSTANCE u_hier
+      (PORT
+        (in (T0 300) (T1 700) (TX 0) (TC 30))
+      )
+    )
+    (INSTANCE u_leaf
+      (PORT
+        (A (T0 800) (T1 200) (TX 0) (TC 15))
+      )
+    )
+  )
+)
+)";
+  SaifScopedTempFile saif_file("hier_leaf_port.saif", kSaif);
+  ASSERT_TRUE(readSaif(saif_file.path().c_str(), "top", sta_));
+
+  // Hierarchical PORT resolves the flat net, annotating driver and load.
+  expectSaif("u_drv/Z", 30.0e9f, 0.7f);
+  expectSaif("u_hier/u_sub/A", 30.0e9f, 0.7f);
+
+  // Leaf PORT resolves via findPin and annotates only that leaf pin.
+  expectSaif("u_leaf/A", 15.0e9f, 0.2f);
+  Pin *b_port = sta_->network()->findPin("b");
+  ASSERT_NE(b_port, nullptr);
+  EXPECT_FALSE(sta_->power()->hasUserActivity(b_port));
+}
+
+TEST_F(SaifReaderTest, ZeroOrMissingDurationWarnsAndDoesNotAnnotate)
 {
   constexpr const char *kVerilog = R"(
 module top (input wire a, output wire y);
@@ -200,25 +319,57 @@ endmodule
 )";
   loadDesign(kVerilog, "top");
 
-  constexpr const char *kSaif = R"(
+  // Use NET records so zero/missing DURATION is tested independently of PORT.
+  constexpr const char *kZeroDurSaif = R"(
 (SAIFILE
   (SAIFVERSION "2.0")
   (TIMESCALE 1 ps)
   (DURATION 0)
   (INSTANCE top
-    (PORT
+    (NET
       (a (T0 0) (T1 0) (TX 0) (TC 10))
     )
   )
 )
 )";
-  SaifScopedTempFile saif_file("zero_dur.saif", kSaif);
-  ASSERT_TRUE(readSaif(saif_file.path().c_str(), "top", sta_));
+  SaifScopedTempFile zero_saif("zero_dur.saif", kZeroDurSaif);
+  sta_->report()->redirectStringBegin();
+  ASSERT_TRUE(readSaif(zero_saif.path().c_str(), "top", sta_));
+  std::string zero_out = sta_->report()->redirectStringEnd();
+  EXPECT_NE(zero_out.find("Warning 1863:"), std::string::npos) << zero_out;
 
   Network *network = sta_->network();
   Power *power = sta_->power();
   Pin *a_pin = network->findPin("a");
   ASSERT_NE(a_pin, nullptr);
+  EXPECT_FALSE(power->hasUserActivity(a_pin));
+
+  PowerResult total;
+  PowerResult seq;
+  PowerResult comb;
+  PowerResult clk;
+  PowerResult macro;
+  PowerResult pad;
+  sta_->power(sta_->cmdScene(), total, seq, comb, clk, macro, pad);
+  EXPECT_TRUE(std::isfinite(total.total()));
+
+  constexpr const char *kMissingDurSaif = R"(
+(SAIFILE
+  (SAIFVERSION "2.0")
+  (TIMESCALE 1 ps)
+  (INSTANCE top
+    (NET
+      (a (T0 0) (T1 0) (TX 0) (TC 10))
+    )
+  )
+)
+)";
+  SaifScopedTempFile missing_saif("missing_dur.saif", kMissingDurSaif);
+  sta_->report()->redirectStringBegin();
+  ASSERT_TRUE(readSaif(missing_saif.path().c_str(), "top", sta_));
+  std::string missing_out = sta_->report()->redirectStringEnd();
+  EXPECT_NE(missing_out.find("Warning 1863:"), std::string::npos)
+      << missing_out;
   EXPECT_FALSE(power->hasUserActivity(a_pin));
 }
 
@@ -240,13 +391,14 @@ endmodule
 )";
   loadDesign(kVerilog, "top");
 
+  // Use NET so this test isolates disconnectPinBefore from PORT parsing.
   constexpr const char *kSaif = R"(
 (SAIFILE
   (SAIFVERSION "2.0")
   (TIMESCALE 1 ns)
   (DURATION 100)
   (INSTANCE top
-    (PORT
+    (NET
       (a (T0 40) (T1 60) (TX 0) (TC 20))
     )
   )
@@ -298,60 +450,12 @@ endmodule
 
 TEST_F(SaifReaderTest, ActivitySimFullModeIgnoresSaifOnClockLoad)
 {
-  constexpr const char *kVerilog = R"(
-module top (
-  input wire clk,
-  input wire d,
-  output wire q
-);
-  DFF1 ff1 (.CK(clk), .D(d), .Q(q));
-endmodule
-)";
-  loadDesign(kVerilog, "top");
-  // 10 ns period => clock frequency 100 MHz, clock toggle density 2e8 / s.
-  makeClock("clk", 10.0e-9f);
+  checkClockLoadIgnoresActivityInFullMode(PwrActivityOrigin::saif);
+}
 
-  // Give `d` strong activity (0.5 toggles/cycle => 5e7 / s, duty 0.5).
-  constexpr const char *kSaif = R"(
-(SAIFILE
-  (SAIFVERSION "2.0")
-  (TIMESCALE 1 ns)
-  (DURATION 1000)
-  (INSTANCE top
-    (PORT
-      (d (T0 500) (T1 500) (TX 0) (TC 50))
-    )
-  )
-)
-)";
-  SaifScopedTempFile saif_file("clk_load.saif", kSaif);
-  ASSERT_TRUE(readSaif(saif_file.path().c_str(), "top", sta_));
-
-  Network *network = sta_->network();
-  Power *power = sta_->power();
-  Pin *ff1_ck = network->findPin("ff1/CK");
-  Pin *ff1_q = network->findPin("ff1/Q");
-  ASSERT_NE(ff1_ck, nullptr);
-  ASSERT_NE(ff1_q, nullptr);
-
-  // Simulate a stale/mismatched SAIF annotation on a clock load pin (0 vs
-  // clock driver 2e8). In full ActivitySim mode, clock loads must still
-  // follow the real clock network rather than spawning an independent
-  // random source that stalls the register.
-  power->setUserActivity(ff1_ck, 0.0f, 0.0f, PwrActivityOrigin::saif);
-  power->setActivityMode(PwrActivityMode::full);
-
-  PowerResult total;
-  PowerResult seq;
-  PowerResult comb;
-  PowerResult clk;
-  PowerResult macro;
-  PowerResult pad;
-  sta_->power(sta_->cmdScene(), total, seq, comb, clk, macro, pad);
-
-  const PwrActivity q_act = power->pinActivity(ff1_q, sta_->cmdScene());
-  EXPECT_GT(q_act.density(), 1.0e7f);
-  EXPECT_NEAR(q_act.duty(), 0.5f, 0.1f);
+TEST_F(SaifReaderTest, ActivitySimFullModeIgnoresUserActivityOnClockLoad)
+{
+  checkClockLoadIgnoresActivityInFullMode(PwrActivityOrigin::user);
 }
 
 }  // namespace sta

@@ -75,6 +75,8 @@ SaifReader::read()
     SaifParse parser(&scanner, this);
     // yyparse returns 0 on success.
     bool success = (parser.parse() == 0);
+    if (success && duration_ <= 0)
+      report_->warn(1863, "SAIF duration is zero or missing.");
     report_->report("Annotated {} pin activities.", annotated_pins_.size());
     return success;
   }
