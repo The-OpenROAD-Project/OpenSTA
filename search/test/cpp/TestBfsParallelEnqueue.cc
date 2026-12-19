@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-3-Clause
 // Copyright (c) 2026, The OpenROAD Authors
 
+// OpenROAD fork: unit tests for parallel BFS enqueue buffering.
+
 #include <gtest/gtest.h>
 #include <tcl.h>
 
@@ -173,12 +175,10 @@ protected:
       if (v->level() > 0) {
         bool has_fanout = false;
         VertexOutEdgeIterator edge_iter(v, graph);
-        while (edge_iter.hasNext()) {
+        while (!has_fanout && edge_iter.hasNext()) {
           Edge *edge = edge_iter.next();
-          if (pred.searchThru(edge) && pred.searchTo(edge->to(graph))) {
+          if (pred.searchThru(edge) && pred.searchTo(edge->to(graph)))
             has_fanout = true;
-            break;
-          }
         }
         if (!has_fanout)
           bfs.enqueue(v);
@@ -271,9 +271,8 @@ TEST_F(BfsParallelEnqueueTest, InactiveAndShrunkWorkerFallback)
 
   std::vector<Vertex *> roots;
   for (Vertex *root : sta_->levelize()->roots()) {
-    roots.push_back(root);
-    if (roots.size() == 3)
-      break;
+    if (roots.size() < 3)
+      roots.push_back(root);
   }
   ASSERT_EQ(roots.size(), 3u);
 

@@ -215,6 +215,7 @@ BfsIterator::visitParallel(Level to_level,
   return visit_count;
 }
 
+// ---- OpenROAD fork: BFS per-worker enqueue buffering (begin) ----
 void
 BfsIterator::enqueue(Vertex *vertex,
                      int worker_id)
@@ -229,6 +230,7 @@ BfsIterator::enqueue(Vertex *vertex,
   else
     enqueue(vertex);
 }
+// ---- OpenROAD fork: BFS per-worker enqueue buffering (end) ----
 
 void
 BfsIterator::enqueue(Vertex *vertex)

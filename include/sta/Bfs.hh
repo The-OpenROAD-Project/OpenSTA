@@ -81,6 +81,7 @@ public:
   [[nodiscard]] bool empty() const;
   // Enqueue a vertex to search from.
   void enqueue(Vertex *vertex);
+  // OpenROAD fork: BFS per-worker enqueue buffering.
   void enqueue(Vertex *vertex,
                int worker_id);
   // Enqueue vertices adjacent to a vertex.

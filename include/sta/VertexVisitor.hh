@@ -37,10 +37,12 @@ public:
   virtual VertexVisitor *copy() const = 0;
   virtual void visit(Vertex *vertex) = 0;
   void operator()(Vertex *vertex) { visit(vertex); }
+  // OpenROAD fork: BFS per-worker enqueue buffering.
   [[nodiscard]] int workerId() const { return worker_id_; }
   void setWorkerId(int worker_id) { worker_id_ = worker_id; }
 
 protected:
+  // OpenROAD fork: BFS per-worker enqueue buffering.
   int worker_id_{-1};
 };
 
