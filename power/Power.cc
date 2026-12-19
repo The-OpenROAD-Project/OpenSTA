@@ -396,7 +396,22 @@ Power::reportInstsJson(const InstanceSeq &insts,
                        int digits)
 {
   InstPowers inst_pwrs = sortInstsByPower(insts, scene);
+  reportInstPowersJson(inst_pwrs, digits);
+}
 
+void
+Power::reportHighestInstsJson(size_t count,
+                              const Scene *scene,
+                              int digits)
+{
+  InstPowers inst_pwrs = highestInstPowers(count, scene);
+  reportInstPowersJson(inst_pwrs, digits);
+}
+
+void
+Power::reportInstPowersJson(const InstPowers &inst_pwrs,
+                            int digits)
+{
   report_->report("[");
   bool first = true;
   for (const InstPower &inst_pwr : inst_pwrs) {

@@ -119,7 +119,31 @@ register cells: 35
    9.02e-06   2.49e-06   8.63e-12   1.15e-05 _413_
    1.02e-05   1.05e-06   8.33e-12   1.12e-05 _434_
    9.83e-06   1.17e-06   8.45e-12   1.10e-05 _431_
-highest_power_instances json: skipped (API removed)
+[
+{
+  "name": "clkbuf_2_2__f_clk",
+  "internal": 9.52e-06,
+  "switching": 1.09e-05,
+  "leakage": 4.60e-12,
+  "total": 2.05e-05
+}
+,
+{
+  "name": "clkbuf_2_0__f_clk",
+  "internal": 9.51e-06,
+  "switching": 1.09e-05,
+  "leakage": 4.60e-12,
+  "total": 2.04e-05
+}
+,
+{
+  "name": "clkbuf_2_1__f_clk",
+  "internal": 9.51e-06,
+  "switching": 1.09e-05,
+  "leakage": 4.60e-12,
+  "total": 2.04e-05
+}
+]
      Internal    Switching      Leakage        Total
         Power        Power        Power        Power (Watts)
 ----------------------------------------------------

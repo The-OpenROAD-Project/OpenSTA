@@ -119,6 +119,9 @@ public:
   void reportInstsJson(const InstanceSeq &insts,
                        const Scene *scene,
                        int digits);
+  void reportHighestInstsJson(size_t count,
+                              const Scene *scene,
+                              int digits);
   InstPowers highestInstPowers(size_t count,
                                const Scene *scene);
   InstPowers sortInstsByPower(const InstanceSeq &insts,
@@ -207,6 +210,8 @@ protected:
                           const PowerResult &power,
                           int digits,
                           std::string_view eol);
+  void reportInstPowersJson(const InstPowers &inst_pwrs,
+                            int digits);
   void reportPowerInstJson(const Instance *inst,
                            const PowerResult &power,
                            int digits);
