@@ -453,6 +453,44 @@ library(test_r9_10) {
   }() ));
 }
 
+TEST_F(StaLibertyTest, CellRetentionCell) {
+  const char *content = R"(
+library(test_retention_attr) {
+  delay_model : table_lookup ;
+  time_unit : "1ns" ;
+  voltage_unit : "1V" ;
+  current_unit : "1mA" ;
+  capacitive_load_unit(1, ff) ;
+  cell(RET_FF1) {
+    area : 4.0 ;
+    retention_cell : "RET_STYLE_1" ;
+    ff(IQ, IQN) { clocked_on : "CK" ; next_state : "D" ; }
+    pin(D) { direction : input ; capacitance : 0.01 ; }
+    pin(CK) { direction : input ; capacitance : 0.01 ; clock : true ; }
+    pin(Q) { direction : output ; function : "IQ" ; }
+  }
+  cell(PLAIN_FF1) {
+    area : 3.0 ;
+    ff(IQ, IQN) { clocked_on : "CK" ; next_state : "D" ; }
+    pin(D) { direction : input ; capacitance : 0.01 ; }
+    pin(CK) { direction : input ; capacitance : 0.01 ; clock : true ; }
+    pin(Q) { direction : output ; function : "IQ" ; }
+  }
+}
+)";
+  LibertyLibrary *lib = writeAndReadLibReturn(sta_, content);
+  ASSERT_NE(lib, nullptr);
+  LibertyCell *ret_cell = lib->findLibertyCell("RET_FF1");
+  ASSERT_NE(ret_cell, nullptr);
+  EXPECT_TRUE(ret_cell->isRetentionCell());
+  EXPECT_EQ(ret_cell->retentionCell(), "RET_STYLE_1");
+
+  LibertyCell *plain_cell = lib->findLibertyCell("PLAIN_FF1");
+  ASSERT_NE(plain_cell, nullptr);
+  EXPECT_FALSE(plain_cell->isRetentionCell());
+  EXPECT_TRUE(plain_cell->retentionCell().empty());
+}
+
 // R9_11: pin fanout_load, max_fanout, min_fanout
 TEST_F(StaLibertyTest, PinFanoutAttributes) {
   ASSERT_NO_THROW(( [&](){
