@@ -52,8 +52,7 @@
 
 namespace sta {
 
-namespace {
-
+// ---- OpenROAD fork: precomputed PathGroup sort keys (begin) ----
 struct PathEndSortKey
 {
   PathEnd *path_end;
@@ -61,66 +60,74 @@ struct PathEndSortKey
   bool unconstrained;
 };
 
-void
+static void
 sortPathEnds(PathEndSeq &path_ends,
              bool cmp_slack,
              const StaState *sta)
 {
-  if (path_ends.size() <= 1)
-    return;
-  std::vector<PathEndSortKey> keyed;
-  keyed.reserve(path_ends.size());
-  for (PathEnd *path_end : path_ends) {
-    bool unconstrained = path_end->isUnconstrained();
-    Delay key = (!cmp_slack || unconstrained) ? path_end->dataArrivalTime(sta)
-                                              : path_end->slack(sta);
-    keyed.push_back(
-        {.path_end = path_end, .key = key, .unconstrained = unconstrained});
-  }
-  std::ranges::stable_sort(
-      keyed, [cmp_slack, sta](const PathEndSortKey &a, const PathEndSortKey &b) {
-        if (a.unconstrained != b.unconstrained)
-          return PathEnd::less(a.path_end, b.path_end, cmp_slack, sta);
-        int cmp;
-        if (!cmp_slack || a.unconstrained) {
-          if (delayEqual(a.key, b.key, sta))
-            cmp = 0;
-          else if (delayLess(a.key, b.key, a.path_end->minMax(sta), sta))
-            cmp = 1;
-          else
-            cmp = -1;
-        }
-        else if (delayZero(a.key, sta) && delayZero(b.key, sta)
-                 && a.path_end->isLatchCheck() && b.path_end->isLatchCheck())
-          return PathEnd::less(a.path_end, b.path_end, true, sta);
-        else if (delayEqual(a.key, b.key, sta))
-          cmp = 0;
-        else if (delayLess(a.key, b.key, sta))
-          cmp = -1;
-        else
-          cmp = 1;
-        if (cmp == 0) {
-          const Path *path1 = a.path_end->path();
-          const Path *path2 = b.path_end->path();
-          cmp = Path::cmpPinTrClk(path1, path2, sta);
-          if (cmp == 0) {
-            const Path *clk_path1 = a.path_end->targetClkPath();
-            const Path *clk_path2 = b.path_end->targetClkPath();
-            cmp = Path::cmpPinTrClk(clk_path1, clk_path2, sta);
-            if (cmp == 0) {
-              cmp = Path::cmpAll(path1, path2, sta);
-              if (cmp == 0)
-                cmp = Path::cmpAll(clk_path1, clk_path2, sta);
+  if (path_ends.size() > 1) {
+    std::vector<PathEndSortKey> keyed;
+    keyed.reserve(path_ends.size());
+    for (PathEnd *path_end : path_ends) {
+      bool unconstrained = path_end->isUnconstrained();
+      Delay key = (!cmp_slack || unconstrained)
+                      ? path_end->dataArrivalTime(sta)
+                      : path_end->slack(sta);
+      keyed.push_back({.path_end = path_end,
+                       .key = key,
+                       .unconstrained = unconstrained});
+    }
+    std::ranges::stable_sort(
+        keyed,
+        [cmp_slack, sta](const PathEndSortKey &a, const PathEndSortKey &b) {
+          bool result;
+          if (a.unconstrained != b.unconstrained)
+            result = PathEnd::less(a.path_end, b.path_end, cmp_slack, sta);
+          else if (cmp_slack && !a.unconstrained
+                   && delayZero(a.key, sta) && delayZero(b.key, sta)
+                   && a.path_end->isLatchCheck()
+                   && b.path_end->isLatchCheck())
+            result = PathEnd::less(a.path_end, b.path_end, true, sta);
+          else {
+            int cmp;
+            if (!cmp_slack || a.unconstrained) {
+              if (delayEqual(a.key, b.key, sta))
+                cmp = 0;
+              else if (delayLess(a.key, b.key, a.path_end->minMax(sta), sta))
+                cmp = 1;
+              else
+                cmp = -1;
             }
+            else if (delayEqual(a.key, b.key, sta))
+              cmp = 0;
+            else if (delayLess(a.key, b.key, sta))
+              cmp = -1;
+            else
+              cmp = 1;
+            if (cmp == 0) {
+              const Path *path1 = a.path_end->path();
+              const Path *path2 = b.path_end->path();
+              cmp = Path::cmpPinTrClk(path1, path2, sta);
+              if (cmp == 0) {
+                const Path *clk_path1 = a.path_end->targetClkPath();
+                const Path *clk_path2 = b.path_end->targetClkPath();
+                cmp = Path::cmpPinTrClk(clk_path1, clk_path2, sta);
+                if (cmp == 0) {
+                  cmp = Path::cmpAll(path1, path2, sta);
+                  if (cmp == 0)
+                    cmp = Path::cmpAll(clk_path1, clk_path2, sta);
+                }
+              }
+            }
+            result = cmp < 0;
           }
-        }
-        return cmp < 0;
-      });
-  for (size_t i = 0; i < keyed.size(); ++i)
-    path_ends[i] = keyed[i].path_end;
+          return result;
+        });
+    for (size_t i = 0; i < keyed.size(); ++i)
+      path_ends[i] = keyed[i].path_end;
+  }
 }
-
-}  // namespace
+// ---- OpenROAD fork: precomputed PathGroup sort keys (end) ----
 
 size_t PathGroup::group_path_count_max = std::numeric_limits<int>::max();
 
@@ -185,6 +192,7 @@ PathGroup::~PathGroup()
 bool
 PathGroup::saveable(PathEnd *path_end)
 {
+  // OpenROAD fork: Relaxed atomic threshold skips the lock on fast rejects.
   float threshold = threshold_.load(std::memory_order_relaxed);
   if (cmp_slack_) {
     // Crpr increases the slack, so check the slack
@@ -607,11 +615,12 @@ PathGroups::groupPathTo(const PathEnd *path_end,
   return dynamic_cast<GroupPath*>(exception);
 }
 
+// OpenROAD fork: Return non-empty group count to skip a redundant sort.
 size_t
 PathGroups::pushEnds(PathEndSeq &path_ends)
 {
   size_t group_count = 0;
-  auto pushGroup = [&](PathGroup *group) {
+  auto push_group = [&](PathGroup *group) {
     if (group) {
       size_t before = path_ends.size();
       group->pushEnds(path_ends);
@@ -622,14 +631,14 @@ PathGroups::pushEnds(PathEndSeq &path_ends)
   for (const MinMax *min_max : MinMax::range()) {
     size_t mm_index = min_max->index();
     for (std::string &group_name : pathGroupNames())
-      pushGroup(findPathGroup(group_name, min_max));
-    pushGroup(async_[mm_index]);
-    pushGroup(gated_clk_[mm_index]);
-    pushGroup(path_delay_[mm_index]);
+      push_group(findPathGroup(group_name, min_max));
+    push_group(async_[mm_index]);
+    push_group(gated_clk_[mm_index]);
+    push_group(path_delay_[mm_index]);
     const Sdc *sdc = mode_->sdc();
     ClockSeq clks = sdc->sortedClocks();
     for (Clock *clk : clks)
-      pushGroup(findPathGroup(clk, min_max));
+      push_group(findPathGroup(clk, min_max));
   }
   return group_count;
 }
@@ -1073,9 +1082,10 @@ PathGroups::makeGroupPathEnds(VertexSet &endpoints,
                               const MinMaxAll *min_max,
                               PathEndVisitor *visitor)
 {
-  constexpr size_t kMinParallelEndpoints = 256;
+  // ---- OpenROAD fork: chunked endpoint dispatch (begin) ----
+  constexpr size_t min_parallel_endpoints = 256;
   const SceneSet scene_set = Scene::sceneSet(scenes);
-  if (thread_count_ == 1 || endpoints.size() < kMinParallelEndpoints) {
+  if (thread_count_ == 1 || endpoints.size() < min_parallel_endpoints) {
     MakeEndpointPathEnds end_visitor(visitor, scene_set, min_max, this);
     for (Vertex *endpoint : endpoints)
       end_visitor.visit(endpoint);
@@ -1089,14 +1099,16 @@ PathGroups::makeGroupPathEnds(VertexSet &endpoints,
     for (size_t chunk = 0; chunk < num_chunks; ++chunk) {
       const size_t begin = chunk * num_endpoints / num_chunks;
       const size_t end = (chunk + 1) * num_endpoints / num_chunks;
-      dispatch_queue_->dispatch([&endpoint_vec, &visitors, begin, end](size_t i) {
-        MakeEndpointPathEnds &end_visitor = visitors[i];
-        for (size_t idx = begin; idx < end; ++idx)
-          end_visitor.visit(endpoint_vec[idx]);
-      });
+      dispatch_queue_->dispatch(
+          [&endpoint_vec, &visitors, begin, end](size_t i) {
+            MakeEndpointPathEnds &end_visitor = visitors[i];
+            for (size_t idx = begin; idx < end; ++idx)
+              end_visitor.visit(endpoint_vec[idx]);
+          });
     }
     dispatch_queue_->finishTasks();
   }
+  // ---- OpenROAD fork: chunked endpoint dispatch (end) ----
 }
 
 } // namespace sta

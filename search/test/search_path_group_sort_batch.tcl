@@ -1,7 +1,6 @@
-# Verify PathGroup sort order for latch borrow ties and multiple groups under
-# chunked dispatch.
-read_liberty asap7_invbuf.lib.gz
-read_verilog path_group_sort_batch.v
+# Exceed the 256-endpoint batch threshold to test PathGroup sort and dispatch.
+read_liberty ../../test/asap7_invbuf.lib.gz
+read_verilog search_path_group_sort_batch.v
 link_design unconst_top
 
 puts "--- unconstrained_max ---"
@@ -11,8 +10,8 @@ report_checks -unconstrained -path_delay min -group_path_count 10 -format end
 puts "--- unconstrained_max_top2 ---"
 report_checks -unconstrained -path_delay max -group_path_count 2 -format end
 
-read_liberty asap7_seq.lib.gz
-read_verilog path_group_sort_batch.v
+read_liberty ../../test/asap7_seq.lib.gz
+read_verilog search_path_group_sort_batch.v
 link_design top
 
 create_clock -name clk -period 180 {clk}
@@ -46,23 +45,29 @@ foreach p [find_timing_paths -path_group g_lat -group_path_count 10 -sort_by_sla
 puts "--- hold_min ---"
 report_checks -path_delay min -path_group {g_a g_b} -group_path_count 4 -sort_by_slack -format summary
 
-proc collect_all_paths {} {
+proc collect_paths { group_path_count } {
   set out {}
-  foreach p [find_timing_paths -path_delay max -group_path_count 10000 -endpoint_path_count 1 -sort_by_slack] {
+  foreach p [find_timing_paths -path_delay max -group_path_count $group_path_count -endpoint_path_count 1 -sort_by_slack] {
     lappend out [format "%s %.6f" [get_full_name [get_property $p endpoint]] [get_property $p slack]]
   }
   return $out
 }
 
-sta::set_thread_count 1
-set ref_1t [collect_all_paths]
-sta::set_thread_count 4
-set got_4t [collect_all_paths]
-sta::set_thread_count 1
-puts "all_count=[llength $ref_1t] mt_match=[expr {$ref_1t eq $got_4t}]"
+# Small group_path_count values force concurrent prune() and threshold_ tightening.
+foreach count {1 5 10 10000} {
+  sta::set_thread_count 1
+  set ref_1t [collect_paths $count]
+  sta::set_thread_count 4
+  set got_4t [collect_paths $count]
+  sta::set_thread_count 1
+  if { $ref_1t ne $got_4t } {
+    error "4T mismatch vs 1T for group_path_count=$count"
+  }
+  puts "mt_count_${count}=[llength $ref_1t] mt_match=1"
+}
 
 # Across modes, mode2 has a tighter period and must sort ahead of mode1.
-read_verilog path_group_sort_batch.v
+read_verilog search_path_group_sort_batch.v
 link_design top
 define_scene sc1 -mode mode1 -liberty {asap7sc7p5t_SEQ_RVT_TT_ccs_220123 asap7sc7p5t_INVBUF_RVT_TT_ccs_211120}
 define_scene sc2 -mode mode2 -liberty {asap7sc7p5t_SEQ_RVT_TT_ccs_220123 asap7sc7p5t_INVBUF_RVT_TT_ccs_211120}

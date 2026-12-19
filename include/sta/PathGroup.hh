@@ -108,6 +108,8 @@ protected:
   PathEndSeq path_ends_;
   const MinMax *min_max_;
   bool cmp_slack_;
+  // OpenROAD fork: Atomic threshold skips locks on reject. Lock is cache line
+  // aligned.
   std::atomic<float> threshold_;
 
   alignas(64) std::mutex lock_;
@@ -178,6 +180,7 @@ protected:
                     bool unique_edges,
                     bool cmp_slack);
 
+  // OpenROAD fork: Return non-empty group count to skip a redundant sort.
   size_t pushEnds(PathEndSeq &path_ends);
   void pushUnconstrainedPathEnds(PathEndSeq &path_ends,
                                  const MinMaxAll *min_max);

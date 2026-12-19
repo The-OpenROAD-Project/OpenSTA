@@ -100,7 +100,10 @@ src_ff/Q (DFFHQx4_ASAP7_75t_R)       g1/b1/r0/D (DFFHQx4_ASAP7_75t_R)      103.3
 src_ff/Q (DFFHQx4_ASAP7_75t_R)       g1/b2/r0/D (DFFHQx4_ASAP7_75t_R)      103.39
 src_ff/Q (DFFHQx4_ASAP7_75t_R)       g1/b3/r0/D (DFFHQx4_ASAP7_75t_R)      103.39
 
-all_count=275 mt_match=1
+mt_count_1=5 mt_match=1
+mt_count_5=24 mt_match=1
+mt_count_10=39 mt_match=1
+mt_count_10000=275 mt_match=1
 --- multi_mode_sorted ---
 g0/b0/r1/D -65.0829
 g0/b0/r0/D 6.8249
