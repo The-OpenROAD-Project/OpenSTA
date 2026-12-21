@@ -147,11 +147,16 @@ public:
   void unsetInputPortActivity(const Port *input_port);
   PwrActivity pinActivity(const Pin *pin,
                           const Scene *scene);
+  // OpenROAD fork: power activity simulation. new_input false is for netlist
+  // edits that move an existing annotation to another pin; activity
+  // simulation results are kept, as for other netlist edits.
   void setUserActivity(const Pin *pin,
 		       float density,
 		       float duty,
-		       PwrActivityOrigin origin);
-  void unsetUserActivity(const Pin *pin);
+		       PwrActivityOrigin origin,
+		       bool new_input = true);
+  void unsetUserActivity(const Pin *pin,
+                         bool new_input = true);
   bool hasUserActivity(const Pin *pin);
   PwrActivity &userActivity(const Pin *pin);
   void reportActivityAnnotation(bool report_unannotated,
