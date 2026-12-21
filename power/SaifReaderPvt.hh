@@ -67,6 +67,8 @@ public:
   const char *filename() { return filename_; }
 
 private:
+  void checkClkPeriod(const Pin *pin,
+                      double transition_count);
   std::string unescaped(const std::string &token);
 
   const char *filename_;
@@ -81,6 +83,7 @@ private:
   size_t in_scope_level_ = 0;
   std::vector<Instance*> path_;      // Path within scope.
   std::set<const Pin*> annotated_pins_;
+  static constexpr double sim_clk_period_tolerance_ = .1;
 };
 
 } // namespace sta

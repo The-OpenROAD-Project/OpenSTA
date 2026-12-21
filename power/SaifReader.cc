@@ -39,6 +39,9 @@
 #include "Power.hh"
 #include "Report.hh"
 #include "Sdc.hh"
+#include "Scene.hh"
+#include "Clock.hh"
+#include <cmath>
 #include "Sta.hh"
 #include "Stats.hh"
 #include "power/SaifReaderPvt.hh"
@@ -190,8 +193,36 @@ SaifReader::setNetDurations(std::string &&net_name,
                      "{} duty {:.0f} / {} = {:.2f} tc {:.0f} density {:.2f}",
                      sdc_network_->pathName(pin), t1, duration_, duty, tc, density);
           power_->setUserActivity(pin, density, duty, PwrActivityOrigin::saif);
+          Sdc *sdc = Sta::sta()->cmdScene()->sdc();
+          if (sdc->isLeafPinClock(pin))
+            checkClkPeriod(pin, tc);
           annotated_pins_.insert(pin);
         }
+      }
+    }
+  }
+}
+
+void
+SaifReader::checkClkPeriod(const Pin *pin,
+                           double transition_count)
+{
+  ClockSet *clks = Sta::sta()->cmdScene()->sdc()->findLeafPinClocks(pin);
+  if (clks) {
+    for (Clock *clk : *clks) {
+      if (transition_count == 0)
+        report_->warn(1455, "clock {} pin {} has no saif transitions.",
+                      clk->name(), sdc_network_->pathName(pin));
+      else if (duration_ > 0) {
+        double sim_period = duration_ * timescale_ / (transition_count / 2.0);
+        double clk_period = clk->period();
+        if (std::abs((clk_period - sim_period) / clk_period)
+            > sim_clk_period_tolerance_)
+          // Warn if sim clock period differs from SDC by more than 10%.
+          report_->warn(1454,
+                        "clock {} saif period {} differs from SDC clock period {}",
+                        clk->name(), delayAsString(sim_period, this),
+                        delayAsString(clk_period, this));
       }
     }
   }
