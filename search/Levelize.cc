@@ -413,7 +413,8 @@ Levelize::findTopologicalOrder()
     VertexIterator vertex_iter(graph_);
     while (vertex_iter.hasNext()) {
       Vertex *vertex = vertex_iter.next();
-      // Bidirect load->driver pseudo-edge decrements from 0 to -1.
+      // The bidirect load->driver pseudo-edge is not counted above, so it
+      // can take the count to -1.
       if (in_degree[graph_->id(vertex)] > 0)
         debugPrint(debug_, "levelize", 2, "topological sort missing {}",
                    vertex->to_string(this));

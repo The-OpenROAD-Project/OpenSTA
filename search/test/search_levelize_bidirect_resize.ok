@@ -1,4 +1,4 @@
---- bidirect inst paths enabled with top-level inout ---
+--- bidirect inst paths enabled with top-level inout loop ---
 max_delay/setup group clk
 
                                      Required  Actual
