@@ -3902,6 +3902,8 @@ Sta::delayCalcPreamble()
 void
 Sta::setIncrementalDelayTolerance(float tol)
 {
+  if (tol < graph_delay_calc_->incrementalDelayTolerance())
+    search_->arrivalsInvalid();
   graph_delay_calc_->setIncrementalDelayTolerance(tol);
 }
 

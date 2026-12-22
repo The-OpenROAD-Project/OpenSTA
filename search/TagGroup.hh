@@ -148,7 +148,7 @@ public:
   // required times for slots with unchanged tags. Return true if all were kept.
   bool copyPaths(TagGroup *tag_group,
                  Path *paths,
-                 bool keep_requireds = false);
+                 bool keep_requireds);
 
 protected:
   int tagMatchIndex();
