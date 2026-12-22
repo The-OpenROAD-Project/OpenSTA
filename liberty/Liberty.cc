@@ -2185,11 +2185,11 @@ LibertyPort::capacitance(const RiseFall *rf,
                          const Pvt *pvt) const
 {
   if (scaled_ports_) {
-    auto it = scaled_ports_->find(op_cond);
+    LibertyPort *scaled_port = findKey(*scaled_ports_, op_cond);
     // Scaled capacitance is not derated because scale factors are wrt
     // nominal pvt.
-    if (it != scaled_ports_->end() && it->second)
-      return it->second->capacitance(rf, min_max);
+    if (scaled_port)
+      return scaled_port->capacitance(rf, min_max);
   }
   LibertyLibrary *lib = liberty_cell_->libertyLibrary();
   float cap = capacitance(rf, min_max);
@@ -2380,9 +2380,9 @@ LibertyPort::minPeriod(const OperatingConditions *op_cond,
                        bool &exists) const
 {
   if (scaled_ports_) {
-    auto it = scaled_ports_->find(op_cond);
-    if (it != scaled_ports_->end() && it->second) {
-      it->second->minPeriod(min_period, exists);
+    LibertyPort *scaled_port = findKey(*scaled_ports_, op_cond);
+    if (scaled_port) {
+      scaled_port->minPeriod(min_period, exists);
       return;
     }
   }

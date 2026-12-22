@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 #include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <string>
 #include <cmath>
@@ -3385,20 +3386,33 @@ TEST_F(StaLibertyTest, MinPulseWidthLowDoesNotSetHigh)
 TEST_F(StaLibertyTest, BusPinRangeOutOfRangeIsRejected)
 {
   ScopedTempLib f("_bus_range.lib", wrapFixTestLib("bus_range_test", R"LIB(
-  type(bus2) { base_type : array ; data_type : bit ; bit_width : 2 ; bit_from : 0 ; bit_to : 1 ; }
+  type(bus2) {
+    base_type : array ; data_type : bit ;
+    bit_width : 2 ; bit_from : 0 ; bit_to : 1 ;
+  }
   cell(BUS_CELL) {
     pin(S) { direction : input ; }
     bus(D) { bus_type : bus2 ; direction : input ;
       pin(D[0:1]) { capacitance : 0.002 ; }
       pin(D[0:5]) { capacitance : 0.003 ; } }
-    pin(Y) { direction : output ; timing() { related_pin : "S[0:1]" ; } } })LIB"));
+    bundle(BD) { members(BD[0], BD[1]) ; direction : input ; }
+    pin(Y) {
+      direction : output ;
+      timing() { related_pin : "S[0:1]" ; }
+    }
+    pin(Y2) {
+      direction : output ;
+      timing() { related_pin : "BD[0:1]" ; }
+    }
+  })LIB"));
   sta_->report()->redirectStringBegin();
   LibertyLibrary *lib = sta_->readLiberty(f.path.c_str(), false);
   const char *w = sta_->report()->redirectStringEnd();
   std::string warns = w ? w : "";
   ASSERT_NE(lib, nullptr);
-  EXPECT_NE(warns.find("1292"), std::string::npos) << warns;
-  EXPECT_NE(warns.find("1293"), std::string::npos) << warns;
+  EXPECT_NE(warns.find("Warning 1292"), std::string::npos) << warns;
+  EXPECT_NE(warns.find("Warning 1293"), std::string::npos) << warns;
+  EXPECT_EQ(warns.find("BD[0:1]"), std::string::npos) << warns;
   LibertyCell *cell = lib->findLibertyCell("BUS_CELL");
   ASSERT_NE(cell, nullptr);
   LibertyPort *d0 = cell->findLibertyPort("D[0]");
@@ -3406,6 +3420,12 @@ TEST_F(StaLibertyTest, BusPinRangeOutOfRangeIsRejected)
   ASSERT_TRUE(d0 && d1);
   EXPECT_FLOAT_EQ(d0->capacitance(), 0.002e-12f);
   EXPECT_FLOAT_EQ(d1->capacitance(), 0.002e-12f);
+  LibertyPort *bd0 = cell->findLibertyPort("BD\\[0\\]");
+  LibertyPort *bd1 = cell->findLibertyPort("BD\\[1\\]");
+  LibertyPort *y2 = cell->findLibertyPort("Y2");
+  ASSERT_TRUE(bd0 && bd1 && y2);
+  EXPECT_EQ(cell->timingArcSets(bd0, y2).size(), 1u);
+  EXPECT_EQ(cell->timingArcSets(bd1, y2).size(), 1u);
 }
 
 TEST_F(StaLibertyTest, IncludeFileRestoresOuterFilename)
@@ -3432,14 +3452,15 @@ TEST_F(StaLibertyTest, EmptyComplexAttrAndTimingRoleLookupSafe)
   EXPECT_EQ(TimingRole::find("no_such_timing_role"), nullptr);
   EXPECT_EQ(TimingRole::find("combinational"), TimingRole::combinational());
   ScopedTempLib f("_empty_attr.lib", wrapFixTestLib("empty_attr_test",
-    "  foo() ; define(bad_def, cell) ;\n"
+    "  foo() ; define() ;\n"
     "  cell(C1) { area : 1.0 ; pin(A) { direction : input ; } }"));
   sta_->report()->redirectStringBegin();
   LibertyLibrary *lib = sta_->readLiberty(f.path.c_str(), false);
-  (void)sta_->report()->redirectStringEnd();
+  const char *w = sta_->report()->redirectStringEnd();
+  std::string warns = w ? w : "";
   ASSERT_NE(lib, nullptr);
+  EXPECT_NE(warns.find("Warning 24"), std::string::npos) << warns;
   EXPECT_NE(lib->findLibertyCell("C1"), nullptr);
 }
-
 
 } // namespace sta

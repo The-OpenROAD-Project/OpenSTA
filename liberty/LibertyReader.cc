@@ -3992,7 +3992,7 @@ PortNameBitIterator::init(std::string_view port_name)
                  is_bus, is_range, bus_name, from, to, subscript_wild);
     if (is_range) {
       port = visitor_->findPort(cell_, bus_name);
-      if (port) {
+      if (port && !port->isBundle()) {
         if (port->isBus()) {
           if (port->busIndexInRange(from)
               && port->busIndexInRange(to)) {

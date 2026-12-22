@@ -385,8 +385,7 @@ LibertyScanner::fileEnd()
     delete stream_;
   stream_ = stream_prev_;
   filename_ = filename_prev_;
-  if (reader_)
-    reader_->setFilename(filename_);
+  reader_->setFilename(filename_);
   stream_prev_ = nullptr;
 
   yypop_buffer_state();
