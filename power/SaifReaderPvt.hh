@@ -41,6 +41,7 @@
 namespace sta {
 
 class Sta;
+class Sdc;
 class Power;
 class SaifScanner;
 
@@ -53,6 +54,7 @@ class SaifReader : public StaState
 public:
   SaifReader(const char *filename,
              const char *scope,
+             const Sdc *sdc,
              StaState *sta);
   bool read();
 
@@ -67,12 +69,14 @@ public:
   const char *filename() { return filename_; }
 
 private:
+  // OpenROAD fork: warn on SAIF clock period mismatch / zero transitions.
   void checkClkPeriod(const Pin *pin,
                       double transition_count);
   std::string unescaped(const std::string &token);
 
   const char *filename_;
   const char *scope_;           // Divider delimited scope to begin annotation.
+  const Sdc *sdc_;
 
   char divider_ = '/';
   char escape_ = '\\';

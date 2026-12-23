@@ -26,9 +26,11 @@
 
 #include <algorithm>
 #include <cinttypes>
+#include <cmath>
 #include <string>
 #include <utility>
 
+#include "Clock.hh"
 #include "ContainerHelpers.hh"
 #include "Debug.hh"
 #include "Error.hh"
@@ -39,9 +41,6 @@
 #include "Power.hh"
 #include "Report.hh"
 #include "Sdc.hh"
-#include "Scene.hh"
-#include "Clock.hh"
-#include <cmath>
 #include "Sta.hh"
 #include "Stats.hh"
 #include "power/SaifReaderPvt.hh"
@@ -52,19 +51,22 @@ namespace sta {
 bool
 readSaif(const char *filename,
          const char *scope,
+         const Sdc *sdc,
          StaState *sta)
 {
-  SaifReader reader(filename, scope, sta);
+  SaifReader reader(filename, scope, sdc, sta);
   bool success = reader.read();
   return success;
 }
 
 SaifReader::SaifReader(const char *filename,
                        const char *scope,
+                       const Sdc *sdc,
                        StaState *sta) :
   StaState(sta),
   filename_(filename),
-  scope_(scope)
+  scope_(scope),
+  sdc_(sdc)
 {
 }
 
@@ -193,8 +195,7 @@ SaifReader::setNetDurations(std::string &&net_name,
                      "{} duty {:.0f} / {} = {:.2f} tc {:.0f} density {:.2f}",
                      sdc_network_->pathName(pin), t1, duration_, duty, tc, density);
           power_->setUserActivity(pin, density, duty, PwrActivityOrigin::saif);
-          Sdc *sdc = Sta::sta()->cmdScene()->sdc();
-          if (sdc->isLeafPinClock(pin))
+          if (sdc_ && !annotated_pins_.contains(pin) && sdc_->isLeafPinClock(pin))
             checkClkPeriod(pin, tc);
           annotated_pins_.insert(pin);
         }
@@ -203,11 +204,12 @@ SaifReader::setNetDurations(std::string &&net_name,
   }
 }
 
+// OpenROAD fork: mirror ReadVcdActivities::checkClkPeriod for SAIF.
 void
 SaifReader::checkClkPeriod(const Pin *pin,
                            double transition_count)
 {
-  ClockSet *clks = Sta::sta()->cmdScene()->sdc()->findLeafPinClocks(pin);
+  ClockSet *clks = sdc_->findLeafPinClocks(pin);
   if (clks) {
     for (Clock *clk : *clks) {
       if (transition_count == 0)
@@ -216,8 +218,9 @@ SaifReader::checkClkPeriod(const Pin *pin,
       else if (duration_ > 0) {
         double sim_period = duration_ * timescale_ / (transition_count / 2.0);
         double clk_period = clk->period();
-        if (std::abs((clk_period - sim_period) / clk_period)
-            > sim_clk_period_tolerance_)
+        if (clk->waveformValid() && clk_period > 0.0
+            && std::abs((clk_period - sim_period) / clk_period)
+                   > sim_clk_period_tolerance_)
           // Warn if sim clock period differs from SDC by more than 10%.
           report_->warn(1454,
                         "clock {} saif period {} differs from SDC clock period {}",

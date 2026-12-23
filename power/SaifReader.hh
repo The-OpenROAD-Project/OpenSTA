@@ -26,11 +26,13 @@
 
 namespace sta {
 
+class Sdc;
 class StaState;
 
 bool
 readSaif(const char *filename,
          const char *scope,
+         const Sdc *sdc,
          StaState *sta);
 
 } // namespace sta
