@@ -88,13 +88,14 @@ OpenSTA is built with CMake.
 
 ### Prerequisites
 
-[CMakeLists.txt](CMakeLists.txt) sets the following requirements for a CMake build.
+The table lists the prerequisites for a CMake build.
+[CMakeLists.txt](CMakeLists.txt) declares the minimum tool versions and enables tests by default.
 
 | Tool or library | Requirement |
 | --- | --- |
-| CMake | 3.16 or later |
+| CMake | 3.16 minimum. Use 3.17 or later for the [GoogleTest targets](https://github.com/Kitware/CMake/blob/v3.17.0/Modules/FindGTest.cmake#L226-L234) used by the tests. |
 | C++ compiler | C++20 support |
-| SWIG | 3.0 or later |
+| SWIG | 3.0 minimum. Use [SWIG 4.2](https://github.com/swig/swig/blob/v4.2.0/CHANGES.current#L61-L66) or later with Tcl 9. |
 | Bison | 3.2 or later |
 | Flex | Required |
 | Tcl | Interpreter (`tclsh`), library and headers |
@@ -102,14 +103,13 @@ OpenSTA is built with CMake.
 | CUDD (BSD) | Required |
 | GoogleTest | Required unless you set `-DBUILD_TESTS=OFF` |
 | tclreadline (BSD) | Optional with Tcl 8 |
-| zlib (zlib license) | Optional for gzip input |
+| zlib (zlib license) | Library and headers required by the [Liberty reader](liberty/LibertyBinaryReader.cc) |
 | libfmt (MIT) | CMake supplies fmt if `std::format` is unavailable |
 
 The [public CI workflow](.github/workflows/ci.yml) tests CMake builds on Ubuntu (`ubuntu-26.04`) and macOS (`macos-latest`).
 The macOS job installs [Homebrew dependencies](Brewfile) and selects Tcl 8.6 from `tcl-tk@8`.
 
-[Bazel](#building-with-bazel) supplies its own build tools and libraries.
-See the `bazel_dep` entries in [MODULE.bazel](MODULE.bazel) for the versions of SWIG, Tcl (`tcl_lang`) and zlib.
+For [Bazel builds](#building-with-bazel), [MODULE.bazel](MODULE.bazel) specifies the versions of SWIG, Tcl (`tcl_lang`) and zlib in its `bazel_dep` entries.
 
 The [TCL readline library](https://tclreadline.sourceforge.net/tclreadline.html)
 links the GNU readline library to the TCL interpreter for command line
@@ -132,7 +132,7 @@ if { ![catch {package require tclreadline}] } {
 }
 ```
 
-If CMake finds zlib, OpenSTA can read Liberty, Verilog, SDF, SPF, and SPEF files compressed with gzip.
+OpenSTA uses zlib to read Liberty, Verilog, SDF, and SPEF files compressed with gzip.
 
 [CUDD](https://github.com/cuddorg/cudd) is a binary decision diagram (BDD)
 package that is used to improve conditional timing arc handling, constant
