@@ -39,6 +39,7 @@
 #include "Scene.hh"
 #include "Sta.hh"
 #include "StaConfig.hh"
+#include "search/ClkInfo.hh"  // vertex_arrival_no_update
 
 using namespace sta;
 
@@ -1130,6 +1131,80 @@ levelize()
 {
   Sta *sta = Sta::sta();
   sta->levelize()->findLevels();
+}
+
+////////////////////////////////////////////////////////////////
+// Temporary while ORD requires level based updates.
+// These mirror resizer calls.
+////////////////////////////////////////////////////////////////
+
+void
+find_delays_to_level(size_t level)
+{
+  Sta::sta()->findDelays(level);
+}
+
+void
+find_arrivals_to_level(size_t level)
+{
+  Sta::sta()->search()->findArrivals(level);
+}
+
+void
+find_requireds_to_level(size_t level)
+{
+  Sta::sta()->search()->findRequireds(level);
+}
+
+float
+vertex_arrival_no_update(Vertex *vertex)
+{
+  Sta *sta = Sta::sta();
+  sta->searchPreamble();
+  const Scene *scene = sta->cmdScene();
+  const RiseFallBoth *rf = RiseFallBoth::rise();
+  const MinMax *min_max = MinMax::max();
+
+  Arrival arrival = min_max->initValue();
+  VertexPathIterator path_iter(vertex, sta);
+  while (path_iter.hasNext()) {
+    Path *path = path_iter.next();
+    const Arrival &path_arrival = path->arrival();
+    const ClkInfo *clk_info = path->clkInfo(sta);
+    if (!clk_info->isGenClkSrcPath()
+        && (rf == RiseFallBoth::riseFall()
+            || path->transition(sta)->asRiseFallBoth() == rf)
+        && path->minMax(sta) == min_max
+        && path->scene(sta) == scene
+        && delayGreater(path->arrival(), arrival, min_max, sta))
+      arrival = path_arrival;
+  }
+  return delayAsFloat(arrival, min_max, sta);
+}
+
+float
+vertex_required_no_update(Vertex *vertex)
+{
+  Sta *sta = Sta::sta();
+  sta->searchPreamble();
+  const Scene *scene = sta->cmdScene();
+  const RiseFallBoth *rf = RiseFallBoth::rise();
+  const MinMax *min_max = MinMax::max();
+  const MinMax *req_min_max = min_max->opposite();
+
+  Required required = req_min_max->initValue();
+  VertexPathIterator path_iter(vertex, sta);
+  while (path_iter.hasNext()) {
+    const Path *path = path_iter.next();
+    const Required path_required = path->required();
+    if ((rf == RiseFallBoth::riseFall()
+         || path->transition(sta)->asRiseFallBoth() == rf)
+        && path->minMax(sta) == min_max
+        && path->scene(sta) == scene
+        && delayGreater(path_required, required, req_min_max, sta))
+      required = path_required;
+  }
+  return delayAsFloat(required, min_max, sta);
 }
 
 %} // inline

@@ -3,6 +3,12 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/18
+
+The define_scene command now preserves port and net loads (set_load
+and set_port_fanout_number) read into a mode via read_sdc -mode
+before define_scene is called.
+
 ## 2026/12/17
 
 write_timing_model -reduced writes a model with one combinational arc
