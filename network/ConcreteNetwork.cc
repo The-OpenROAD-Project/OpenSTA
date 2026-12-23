@@ -457,6 +457,12 @@ ConcreteNetwork::addLibrary(ConcreteLibrary *library)
   library_map_[library->name()] = library;
 }
 
+void
+ConcreteNetwork::addLibertyLibrary(LibertyLibrary *library)
+{
+  addLibrary(library);
+}
+
 Library *
 ConcreteNetwork::findLibrary(std::string_view name)
 {
@@ -695,6 +701,14 @@ ObjectId
 ConcreteNetwork::nextObjectId()
 {
   return object_id_++;
+}
+
+ObjectId
+ConcreteNetwork::reserveObjectIds(ObjectId count)
+{
+  ObjectId first = object_id_;
+  object_id_ += count;
+  return first;
 }
 
 ////////////////////////////////////////////////////////////////

@@ -236,6 +236,9 @@ public:
   void readNetlistBefore() override;
   void setLinkFunc(LinkNetworkFunc link) override;
   static ObjectId nextObjectId();
+  // The first of count ids taken from the network's ids.
+  static ObjectId reserveObjectIds(ObjectId count);
+  void addLibertyLibrary(LibertyLibrary *library);
 
   // Used by external tools.
   void setTopInstance(Instance *top_inst);
