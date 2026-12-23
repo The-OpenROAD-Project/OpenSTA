@@ -1,0 +1,6 @@
+fanout n4 endpoints: reg1/D reg2/D
+fanout n4 flat pins: or1/A2 or1/ZN reg1/D reg2/D
+fanout n4 cells: or1 reg1 reg2
+fanin n4 flat pins: and1/A1 and1/A2 and1/ZN buf1/A buf1/Z in1 in2 or1/A2 reg1/D
+fanin n4 startpoints: in1 in2
+fanin n4 cells: {} and1 buf1 or1 reg1

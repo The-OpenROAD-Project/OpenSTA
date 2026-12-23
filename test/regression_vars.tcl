@@ -161,6 +161,7 @@ record_public_tests {
   genclk
   genclk_edges_redefine
   genclk_timing
+  get_fanin_fanout_net
   get_filter
   get_is_buffer
   get_is_memory
