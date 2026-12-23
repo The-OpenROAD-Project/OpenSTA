@@ -93,12 +93,12 @@ The table lists the prerequisites for a CMake build.
 
 | Tool or library | Requirement |
 | --- | --- |
-| CMake | 3.16 minimum. Use 3.17 or later for the [GoogleTest targets](https://github.com/Kitware/CMake/blob/v3.17.0/Modules/FindGTest.cmake#L226-L234) used by the tests. |
+| CMake | 3.16 minimum. Use 3.17 or later for the [GoogleTest targets](https://github.com/Kitware/CMake/blob/v3.17.0/Modules/FindGTest.cmake#L246-L253) used by the tests. |
 | C++ compiler | C++20 support |
-| SWIG | 3.0 minimum. Use [SWIG 4.2](https://github.com/swig/swig/blob/v4.2.0/CHANGES.current#L61-L66) or later with Tcl 9. |
+| SWIG | 3.0 minimum. Use [SWIG 4.2.1](https://github.com/swig/swig/blob/v4.2.1/Doc/Manual/Tcl.html#L84) or later with Tcl 9. |
 | Bison | 3.2 or later |
 | Flex | Required |
-| Tcl | Interpreter (`tclsh`), library and headers |
+| Tcl | Interpreter (`tclsh`), library and headers. Use Tcl 8.6 or later for `read_sdc`. |
 | Eigen (MPL2) | Required |
 | CUDD (BSD) | Required |
 | GoogleTest | Required unless you set `-DBUILD_TESTS=OFF` |
@@ -108,6 +108,7 @@ The table lists the prerequisites for a CMake build.
 
 The [public CI workflow](.github/workflows/ci.yml) tests CMake builds on Ubuntu (`ubuntu-26.04`) and macOS (`macos-latest`).
 The macOS job installs [Homebrew dependencies](Brewfile) and selects Tcl 8.6 from `tcl-tk@8`.
+If [CMake](cmake/FindTCL.cmake) cannot find your Tcl library, set `TCL_LIBRARY` to its full path.
 
 For [Bazel builds](#building-with-bazel), [MODULE.bazel](MODULE.bazel) specifies the versions of SWIG, Tcl (`tcl_lang`) and zlib in its `bazel_dep` entries.
 
@@ -283,7 +284,7 @@ Run the following command from your data directory to start OpenSTA interactivel
 It mounts the current directory at `/data` in the container.
 
 ```bash
-docker run -i -v "$PWD:/data" opensta
+docker run -it -v "$PWD:/data" opensta
 ```
 
 ## Install using a package manager
