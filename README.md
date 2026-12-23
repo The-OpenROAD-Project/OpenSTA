@@ -88,30 +88,28 @@ OpenSTA is built with CMake.
 
 ### Prerequisites
 
-The build dependency versions are shown below.  Other versions may
-work, but these are the versions used for development.
+[CMakeLists.txt](CMakeLists.txt) sets the following requirements for a CMake build.
 
-```
-         Ubuntu   Macos
-        22.04.2   14.5
-cmake    3.24.2    3.29.2
-clang             15.0.0
-gcc      11.4.0
-tcl       8.6      9.1.0
-swig      4.1.0    4.1.1
-bison     3.8.2    3.8.2
-flex      2.6.4    2.6.4
-```
+| Tool or library | Requirement |
+| --- | --- |
+| CMake | 3.16 or later |
+| C++ compiler | C++20 support |
+| SWIG | 3.0 or later |
+| Bison | 3.2 or later |
+| Flex | Required |
+| Tcl | Interpreter (`tclsh`), library and headers |
+| Eigen (MPL2) | Required |
+| CUDD (BSD) | Required |
+| GoogleTest | Required unless you set `-DBUILD_TESTS=OFF` |
+| tclreadline (BSD) | Optional with Tcl 8 |
+| zlib (zlib license) | Optional for gzip input |
+| libfmt (MIT) | CMake supplies fmt if `std::format` is unavailable |
 
-External library dependencies:
-```
-           Ubuntu   Darwin  License
-eigen       3.4.0   3.4.0   MPL2  required
-cudd        3.0.0   3.0.0   BSD   required
-tclreadline 2.3.8   2.3.8   BSD   optional
-zLib        1.2.5   1.2.8   zlib  optional
-libfmt      8.1.1   N/A     MIT   required if std::format not available
-```
+The [public CI workflow](.github/workflows/ci.yml) tests CMake builds on Ubuntu (`ubuntu-26.04`) and macOS (`macos-latest`).
+The macOS job installs [Homebrew dependencies](Brewfile) and selects Tcl 8.6 from `tcl-tk@8`.
+
+[Bazel](#building-with-bazel) supplies its own build tools and libraries.
+See the `bazel_dep` entries in [MODULE.bazel](MODULE.bazel) for the versions of SWIG, Tcl (`tcl_lang`) and zlib.
 
 The [TCL readline library](https://tclreadline.sourceforge.net/tclreadline.html)
 links the GNU readline library to the TCL interpreter for command line
@@ -134,8 +132,7 @@ if { ![catch {package require tclreadline}] } {
 }
 ```
 
-The Zlib library is an optional.  If CMake finds libz, OpenSTA can
-read Liberty, Verilog, SDF, SPF, and SPEF files compressed with gzip.
+If CMake finds zlib, OpenSTA can read Liberty, Verilog, SDF, SPF, and SPEF files compressed with gzip.
 
 [CUDD](https://github.com/cuddorg/cudd) is a binary decision diagram (BDD)
 package that is used to improve conditional timing arc handling, constant
@@ -154,10 +151,9 @@ make
 You can use the "configure --prefix" option and "make install" to install CUDD
 in a different directory.
 
-Modern c++ compilers that support c++20 include support for std::format.
-With older compilers like gcc 11 on Ubuntu 22.04 and Centos7 the fmt library
-is used instead. If it is not installed locally, the github repository is
-downloaded and compiled in the build directory.
+If the C++ standard library lacks `std::format`, CMake looks for spdlog and uses its bundled fmt.
+If CMake cannot find spdlog, it downloads and builds fmt.
+The `GIT_TAG` in `FetchContent_Declare(fmt ...)` sets the fmt version.
 
 ### Building with CMake
 
@@ -266,31 +262,28 @@ line reader is used instead.
 
 ## Build with Docker
 
-AN alternative way to build and run OpenSTA is with
-[Docker](https://www.docker.com).  After installing Docker, the
-following command builds a Docker image.
+Run one of these [Docker](https://www.docker.com) commands from the OpenSTA repository root.
+Both commands tag the image as `opensta`.
 
-```
-cd OpenSTA
-docker build --file Dockerfile.ubuntu26.04 --tag opensta_ubuntu26.04 .
-or
-docker build --file Dockerfile.centos7 --tag opensta_centos7 .
+### Ubuntu 26.04
+
+```bash
+docker build --file Dockerfile.ubuntu26.04 --tag opensta .
 ```
 
-The centos7 build on mac/OsX with ARM processorts requires the platform
-to be specified.
+### Ubuntu 24.04
 
-```
-docker build --file Dockerfile.centos7 --platform=linux/amd64 --tag opensta_centos7 .
-
+```bash
+docker build --file Dockerfile.ubuntu24.04 --tag opensta .
 ```
 
-To run a docker container using the OpenSTA image, use the -v option
-to docker to mount direcories with data to use and -i to run
-interactively.
+### Run OpenSTA
 
-```
-docker run -i -v $HOME:/data opensta
+Run the following command from your data directory to start OpenSTA interactively.
+It mounts the current directory at `/data` in the container.
+
+```bash
+docker run -i -v "$PWD:/data" opensta
 ```
 
 ## Install using a package manager
