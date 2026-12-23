@@ -12,7 +12,11 @@ proc sorted_names { objs } {
 }
 
 proc check_eq { label got expected } {
-  puts "$label: $got"
+  if { $got eq "" } {
+    puts "$label: (empty)"
+  } else {
+    puts "$label: $got"
+  }
   if { $got ne $expected } {
     error "$label mismatch: got {$got}, expected {$expected}"
   }
@@ -47,9 +51,12 @@ set fi_net_cells [sorted_names [get_fanin -to [get_nets n4] -only_cells]]
 set fi_pin_cells [sorted_names [get_fanin -to [get_pins {and1/ZN reg1/D or1/A2}] -only_cells]]
 check_eq "fanin n4 cells" $fi_net_cells $fi_pin_cells
 
-# 3. get_fanout from net with zero load pins returns empty list cleanly
-set fo_empty [sorted_names [get_fanout -from [get_nets n3] -flat]]
-check_eq "fanout unloaded net n3" $fo_empty {}
+# 3. Unloaded nets and empty pin lists return empty lists without crashing
+check_eq "fanout unloaded net n3 pins" [sorted_names [get_fanout -from [get_nets n3] -flat]] {}
+check_eq "fanout unloaded net n3 cells" [sorted_names [get_fanout -from [get_nets n3] -only_cells]] {}
+check_eq "fanout empty -from" [sorted_names [get_fanout -from {} -flat]] {}
+check_eq "fanin empty -to pins" [sorted_names [get_fanin -to {} -flat]] {}
+check_eq "fanin empty -to cells" [sorted_names [get_fanin -to {} -only_cells]] {}
 
 # 4. Missing required -from / -to flags raise usage errors
 set rc [catch { get_fanout } msg]

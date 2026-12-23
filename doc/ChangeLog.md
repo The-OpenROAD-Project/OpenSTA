@@ -3,6 +3,12 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/23
+
+Fixed `get_fanin -to` and `get_fanout -from` dropping pins of multi-pin
+nets and crashing on unloaded nets or empty pin lists. `get_fanout` now
+reports a usage error when `-from` is omitted.
+
 ## 2026/12/18
 
 The define_scene command now preserves port and net loads (set_load

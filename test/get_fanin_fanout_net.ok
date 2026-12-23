@@ -4,3 +4,10 @@ fanout n4 cells: or1 reg1 reg2
 fanin n4 flat pins: and1/A1 and1/A2 and1/ZN buf1/A buf1/Z in1 in2 or1/A2 reg1/D
 fanin n4 startpoints: in1 in2
 fanin n4 cells: {} and1 buf1 or1 reg1
+fanout unloaded net n3 pins: (empty)
+fanout unloaded net n3 cells: (empty)
+fanout empty -from: (empty)
+fanin empty -to pins: (empty)
+fanin empty -to cells: (empty)
+get_fanout missing -from rc=1 msg=Error 161: get_fanin_fanout_net.tcl line 1, Usage: get_fanout -from source_list [-flat] [-only_cells] [-endpoints_only] [-levels level_count] [-pin_levels pin_count] [-trace_arcs timing|enabled|all]
+get_fanin missing -to rc=1 msg=Error 161: get_fanin_fanout_net.tcl line 1, Usage: get_fanin -to sink_list [-flat] [-only_cells] [-startpoints_only] [-levels level_count] [-pin_levels pin_count] [-trace_arcs timing|enabled|all]

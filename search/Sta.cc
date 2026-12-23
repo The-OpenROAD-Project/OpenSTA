@@ -6238,20 +6238,22 @@ Sta::findFaninPins(PinSeq *to,
   ensureLevelized();
   mode->sim()->ensureConstantsPropagated();
   PinSet fanin(network_);
-  FaninSrchPred pred(thru_disabled, thru_constants, this);
-  for (const Pin *pin : *to) {
-    if (network_->isHierarchical(pin)) {
-      EdgesThruHierPinIterator edge_iter(pin, network_, graph_);
-      while (edge_iter.hasNext()) {
-        Edge *edge = edge_iter.next();
-        findFaninPins(edge->from(graph_), flat, startpoints_only, inst_levels,
-                      pin_levels, fanin, pred, mode);
+  if (to) {
+    FaninSrchPred pred(thru_disabled, thru_constants, this);
+    for (const Pin *pin : *to) {
+      if (network_->isHierarchical(pin)) {
+        EdgesThruHierPinIterator edge_iter(pin, network_, graph_);
+        while (edge_iter.hasNext()) {
+          Edge *edge = edge_iter.next();
+          findFaninPins(edge->from(graph_), flat, startpoints_only, inst_levels,
+                        pin_levels, fanin, pred, mode);
+        }
       }
-    }
-    else {
-      Vertex *vertex = graph_->pinLoadVertex(pin);
-      findFaninPins(vertex, flat, startpoints_only, inst_levels, pin_levels, fanin,
-                    pred, mode);
+      else {
+        Vertex *vertex = graph_->pinLoadVertex(pin);
+        findFaninPins(vertex, flat, startpoints_only, inst_levels, pin_levels, fanin,
+                      pred, mode);
+      }
     }
   }
   return fanin;
@@ -6339,20 +6341,22 @@ Sta::findFanoutPins(PinSeq *from,
   ensureLevelized();
   mode->sim()->ensureConstantsPropagated();
   PinSet fanout(network_);
-  FanInOutSrchPred pred(thru_disabled, thru_constants, this);
-  for (const Pin *pin : *from) {
-    if (network_->isHierarchical(pin)) {
-      EdgesThruHierPinIterator edge_iter(pin, network_, graph_);
-      while (edge_iter.hasNext()) {
-        Edge *edge = edge_iter.next();
-        findFanoutPins(edge->to(graph_), flat, endpoints_only, inst_levels,
-                       pin_levels, fanout, pred, mode);
+  if (from) {
+    FanInOutSrchPred pred(thru_disabled, thru_constants, this);
+    for (const Pin *pin : *from) {
+      if (network_->isHierarchical(pin)) {
+        EdgesThruHierPinIterator edge_iter(pin, network_, graph_);
+        while (edge_iter.hasNext()) {
+          Edge *edge = edge_iter.next();
+          findFanoutPins(edge->to(graph_), flat, endpoints_only, inst_levels,
+                         pin_levels, fanout, pred, mode);
+        }
       }
-    }
-    else {
-      Vertex *vertex = graph_->pinDrvrVertex(pin);
-      findFanoutPins(vertex, flat, endpoints_only, inst_levels, pin_levels, fanout,
-                     pred, mode);
+      else {
+        Vertex *vertex = graph_->pinDrvrVertex(pin);
+        findFanoutPins(vertex, flat, endpoints_only, inst_levels, pin_levels, fanout,
+                       pred, mode);
+      }
     }
   }
   return fanout;
