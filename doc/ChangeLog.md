@@ -3,6 +3,12 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/23
+
+Fixed `report_power -highest_power_instances` (which previously failed with
+`invalid command name "highest_power_instances"`) and added `-format json`
+support via `report_power_highest_insts_json`.
+
 ## 2026/12/18
 
 The define_scene command now preserves port and net loads (set_load

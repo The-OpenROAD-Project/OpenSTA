@@ -1145,47 +1145,6 @@ Total                4.50450607e-04 1.50352484e-04 9.90521443e-10 6.00804051e-04
  9.5147e-06 1.0909e-05 4.6007e-12 2.0424e-05 clkbuf_2_1__f_clk
  9.4550e-06 9.7304e-06 4.6007e-12 1.9185e-05 clkbuf_2_3__f_clk
  1.1744e-05 5.0113e-06 8.4636e-12 1.6756e-05 _430_
-[
-{
-  "name": "clkbuf_2_2__f_clk",
-  "internal": 9.515052e-06,
-  "switching": 1.094666e-05,
-  "leakage": 4.600750e-12,
-  "total": 2.046172e-05
-}
-,
-{
-  "name": "clkbuf_2_0__f_clk",
-  "internal": 9.514861e-06,
-  "switching": 1.092787e-05,
-  "leakage": 4.600750e-12,
-  "total": 2.044274e-05
-}
-,
-{
-  "name": "clkbuf_2_1__f_clk",
-  "internal": 9.514670e-06,
-  "switching": 1.090908e-05,
-  "leakage": 4.600750e-12,
-  "total": 2.042375e-05
-}
-,
-{
-  "name": "clkbuf_2_3__f_clk",
-  "internal": 9.455012e-06,
-  "switching": 9.730366e-06,
-  "leakage": 4.600750e-12,
-  "total": 1.918539e-05
-}
-,
-{
-  "name": "_430_",
-  "internal": 1.174424e-05,
-  "switching": 5.011340e-06,
-  "leakage": 8.463559e-12,
-  "total": 1.675559e-05
-}
-]
 --- Test 5: instance power ---
 cells for instance power: 237
    Internal  Switching    Leakage      Total
