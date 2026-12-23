@@ -1731,7 +1731,7 @@ Power::findInstPowers()
       const LibertyLibrary *skipped_lib = internalPowerSkippedLibrary(cell);
       if (skipped_lib) {
         delete inst_iter;
-        report_->error(2421, "{} was read with read_liberty -skip_internal_power.",
+        report_->error(2421, "{} was read with read_liberty -skip internal_power.",
                        skipped_lib->filename());
       }
       if (parallel) {
@@ -1819,7 +1819,7 @@ Power::findInstPowers()
   stats.report("Find power");
 }
 
-// OpenROAD fork: read_liberty -skip_internal_power.
+// OpenROAD fork: read_liberty -skip internal_power.
 // The library of the cell's internal power models if it was read without them.
 const LibertyLibrary *
 Power::internalPowerSkippedLibrary(LibertyCell *cell)

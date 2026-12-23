@@ -209,7 +209,7 @@ public:
                  std::string_view filename);
   ~LibertyLibrary() override;
   bool hasCcsModels() const;
-  // OpenROAD fork: read with read_liberty -skip_internal_power.
+  // OpenROAD fork: read with read_liberty -skip internal_power.
   bool internalPowerSkipped() const { return internal_power_skipped_; }
   void setInternalPowerSkipped(bool skipped);
   LibertyCell *findLibertyCell(std::string_view name) const;
@@ -455,7 +455,7 @@ protected:
   LibertyCellSeq *buffers_{nullptr};
   LibertyCellSeq *inverters_{nullptr};
   DriverWaveformMap driver_waveform_map_;
-  // OpenROAD fork: read_liberty -skip_internal_power.
+  // OpenROAD fork: read_liberty -skip internal_power.
   bool internal_power_skipped_{false};
 
 private:

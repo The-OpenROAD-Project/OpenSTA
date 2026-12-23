@@ -11,15 +11,15 @@ before define_scene is called.
 
 ## 2026/12/17
 
-read_liberty -skip_ccs does not build the CCS output_current and
-receiver_capacitance models, and read_liberty -skip_internal_power does not
+read_liberty -skip ccs does not build the CCS output_current and
+receiver_capacitance models, and read_liberty -skip internal_power does not
 build the internal_power models, for runs that do not need them. Delay
 calculators other than ccs_ceff and prima give the same delays. Reporting
 power is an error for a design with an instance of a cell from a library
-read with -skip_internal_power.
+read with -skip internal_power.
 
 ```tcl
-read_liberty -skip_ccs -skip_internal_power asap7sc7p5t_AO_RVT_FF_ccs_211120.lib.gz
+read_liberty -skip {ccs internal_power} asap7sc7p5t_AO_RVT_FF_ccs_211120.lib.gz
 ```
 
 ## 2026/12/14

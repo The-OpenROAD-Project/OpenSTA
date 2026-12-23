@@ -1,4 +1,4 @@
-# read_liberty -skip_ccs -skip_internal_power: table delays unchanged, no CCS, no power.
+# read_liberty -skip {ccs internal_power}: table delays unchanged, no CCS, no power.
 source ../../test/helpers.tcl
 
 # The same library read twice, in full and skipping, one scene each.
@@ -7,7 +7,7 @@ file copy -force ../../test/asap7_ccsn.lib.gz $skip_file
 read_liberty ../../test/asap7_ccsn.lib.gz
 # library already exists
 suppress_msg 1140
-read_liberty -skip_ccs -skip_internal_power $skip_file
+read_liberty -skip {ccs internal_power} $skip_file
 read_verilog ../../dcalc/test/dcalc_ccs_ceff.v
 link_design top
 read_spef -name spef ../../dcalc/test/dcalc_ccs_ceff.spef
@@ -45,4 +45,11 @@ if { [catch {report_power -scene skip} msg] } {
   puts "report_power -scene skip: [string map [list $skip_file skip.lib.gz] $msg]"
 } else {
   puts "FAIL: report_power -scene skip succeeded"
+}
+
+# -skip takes only ccs and internal_power.
+if { [catch {read_liberty -skip {ccs power} $skip_file} msg] } {
+  puts "read_liberty -skip {ccs power}: $msg"
+} else {
+  puts "FAIL: read_liberty -skip {ccs power} succeeded"
 }

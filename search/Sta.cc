@@ -771,7 +771,7 @@ Sta::readLiberty(std::string_view filename,
   return readLiberty(filename, infer_latches, false, false);
 }
 
-// OpenROAD fork: read_liberty -skip_ccs/-skip_internal_power.
+// OpenROAD fork: read_liberty -skip ccs|internal_power.
 LibertyLibrary *
 Sta::readLiberty(std::string_view filename,
                  bool infer_latches,

@@ -1235,7 +1235,7 @@ The `make_port` command creates a port on the top-level cell. `direction` is `in
 
 <pre><code>read_liberty
     <a href="#opt-read_liberty-min">-min</a>
-    ] [<a href="#opt-read_liberty-max">-max</a>] [<a href="#opt-read_liberty-infer_latches">-infer_latches</a>] [<a href="#opt-read_liberty-skip_ccs">-skip_ccs</a>] [<a href="#opt-read_liberty-skip_internal_power">-skip_internal_power</a>] filename</code></pre>
+    ] [<a href="#opt-read_liberty-max">-max</a>] [<a href="#opt-read_liberty-infer_latches">-infer_latches</a>] [<a href="#opt-read_liberty-skip">-skip</a> ccs|internal_power] filename</code></pre>
 
 The `read_liberty` command reads a Liberty format library file. The first library that is read sets the units used by SDC/Tcl commands and reporting. The include_file attribute is supported.
 
@@ -1274,7 +1274,7 @@ cell (inferred_latch) {
 
 In this example a positive level-sensitive latch is inferred.
 
-The `-skip_ccs` and `-skip_internal_power` flags make the library smaller and faster to read, for runs that do not need that data. `-skip_ccs` does not build the CCS `output_current` and `receiver_capacitance` models. Delay calculators other than `ccs_ceff` and `prima` do not use them, so their delays are unchanged. `ccs_ceff` and `prima` use the table models instead, as for a cell without CCS data, and noise analysis warns that the drivers have no CCS timing model. `-skip_internal_power` does not build the `internal_power` models. Reporting power is an error for a design with an instance of a cell from such a library.
+`-skip` makes the library smaller and faster to read, for runs that do not need some of its data. `-skip ccs` does not build the CCS `output_current` and `receiver_capacitance` models. Delay calculators other than `ccs_ceff` and `prima` do not use them, so their delays are unchanged. `ccs_ceff` and `prima` use the table models instead, as for a cell without CCS data, and noise analysis warns that the drivers have no CCS timing model. `-skip internal_power` does not build the `internal_power` models. Reporting power is an error for a design with an instance of a cell from such a library.
 
 Files compressed with gzip are automatically uncompressed.
 
@@ -1289,11 +1289,9 @@ Files compressed with gzip are automatically uncompressed.
 `-infer_latches` {: #opt-read_liberty-infer_latches }
 : Infer latches from timing arcs when the Liberty file has no latch groups.
 
-`-skip_ccs` {: #opt-read_liberty-skip_ccs }
-: Do not build CCS output_current and receiver_capacitance models.
-
-`-skip_internal_power` {: #opt-read_liberty-skip_internal_power }
-: Do not build internal_power models.
+`-skip` {: #opt-read_liberty-skip }
+: - `ccs`: do not build CCS output_current and receiver_capacitance models.
+  - `internal_power`: do not build internal_power models.
 
 ## read_saif
 

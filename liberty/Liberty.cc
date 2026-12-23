@@ -110,7 +110,7 @@ LibertyLibrary::hasCcsModels() const
   return false;
 }
 
-// OpenROAD fork: read_liberty -skip_internal_power.
+// OpenROAD fork: read_liberty -skip internal_power.
 void
 LibertyLibrary::setInternalPowerSkipped(bool skipped)
 {

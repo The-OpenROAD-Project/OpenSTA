@@ -575,7 +575,7 @@ protected:
 
   std::string_view filename_;
   bool infer_latches_{false};
-  // OpenROAD fork: read_liberty -skip_ccs/-skip_internal_power.
+  // OpenROAD fork: read_liberty -skip ccs|internal_power.
   bool skip_ccs_{false};
   bool skip_internal_power_{false};
   Report *report_{nullptr};
