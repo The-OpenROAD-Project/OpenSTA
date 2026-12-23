@@ -6,6 +6,14 @@ This file summarizes STA API changes for each release.
 
 `Sdc::makeSceneBefore()` has been removed.
 
+## 2026/12/15
+
+Added `VertexVisitor::workerId()` and `VertexVisitor::setWorkerId(int)`.
+
+Added `BfsIterator::enqueue(Vertex *, int)` and optional `int worker_id = -1`
+parameters on `BfsFwdIterator::enqueueFanout` and `BfsBkwdIterator::enqueueFanin`
+for per-worker buffered parallel BFS enqueues.
+
 ## 2026/12/14
 
 Added `Sdc::haveInputDelayRefPins()` and `Sdc::haveOutputDelayRefPins()` to report
