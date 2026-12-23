@@ -98,7 +98,7 @@ The table lists the prerequisites for a CMake build.
 | SWIG | 3.0 minimum. Use [SWIG 4.2.1](https://github.com/swig/swig/blob/v4.2.1/Doc/Manual/Tcl.html#L84) or later with Tcl 9. |
 | Bison | 3.2 or later |
 | Flex | Required |
-| Tcl | Interpreter (`tclsh`), library and headers. Use Tcl 8.6 or later for `read_sdc`. |
+| Tcl | 8.6 or later (interpreter `tclsh`, library and headers) |
 | Eigen (MPL2) | Required |
 | CUDD (BSD) | Required |
 | GoogleTest | Required unless you set `-DBUILD_TESTS=OFF` |
