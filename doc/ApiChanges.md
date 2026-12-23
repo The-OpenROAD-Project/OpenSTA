@@ -2,6 +2,10 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/18
+
+`Sdc::makeSceneBefore()` has been removed.
+
 ## 2026/12/17
 
 `Sta::readLiberty` has an overload with `skip_ccs` and `skip_internal_power`
