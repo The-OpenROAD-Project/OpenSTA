@@ -23,7 +23,10 @@ before define_scene is called.
 ## 2026/12/17
 
 write_timing_model -reduced writes a model with one combinational arc
-per output, from the input with the largest delay to it. The pins, the
+per output, from the input with the largest delay to it. When that
+input reaches the output on one transition only, the input with the
+largest delay on the other transition keeps an arc for that transition,
+so the output has its drive on both. The pins, the
 setup and hold checks, the clock to output arcs and the clock tree paths
 are those of the full model. A block whose inputs reach its outputs
 through logic has an arc for each input and output pair in the full

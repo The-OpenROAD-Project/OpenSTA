@@ -25,6 +25,7 @@
 #pragma once
 
 #include <array>
+#include <array>
 #include <map>
 #include <memory>
 #include <optional>
@@ -72,9 +73,20 @@ using ClockEdgeDelays = std::map<const ClockEdge*, RiseFallMinMax,
 using OutputPinDelays = std::map<const Pin *, OutputDelays>;
 using InputMargins = std::unordered_map<const Pin *, ClockEdgeDelays>;
 using InputOutputDelays = std::unordered_map<const Pin *, OutputPinDelays>;
-// Output pin -> the input of the one arc a reduced model keeps to it.
-using ReducedOutputArcs = std::unordered_map<const Pin *,
-                                             std::pair<const Pin *, OutputDelays>>;
+// An input to an output and its delays, or no input.
+using ReducedOutputArc = std::pair<const Pin *, OutputDelays>;
+
+// The inputs a reduced model keeps arcs to an output from: the input
+// with the largest delay over both output transitions, and on each
+// output transition the input with the largest delay on it.
+class ReducedOutput
+{
+public:
+  ReducedOutputArc slowest;
+  std::array<ReducedOutputArc, RiseFall::index_count> slowest_rf;
+};
+
+using ReducedOutputs = std::unordered_map<const Pin *, ReducedOutput>;
 
 class TableModels;
 
@@ -157,7 +169,7 @@ private:
   std::string filename_;
   const Scene *scene_{nullptr};
   bool reduced_{false};
-  ReducedOutputArcs reduced_output_arcs_;
+  ReducedOutputs reduced_outputs_;
   SceneSet scenes_;
   LibertyLibrary *library_{nullptr};
   LibertyCell *cell_{nullptr};

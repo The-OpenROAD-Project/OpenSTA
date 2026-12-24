@@ -1508,16 +1508,24 @@ MakeTimingModel::makeInputOutputTimingArcs(const Pin *input_pin,
                                            const OutputPinDelays &output_pin_delays)
 {
   if (reduced_) {
-    // Keep the slowest input to each output. Inputs are visited in port
-    // order, so of equal delays the first input's is kept.
+    // Keep the slowest input to each output, overall and on each output
+    // transition. Inputs are visited in port order, so of equal delays
+    // the first input's is kept.
     for (const auto &[output_pin, output_delays] : output_pin_delays) {
-      auto kept_itr = reduced_output_arcs_.find(output_pin);
-      if (kept_itr == reduced_output_arcs_.end())
-        reduced_output_arcs_.emplace(output_pin,
-                                     std::make_pair(input_pin, output_delays));
-      else if (maxOutputDelay(output_delays)
-               > maxOutputDelay(kept_itr->second.second))
-        kept_itr->second = std::make_pair(input_pin, output_delays);
+      ReducedOutput &kept = reduced_outputs_.try_emplace(output_pin).first->second;
+      if (kept.slowest.first == nullptr
+          || maxOutputDelay(output_delays) > maxOutputDelay(kept.slowest.second))
+        kept.slowest = {input_pin, output_delays};
+      for (const RiseFall *output_rf : RiseFall::range()) {
+        float delay;
+        bool exists;
+        output_delays.delays.value(output_rf, MinMax::max(), delay, exists);
+        ReducedOutputArc &kept_rf = kept.slowest_rf[output_rf->index()];
+        if (exists
+            && (kept_rf.first == nullptr
+                || delay > kept_rf.second.delays.value(output_rf, MinMax::max())))
+          kept_rf = {input_pin, output_delays};
+      }
     }
   }
   else {
@@ -1538,24 +1546,39 @@ MakeTimingModel::makeInputOutputTimingArcs(const Pin *input_pin,
 
 // A reduced model has one input to output arc per output, from the
 // input with the largest delay to it. Every arc to an output has the
-// same drive tables, so the kept arc gives the output its drive.
+// same drive tables, so the kept arc gives the output its drive. When
+// that input does not reach the output on one output transition, the
+// slowest input that does gets an arc on that transition alone, so the
+// output keeps its drive on both.
 void
 MakeTimingModel::makeReducedOutputArcs()
 {
   // Visited by output name, as makeInputOutputTimingArcs does.
-  std::vector<const ReducedOutputArcs::value_type *> outputs;
-  for (const auto &output_arc : reduced_output_arcs_)
-    outputs.push_back(&output_arc);
+  std::vector<const ReducedOutputs::value_type *> outputs;
+  for (const auto &output : reduced_outputs_)
+    outputs.push_back(&output);
   PinPathNameLess pin_less(network_);
   std::sort(outputs.begin(), outputs.end(),
             [&pin_less](const auto *a, const auto *b) {
               return pin_less(a->first, b->first);
             });
-  for (const auto *output_arc : outputs) {
-    const auto &[output_pin, kept] = *output_arc;
-    makeInputOutputTimingArc(kept.first, output_pin, kept.second);
+  for (const auto *output : outputs) {
+    const auto &[output_pin, kept] = *output;
+    const auto &[input_pin, output_delays] = kept.slowest;
+    makeInputOutputTimingArc(input_pin, output_pin, output_delays);
+    for (const RiseFall *output_rf : RiseFall::range()) {
+      const auto &[rf_input_pin, rf_output_delays] =
+        kept.slowest_rf[output_rf->index()];
+      if (rf_input_pin != nullptr
+          && !output_delays.delays.hasValue(output_rf, MinMax::max())) {
+        OutputDelays rf_delays = rf_output_delays;
+        rf_delays.delays.removeValue(output_rf->opposite()->asRiseFallBoth(),
+                                     MinMaxAll::all());
+        makeInputOutputTimingArc(rf_input_pin, output_pin, rf_delays);
+      }
+    }
   }
-  reduced_output_arcs_.clear();
+  reduced_outputs_.clear();
 }
 
 void

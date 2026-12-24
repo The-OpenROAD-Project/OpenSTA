@@ -124,4 +124,48 @@ sta::write_liberty_cmd [read_liberty_new $reduced_blib] $blib_dump
 if { [read_file $text_dump] ne [read_file $blib_dump] } {
   fail "the reduced .blib differs from the reduced text"
 }
+
+# Each combinational timing() group's related pin and delay tables on
+# pin_name, as "related_pin cell_rise" and "related_pin cell_fall".
+proc pin_delay_tables { lib_file pin_name } {
+  set text [read_file $lib_file]
+  set tables {}
+  foreach pin_text [lrange [split [string map {"pin(\"" \x01} $text] \x01] 1 end] {
+    regexp {^([^"]+)"} $pin_text ignore pin
+    if { $pin eq $pin_name } {
+      foreach timing [lrange [split [string map {"timing()" \x02} $pin_text] \x02] 1 end] {
+        if { [regexp {timing_type : ([a-z_]+);} $timing ignore type]
+             && $type ne "combinational" } {
+          continue
+        }
+        regexp {related_pin : "([^"]+)";} $timing ignore related
+        foreach table {cell_rise cell_fall} {
+          if { [string first "$table\(" $timing] >= 0 } {
+            lappend tables "$related $table"
+          }
+        }
+      }
+    }
+  }
+  return [lsort $tables]
+}
+
+# An output whose slowest input reaches it on one transition only keeps
+# its drive on both: with in_slow falling only, the reduced model keeps
+# in_slow's fall arc to out_and and in_fast's rise arc.
+set_false_path -rise_from [get_ports in_slow]
+set one_edge_full [make_result_file write_timing_model_reduced_one_edge_full.lib]
+set one_edge [make_result_file write_timing_model_reduced_one_edge.lib]
+write_timing_model -library_name one_edge_full -cell_name one_edge_full $one_edge_full
+write_timing_model -library_name one_edge -cell_name one_edge -reduced $one_edge
+set full_tables [pin_delay_tables $one_edge_full out_and]
+if { $full_tables ne {{in_fast cell_fall} {in_fast cell_rise} {in_slow cell_fall}} } {
+  fail "full model with in_slow falling only has $full_tables on out_and"
+}
+set reduced_tables [pin_delay_tables $one_edge out_and]
+if { $reduced_tables ne {{in_fast cell_rise} {in_slow cell_fall}} } {
+  fail "reduced model with in_slow falling only has $reduced_tables on out_and,\
+        not {in_fast cell_rise} {in_slow cell_fall}"
+}
+
 exit $failed
