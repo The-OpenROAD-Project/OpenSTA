@@ -115,11 +115,12 @@ private:
 
 %inline %{
 
+// OpenROAD fork: skip_ccs and skip_internal_power for read_liberty -skip.
 bool
 read_liberty_cmd(char *filename,
                  bool infer_latches,
-                 bool skip_ccs,
-                 bool skip_internal_power)
+                 bool skip_ccs = false,
+                 bool skip_internal_power = false)
 {
   Sta *sta = Sta::sta();
   LibertyLibrary *lib = sta->readLiberty(filename, infer_latches, skip_ccs,

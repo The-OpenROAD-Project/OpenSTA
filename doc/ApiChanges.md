@@ -10,7 +10,8 @@ This file summarizes STA API changes for each release.
 
 `Sta::readLiberty` has an overload with `skip_ccs` and `skip_internal_power`
 arguments for `read_liberty -skip {ccs internal_power}`. The
-two-argument `Sta::readLiberty` is unchanged.
+two-argument `Sta::readLiberty` is unchanged. `Sta::readLibertyFile` and
+`read_liberty_cmd` take the two arguments too, defaulting to false.
 
 `LibertyLibrary::internalPowerSkipped()` reports whether the library was read
 without its internal power models.

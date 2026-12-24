@@ -1713,10 +1713,11 @@ protected:
   virtual void makeObservers();
   NetworkEdit *networkCmdEdit();
 
+  // OpenROAD fork: skip_ccs and skip_internal_power for read_liberty -skip.
   LibertyLibrary *readLibertyFile(std::string_view filename,
                                   bool infer_latches,
-                                  bool skip_ccs,
-                                  bool skip_internal_power);
+                                  bool skip_ccs = false,
+                                  bool skip_internal_power = false);
   void delayCalcPreamble();
   void delaysInvalidFrom(const Port *port);
   void delaysInvalidFromFanin(const Port *port);
