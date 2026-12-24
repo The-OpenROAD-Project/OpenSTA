@@ -216,6 +216,7 @@ record_public_tests {
   read_saif_escaped_divider
   read_saif_null_instance
   read_spef_twice
+  replace_cell_sim_arcs
   report_checks_sorted
   report_checks_src_attr
   report_checks_summary_fields
