@@ -272,6 +272,18 @@ CheckSlews::findLimit(const Pin *pin,
       limit = limit1;
       exists = true;
     }
+    if (!exists1
+        && network->direction(pin)->isAnyOutput()
+        && min_max == MinMax::max()) {
+      // No port limit, so use the slew limit of the driver pins.
+      findPortDriverLimit(pin, scene, min_max, limit1, exists1);
+      if (exists1
+          && (!exists
+              || min_max->compare(limit, limit1))) {
+        limit = limit1;
+        exists = true;
+      }
+    }
     InputDrive *drive = sdc->findInputDrive(port);
     if (drive) {
       for (auto rf : RiseFall::range()) {
@@ -337,6 +349,43 @@ CheckSlews::findLimit(const LibertyPort *port,
             || min_max->compare(limit, limit1))) {
       limit = limit1;
       exists = true;
+    }
+  }
+}
+
+void
+CheckSlews::findPortDriverLimit(const Pin *pin,
+                                const Scene *scene,
+                                const MinMax *min_max,
+                                // Return values.
+                                float &limit,
+                                bool &exists) const
+{
+  limit = INF;
+  exists = false;
+  Network *network = sta_->network();
+  // Top level port pins are connected to the net through the port term.
+  const Term *term = network->term(pin);
+  const Net *net = term ? network->net(term) : nullptr;
+  if (net) {
+    PinSet *drvrs = network->drivers(net);
+    for (const Pin *drvr : *drvrs) {
+      const LibertyPort *drvr_port = network->libertyPort(drvr);
+      const LibertyPort *scene_port =
+        drvr_port ? drvr_port->scenePort(scene, min_max) : nullptr;
+      if (scene_port) {
+        float limit1;
+        bool exists1;
+        scene_port->slewLimit(min_max, limit1, exists1);
+        if (!exists1)
+          scene_port->libertyLibrary()->defaultMaxSlew(limit1, exists1);
+        if (exists1
+            && (!exists
+                || min_max->compare(limit, limit1))) {
+          limit = limit1;
+          exists = true;
+        }
+      }
     }
   }
 }

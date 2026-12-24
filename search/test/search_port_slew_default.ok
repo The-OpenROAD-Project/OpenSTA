@@ -1,0 +1,27 @@
+--- default_max_transition on out1, feedthrough out2 unlimited ---
+max slew
+
+Pin                                    Limit    Slew   Slack
+------------------------------------------------------------
+out1                                    0.20    0.69   -0.49 (VIOLATED)
+buf1/Z                                  0.20    0.69   -0.49 (VIOLATED)
+
+--- set_max_transition on port replaces the default ---
+max slew
+
+Pin                                    Limit    Slew   Slack
+------------------------------------------------------------
+buf1/Z                                  0.20    0.69   -0.49 (VIOLATED)
+out1                                    0.50    0.69   -0.19 (VIOLATED)
+
+--- tighter design limit wins ---
+max slew
+
+Pin                                    Limit    Slew   Slack
+------------------------------------------------------------
+out1                                    0.10    0.69   -0.59 (VIOLATED)
+buf1/Z                                  0.10    0.69   -0.59 (VIOLATED)
+in2                                     0.10    0.50   -0.40 (VIOLATED)
+out2                                    0.10    0.50   -0.40 (VIOLATED)
+
+--- min slew unaffected ---
