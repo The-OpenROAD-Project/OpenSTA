@@ -273,8 +273,13 @@ PrimaDelayCalc::checkArgs(ArcDcalcArgSeq &dcalc_args,
                          dcalc_arg.drvrCell()->name(),
                          dcalc_arg.drvrEdge()->to_string().c_str(),
                          scene->name());
-              if (vdd_exists)
-                output_waveforms->ensureVoltageWaveforms(vdd);
+              if (!vdd_exists)
+                report_->error(1753, "VDD not defined in library {}",
+                               drvr_library->name());
+              if (vdd == 0.0)
+                report_->error(1755, "VDD is 0 in library {}",
+                               drvr_library->name());
+              output_waveforms->ensureVoltageWaveforms(vdd);
             }
             else {
               failure_reason_ =

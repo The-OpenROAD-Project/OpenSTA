@@ -4,6 +4,7 @@ sta_module_tests("dcalc"
     ccs_ceff
     ccs_ceff_reduce
     ccs_ceff_scene_added
+    ccs_vdd_zero
     incr_annotated_load_slew
     prima_report
 )
