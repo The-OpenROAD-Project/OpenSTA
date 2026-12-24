@@ -1,0 +1,33 @@
+--- baseline ---
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+out2 (output)                           9.00   33.10  -24.10 (VIOLATED)
+
+--- lib-pin disable ---
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+out2 (output)                           9.00   15.24   -6.24 (VIOLATED)
+
+--- lib-cell from/to arc disable ---
+No paths found.
+
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+out2 (output)                           9.00   15.24   -6.24 (VIOLATED)
+
+--- hier-pin wire disable combined with inst disable ---
+buf1 A Y constraint
+sub1/u1/Y reg1/CLK constraint
+No paths found.
+
+No paths found.
+
