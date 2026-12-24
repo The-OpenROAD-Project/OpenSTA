@@ -547,9 +547,8 @@ float
 final_resistance()
 {
   OutputWaveforms *waveforms = arcVoltageWaveforms(self);
-  if (waveforms) {
+  if (waveforms)
     return waveforms->finalResistance();
-  }
   return 0.0;
 }
 

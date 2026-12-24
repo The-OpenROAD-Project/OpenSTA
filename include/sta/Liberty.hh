@@ -25,8 +25,6 @@
 #pragma once
 
 #include <memory>
-#include <mutex>
-#include <atomic>
 #include <functional>
 #include <set>
 #include <map>
