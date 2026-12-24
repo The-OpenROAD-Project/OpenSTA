@@ -470,6 +470,27 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "TestReadLibertyOverride",
+    size = "small",
+    srcs = [
+        "liberty/test/cpp/TestReadLibertyOverride.cc",
+        ":StaApp",
+    ],
+    features = ["-use_header_modules"],
+    includes = [
+        ".",
+        "include/sta",
+    ],
+    deps = [
+        ":config",
+        ":opensta_lib",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@tcl_lang//:tcl",
+    ],
+)
+
 filegroup(
     name = "tcl_util",
     srcs = [

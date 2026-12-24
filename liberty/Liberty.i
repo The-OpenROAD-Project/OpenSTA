@@ -123,8 +123,14 @@ read_liberty_cmd(char *filename,
                  bool skip_internal_power = false)
 {
   Sta *sta = Sta::sta();
-  LibertyLibrary *lib = sta->readLiberty(filename, infer_latches, skip_ccs,
-                                         skip_internal_power);
+  LibertyLibrary *lib;
+  // A Sta that overrides only the two argument readLiberty still reads
+  // the libraries read without -skip.
+  if (skip_ccs || skip_internal_power)
+    lib = sta->readLiberty(filename, infer_latches, skip_ccs,
+                           skip_internal_power);
+  else
+    lib = sta->readLiberty(filename, infer_latches);
   return (lib != nullptr);
 }
 
