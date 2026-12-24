@@ -5,6 +5,17 @@ See [API changes](ApiChanges.md) for changes to the STA API.
 
 ## 2026/12/18
 
+The read_saif command now annotates activities from `(PORT ...)` sections
+(including hierarchical and leaf instance ports) in addition to `(NET ...)`,
+and warns (message 1863) instead of dividing by zero when `DURATION` is zero
+or missing. Disconnecting a pure load pin now clears net-inherited `saif` or
+`vcd` activity annotations while preserving driver and explicit `user`
+annotations, and full-mode power activity simulation (`PowerSim`) ignores
+annotated activity (`saif`, `vcd`, or `user`) on clock loads to match formula
+mode. Existing flows with SAIF `(PORT ...)` blocks or netlist edits after
+`read_saif`/`read_vcd` may observe different annotated activities and
+`report_power` results.
+
 The define_scene command now preserves port and net loads (set_load
 and set_port_fanout_number) read into a mode via read_sdc -mode
 before define_scene is called.
