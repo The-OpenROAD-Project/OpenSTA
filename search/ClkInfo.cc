@@ -59,7 +59,8 @@ ClkInfo::ClkInfo(Scene *scene,
   latency_(latency),
   is_propagated_(is_propagated),
   is_gen_clk_src_path_(is_gen_clk_src_path),
-  crpr_path_refs_filter_(crpr_clk_path ? crpr_clk_path->tag(sta)->isFilter() : false),
+  crpr_path_refs_filter_(!crpr_clk_path_.isNull()
+                         && crpr_clk_path_.tag(sta)->isFilter()),
   is_pulse_clk_(pulse_clk_sense != nullptr),
   pulse_clk_sense_(pulse_clk_sense ? pulse_clk_sense->index() : 0),
   min_max_index_(min_max->index())
