@@ -62,15 +62,13 @@ if { [llength $combo_cells] > 0 } {
 #---------------------------------------------------------------
 puts "--- Test 3: highest power instances ---"
 
-# TODO: report_power -highest_power_instances broken (highest_power_instances SWIG fn removed)
-sta::report_power_highest_insts 3 [sta::cmd_scene] $sta_report_default_digits
+report_power -highest_power_instances 3
 
-sta::report_power_highest_insts 10 [sta::cmd_scene] $sta_report_default_digits
+report_power -highest_power_instances 10
 
-# JSON format not available via report_power_highest_insts - skip
-puts "highest_power_instances json: skipped (API removed)"
+report_power -highest_power_instances 3 -format json
 
-sta::report_power_highest_insts 3 [sta::cmd_scene] 6
+report_power -highest_power_instances 3 -digits 6
 
 #---------------------------------------------------------------
 # Test 4: Activity annotation report
@@ -136,8 +134,7 @@ read_saif -scope gcd_tb/gcd1 ../../examples/gcd_sky130hd.saif.gz
 
 report_power
 
-# TODO: report_power -highest_power_instances broken (highest_power_instances SWIG fn removed)
-sta::report_power_highest_insts 5 [sta::cmd_scene] $sta_report_default_digits
+report_power -highest_power_instances 5
 
 report_activity_annotation
 

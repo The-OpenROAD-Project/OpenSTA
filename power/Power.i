@@ -88,6 +88,15 @@ report_power_insts_json(const InstanceSeq insts,
   sta->reportPowerInstsJson(insts, scene, digits);
 }
 
+void
+report_power_highest_insts_json(size_t count,
+                                const Scene *scene,
+                                int digits)
+{
+  Sta *sta = Sta::sta();
+  sta->reportPowerHighestInstsJson(count, scene, digits);
+}
+
 ////////////////////////////////////////////////////////////////
 
 static void

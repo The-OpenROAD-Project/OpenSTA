@@ -2,6 +2,12 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/23
+
+Added `Power::reportHighestInstsJson()`, `Sta::reportPowerHighestInstsJson()`,
+and the Tcl/SWIG command `report_power_highest_insts_json` to report the
+highest-power instances in JSON format.
+
 ## 2026/12/18
 
 `Sdc::makeSceneBefore()` has been removed.

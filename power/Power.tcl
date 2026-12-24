@@ -100,11 +100,10 @@ proc_redirect report_power {
   } elseif { [info exists keys(-highest_power_instances)] } {
     set count $keys(-highest_power_instances)
     check_positive_integer "-highest_power_instances" $count
-    set insts [highest_power_instances $count $scene]
     if { $format == "json" } {
-      report_power_insts_json $insts $scene $digits
+      report_power_highest_insts_json $count $scene $digits
     } else {
-      report_power_insts $insts $scene $digits
+      report_power_highest_insts $count $scene $digits
     }
   } else {
     if { $format == "json" } {

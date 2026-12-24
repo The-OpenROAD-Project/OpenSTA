@@ -51,21 +51,21 @@ report_power -format json -digits 4
 # Test 4: Highest power instances
 #---------------------------------------------------------------
 puts "--- Test 4: highest power instances ---"
-# TODO: report_power -highest_power_instances broken (highest_power_instances SWIG fn removed)
-# Use report_power_highest_insts directly
-sta::report_power_highest_insts 3 [sta::cmd_scene] $sta_report_default_digits
+report_power -highest_power_instances 3
 
-sta::report_power_highest_insts 5 [sta::cmd_scene] $sta_report_default_digits
+report_power -highest_power_instances 5
 
-sta::report_power_highest_insts 10 [sta::cmd_scene] $sta_report_default_digits
+report_power -highest_power_instances 10
 
-# JSON format not available via report_power_highest_insts - skip
-puts "highest_power_instances json: skipped (API removed)"
+report_power -highest_power_instances 5 -format json
 
-sta::report_power_highest_insts 5 [sta::cmd_scene] 4
+report_power -highest_power_instances 5 -digits 4
 
-# JSON format not available via report_power_highest_insts - skip
-puts "highest_power_instances json digits 6: skipped (API removed)"
+# Per instance power at 6 digits differs in the last digit between linux
+# and macos, so exercise the option without comparing the values.
+report_power -highest_power_instances 5 -format json -digits 6 \
+  > [make_result_file power_vcd_detailed_highest_json_digits6.txt]
+assert_file_nonempty [make_result_file power_vcd_detailed_highest_json_digits6.txt]
 
 #---------------------------------------------------------------
 # Test 5: Instance power with VCD
@@ -141,8 +141,7 @@ report_activity_annotation
 
 report_power
 
-# TODO: report_power -highest_power_instances broken (highest_power_instances SWIG fn removed)
-sta::report_power_highest_insts 5 [sta::cmd_scene] $sta_report_default_digits
+report_power -highest_power_instances 5
 
 report_power -format json
 
