@@ -6886,12 +6886,13 @@ void
 Sta::writeTimingModel(std::string_view lib_name,
                       std::string_view cell_name,
                       std::string_view filename,
-                      const Scene *scene)
+                      const Scene *scene,
+                      bool reduced)
 {
   ensureLibLinked();
   ensureGraph();
   LibertyLibrary *library = makeTimingModel(lib_name, cell_name,
-                                            filename, scene, this);
+                                            filename, scene, reduced, this);
   if (filename.ends_with(".blib"))
     writeLibertyBinary(library, std::string(filename).c_str(), this);
   else

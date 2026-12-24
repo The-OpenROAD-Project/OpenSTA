@@ -25,12 +25,14 @@
 #pragma once
 
 #include <array>
+#include <array>
 #include <map>
 #include <memory>
 #include <optional>
 #include <unordered_map>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "Delay.hh"
 #include "LibertyClass.hh"
@@ -71,6 +73,20 @@ using ClockEdgeDelays = std::map<const ClockEdge*, RiseFallMinMax,
 using OutputPinDelays = std::map<const Pin *, OutputDelays>;
 using InputMargins = std::unordered_map<const Pin *, ClockEdgeDelays>;
 using InputOutputDelays = std::unordered_map<const Pin *, OutputPinDelays>;
+// An input to an output and its delays, or no input.
+using ReducedOutputArc = std::pair<const Pin *, OutputDelays>;
+
+// The inputs a reduced model keeps arcs to an output from: the input
+// with the largest delay over both output transitions, and on each
+// output transition the input with the largest delay on it.
+class ReducedOutput
+{
+public:
+  ReducedOutputArc slowest;
+  std::array<ReducedOutputArc, RiseFall::index_count> slowest_rf;
+};
+
+using ReducedOutputs = std::unordered_map<const Pin *, ReducedOutput>;
 
 class TableModels;
 
@@ -93,6 +109,7 @@ public:
                   std::string_view cell_name,
                   std::string_view filename,
                   const Scene *scene,
+                  bool reduced,
                   Sta *sta);
   ~MakeTimingModel() override;
   LibertyLibrary *makeTimingModel();
@@ -121,6 +138,10 @@ private:
                                const ClockEdgeDelays &clk_margins);
   void makeInputOutputTimingArcs(const Pin *input_pin,
                                  const OutputPinDelays &output_pin_delays);
+  void makeInputOutputTimingArc(const Pin *input_pin,
+                                const Pin *output_pin,
+                                const OutputDelays &output_delays);
+  void makeReducedOutputArcs();
   TimingModel *makeScalarCheckModel(float value,
                                     ScaleFactorType scale_factor_type,
                                     const RiseFall *rf);
@@ -147,6 +168,8 @@ private:
   std::string cell_name_;
   std::string filename_;
   const Scene *scene_{nullptr};
+  bool reduced_{false};
+  ReducedOutputs reduced_outputs_;
   SceneSet scenes_;
   LibertyLibrary *library_{nullptr};
   LibertyCell *cell_{nullptr};
