@@ -144,8 +144,11 @@ public:
                   TimingArc *prev_arc);
   void insertPath(const Path &path);
   PathIndexMap &pathIndexMap() { return path_index_map_; }
-  void copyPaths(TagGroup *tag_group,
-                 Path *paths);
+  // OpenROAD fork: copy paths to vertex storage, optionally preserving
+  // required times for slots with unchanged tags. Return true if all were kept.
+  bool copyPaths(TagGroup *tag_group,
+                 Path *paths,
+                 bool keep_requireds);
 
 protected:
   int tagMatchIndex();

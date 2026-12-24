@@ -49,6 +49,8 @@
 #include "Genclks.hh"
 #include "Graph.hh"
 #include "GraphClass.hh"
+// OpenROAD fork: preserve requireds on unchanged tags.
+#include "GraphDelayCalc.hh"
 #include "Latches.hh"
 #include "Levelize.hh"
 #include "Liberty.hh"
@@ -810,11 +812,11 @@ Search::deleteVertexBefore(Vertex *vertex)
   }
   if (requireds_exist_) {
     required_iter_->deleteVertexBefore(vertex);
-    if (vertex->bfsInQueue(BfsIndex::required_invalid)) {
-      vertex->setBfsInQueue(BfsIndex::required_invalid, false);
-      invalid_requireds_->erase(vertex);
-    }
     invalid_tns_.erase(vertex);
+  }
+  if (vertex->bfsInQueue(BfsIndex::required_invalid)) {
+    vertex->setBfsInQueue(BfsIndex::required_invalid, false);
+    invalid_requireds_->erase(vertex);
   }
   if (endpoints_initialized_)
     endpoints_.erase(vertex);
@@ -875,7 +877,8 @@ Search::requiredsInvalid()
   debugPrint(debug_, "search", 1, "requireds invalid");
   requireds_exist_ = false;
   requireds_seeded_ = false;
-  clearInvalidVertices(*invalid_requireds_, BfsIndex::required_invalid);
+  // Keep invalid_requireds_ queued so delay-changed vertices stay marked
+  // when unchanged-tag arrivals preserve existing required times.
   tns_exists_ = false;
   clearWorstSlack();
   invalid_tns_.clear();
@@ -2959,8 +2962,25 @@ Search::setVertexArrivals(Vertex *vertex,
     Path *prev_paths = vertex->paths();
     TagGroup *tag_group = findTagGroup(tag_bldr, tag_group_cache);
     if (tag_group == prev_tag_group) {
-      tag_bldr->copyPaths(tag_group, prev_paths);
-      requiredInvalid(vertex);
+      // ---- OpenROAD fork: preserve requireds on unchanged tags (begin) ----
+      // Keep existing requireds when GraphDelayCalc's delayChangedFrom covers
+      // all fanout edge changes: tolerance > 0 gates delay_changed, and POCV
+      // delay_changed compares only the mean. Excluded vertex classes have
+      // arrival-dependent requireds or are endpoints.
+      bool keep_requireds = requireds_exist_
+        && graph_delay_calc_->incrementalDelayTolerance() == 0.0
+        && !variables_->pocvEnabled();
+      bool requireds_kept = tag_bldr->copyPaths(tag_group, prev_paths,
+                                                keep_requireds);
+      if (!requireds_kept
+          || tag_group->hasClkTag()
+          || tag_group->hasGenClkSrcTag()
+          || tag_group->hasFilterTag()
+          || tag_group->hasLoopTag()
+          || network_->isLatchData(vertex->pin())
+          || isEndpoint(vertex))
+        requiredInvalid(vertex);
+      // ---- OpenROAD fork: preserve requireds on unchanged tags (end) ----
     }
     else {
       if (prev_tag_group) {
@@ -2970,7 +2990,7 @@ Search::setVertexArrivals(Vertex *vertex,
       }
       size_t path_count = tag_group->pathCount();
       Path *paths = vertex->makePaths(path_count);
-      tag_bldr->copyPaths(tag_group, paths);
+      tag_bldr->copyPaths(tag_group, paths, false);
       vertex->setTagGroupIndex(tag_group->index());
       tag_group->incrRefCount();
     }
