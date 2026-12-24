@@ -1,6 +1,11 @@
 #include <gtest/gtest.h>
 #include <tcl.h>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include <string>
+#include <unistd.h>
 #include "MinMax.hh"
 #include "Transition.hh"
 #include "Scene.hh"
@@ -2050,6 +2055,251 @@ TEST_F(IncrementalTimingTest, DeletePinCleansPortDelays) {
   EXPECT_EQ(sdc->outputDelays().size(), base_out_delays - 1);
   EXPECT_EQ(sdc->exceptions().size(), base_exc_cnt - 1);
   EXPECT_FALSE(std::isnan(sta_->worstSlack(MinMax::max())));
+}
+
+// Verify that when a gate arc's previous delay is negative, a subsequent
+// delay-calc update still sets delay_changed and notifies Search.
+TEST_F(IncrementalTimingTest, NegativePrevGateDelayUpdatesIncremental) {
+  Network *network = sta_->cmdNetwork();
+  Sdc *sdc = sta_->cmdSdc();
+  Graph *graph = sta_->ensureGraph();
+  Pin *clk_pin = network->findPin("clk");
+  Pin *out1 = network->findPin("out1");
+  Pin *buf2_a = network->findPin("buf2/A");
+  Pin *buf2_z = network->findPin("buf2/Z");
+  ASSERT_TRUE(clk_pin && out1 && buf2_a && buf2_z);
+
+  PinSet clk_pins(network);
+  clk_pins.insert(clk_pin);
+  sta_->makeClock("clk", clk_pins, false, 10.0e-9f, {0.0f, 5.0e-9f}, "",
+                  sta_->cmdMode());
+  sta_->setOutputDelay(out1, RiseFallBoth::riseFall(), sdc->findClock("clk"),
+                       RiseFall::rise(), nullptr, false, false,
+                       MinMaxAll::all(), false, 0.5e-9f, sdc);
+
+  Vertex *buf2_a_v = graph->pinLoadVertex(buf2_a);
+  Vertex *buf2_z_v = graph->pinDrvrVertex(buf2_z);
+  Edge *gate_edge = nullptr;
+  for (VertexOutEdgeIterator it(buf2_a_v, graph); it.hasNext(); ) {
+    Edge *edge = it.next();
+    if (!edge->isWire() && edge->to(graph) == buf2_z_v)
+      gate_edge = edge;
+  }
+  ASSERT_NE(gate_edge, nullptr);
+
+  // Seed a negative previous gate delay on buf2/A -> buf2/Z.
+  ASSERT_TRUE(sta_->setAnnotatedDelay(buf2_a_v, buf2_z_v,
+                                      RiseFallBoth::riseFall(), sta_->cmdMode(),
+                                      MinMaxAll::all(), -1.0e-10f));
+  sta_->updateTiming(true);
+
+  // Clear the annotation flags without invalidating Search so GraphDelayCalc
+  // sees a negative prev_gate_delay when recomputing from the Liberty table.
+  gate_edge->setDelayAnnotated(false);
+  for (const Scene *scene : sta_->scenes()) {
+    for (const MinMax *mm : MinMax::range()) {
+      DcalcAPIndex ap = scene->dcalcAnalysisPtIndex(mm);
+      for (const TimingArc *arc : gate_edge->timingArcSet()->arcs())
+        graph->setArcDelayAnnotated(gate_edge, arc, ap, false);
+    }
+  }
+
+  sta_->setAnnotatedSlew(buf2_a, sta_->cmdMode(), MinMaxAll::all(),
+                         RiseFallBoth::riseFall(), 1.0e-9f);
+
+  const MinMax *max = MinMax::max();
+  const SceneSeq scenes = sta_->makeSceneSeq(sta_->cmdScene());
+  float incr_arr[2], incr_req[2];
+  for (const RiseFall *rf : RiseFall::range()) {
+    size_t i = rf->index();
+    incr_arr[i] = delayAsFloat(sta_->arrival(buf2_z_v, rf->asRiseFallBoth(),
+                                             scenes, max));
+    incr_req[i] = delayAsFloat(sta_->required(buf2_a_v, rf->asRiseFallBoth(),
+                                              scenes, max));
+  }
+  sta_->updateTiming(true);
+  for (const RiseFall *rf : RiseFall::range()) {
+    size_t i = rf->index();
+    EXPECT_NEAR(incr_arr[i],
+                delayAsFloat(sta_->arrival(buf2_z_v, rf->asRiseFallBoth(),
+                                           scenes, max)),
+                1e-14f);
+    EXPECT_NEAR(incr_req[i],
+                delayAsFloat(sta_->required(buf2_a_v, rf->asRiseFallBoth(),
+                                            scenes, max)),
+                1e-14f);
+  }
+}
+
+// Verify that a wire-only delay change with unchanged driver arrival marks
+// the driver pin required-invalid immediately after delay calculation (needed
+// so incremental updates preserving unchanged-tag requireds recompute it).
+TEST_F(IncrementalTimingTest, WireDelayChangeUpdatesDriverRequired) {
+  Network *network = sta_->cmdNetwork();
+  Sdc *sdc = sta_->cmdSdc();
+  Graph *graph = sta_->ensureGraph();
+  Pin *clk_pin = network->findPin("clk");
+  Pin *out1 = network->findPin("out1");
+  Pin *buf2_a = network->findPin("buf2/A");
+  Pin *buf2_z = network->findPin("buf2/Z");
+  ASSERT_TRUE(clk_pin && out1 && buf2_a && buf2_z);
+
+  // Re-constrain clk/out1 in SI seconds so ps wire deltas exceed float ULP.
+  PinSet clk_pins(network);
+  clk_pins.insert(clk_pin);
+  sta_->makeClock("clk", clk_pins, false, 10.0e-9f, {0.0f, 5.0e-9f}, "",
+                  sta_->cmdMode());
+  sta_->setOutputDelay(out1, RiseFallBoth::riseFall(), sdc->findClock("clk"),
+                       RiseFall::rise(), nullptr, false, false,
+                       MinMaxAll::all(), false, 0.5e-9f, sdc);
+
+  Vertex *buf2_z_v = graph->pinDrvrVertex(buf2_z);
+  // Fix buf2 gate delay so input slew changes only buf2/Z->out1 wire delay.
+  ASSERT_TRUE(sta_->setAnnotatedDelay(graph->pinLoadVertex(buf2_a), buf2_z_v,
+                                      RiseFallBoth::riseFall(), sta_->cmdMode(),
+                                      MinMaxAll::all(), 1.0e-10f));
+  Edge *wire_edge = nullptr;
+  for (VertexOutEdgeIterator it(buf2_z_v, graph); it.hasNext(); ) {
+    Edge *edge = it.next();
+    if (edge->isWire() && edge->to(graph) == graph->pinLoadVertex(out1))
+      wire_edge = edge;
+  }
+  ASSERT_NE(wire_edge, nullptr);
+
+  for (const RiseFall *rf : RiseFall::range()) {
+    sta_->makePiElmore(buf2_z, rf, MinMaxAll::all(), 1e-13f, 500.0f, 1e-13f);
+    sta_->setElmore(buf2_z, out1, rf, MinMaxAll::all(), 5e-10f);
+  }
+  sta_->updateTiming(true);
+  const MinMax *max = MinMax::max();
+  const SceneSeq scenes = sta_->makeSceneSeq(sta_->cmdScene());
+  DcalcAPIndex ap_max = sta_->cmdScene()->dcalcAnalysisPtIndex(max);
+  auto req = [&](const RiseFall *rf) {
+    return delayAsFloat(sta_->required(buf2_z_v, rf->asRiseFallBoth(),
+                                       scenes, max));
+  };
+  float init_wire[2], incr_req[2], incr_slack[2];
+  for (const RiseFall *rf : RiseFall::range()) {
+    init_wire[rf->index()] =
+      delayAsFloat(graph->wireArcDelay(wire_edge, rf, ap_max));
+    ASSERT_FALSE(std::isnan(delayAsFloat(sta_->slack(buf2_z_v, rf, max))));
+  }
+
+  // Change input slew without changing arrival at buf2/A or buf2/Z.
+  sta_->setAnnotatedSlew(buf2_a, sta_->cmdMode(), MinMaxAll::all(),
+                         RiseFallBoth::riseFall(), 1.0e-9f);
+  sta_->findDelays();
+  EXPECT_TRUE(buf2_z_v->bfsInQueue(BfsIndex::required_invalid));
+
+  for (const RiseFall *rf : RiseFall::range()) {
+    size_t i = rf->index();
+    incr_req[i] = req(rf);
+    incr_slack[i] = delayAsFloat(sta_->slack(buf2_z_v, rf, max));
+    float incr_wire = delayAsFloat(graph->wireArcDelay(wire_edge, rf, ap_max));
+    ASSERT_GT(std::fabs(incr_wire - init_wire[i]), 1e-13f);
+  }
+  sta_->updateTiming(true);
+  for (const RiseFall *rf : RiseFall::range()) {
+    EXPECT_NEAR(incr_req[rf->index()], req(rf), 1e-14f);
+    EXPECT_NEAR(incr_slack[rf->index()],
+                delayAsFloat(sta_->slack(buf2_z_v, rf, max)), 1e-14f);
+  }
+}
+
+struct ScopedTempVerilog
+{
+  std::string path;
+
+  explicit ScopedTempVerilog(const std::string &contents)
+  {
+    const char *dir = std::getenv("TMPDIR");
+    path = std::string((dir && dir[0]) ? dir : "/tmp")
+      + "/sta_incr_test_" + std::to_string(getpid()) + ".v";
+    std::ofstream(path) << contents;
+  }
+  ~ScopedTempVerilog() { std::remove(path.c_str()); }
+};
+
+// Verify that when parallel drivers share a net, re-evaluating one driver
+// notifies Search when sibling drivers' gate delays change.
+TEST(IncrementalTimingStandaloneTest, ParallelDriverDelayChangeUpdatesIncremental) {
+  ScopedTempVerilog v(
+    "module top (clk, in1, in2, out1);\n"
+    "  input clk, in1, in2;\n"
+    "  output out1;\n"
+    "  wire a1, a2, n1;\n"
+    "  BUF_X1 i1 (.A(in1), .Z(a1));\n"
+    "  BUF_X1 i2 (.A(in2), .Z(a2));\n"
+    "  BUF_X2 p1 (.A(a1), .Z(n1));\n"
+    "  BUF_X2 p2 (.A(a2), .Z(n1));\n"
+    "  BUF_X1 b3 (.A(n1), .Z(out1));\n"
+    "endmodule\n");
+
+  Tcl_Interp *interp = Tcl_CreateInterp();
+  initSta();
+  Sta *sta = new Sta;
+  Sta::setSta(sta);
+  sta->makeComponents();
+  ReportTcl *report = dynamic_cast<ReportTcl*>(sta->report());
+  if (report)
+    report->setTclInterp(interp);
+
+  ASSERT_NE(sta->readLiberty("test/nangate45/Nangate45_typ.lib", false), nullptr);
+  ASSERT_TRUE(sta->readVerilog(v.path.c_str()));
+  ASSERT_TRUE(sta->linkDesign("top", true));
+
+  Network *network = sta->cmdNetwork();
+  Sdc *sdc = sta->cmdSdc();
+  Graph *graph = sta->ensureGraph();
+  Pin *clk_pin = network->findPin("clk");
+  Pin *in1 = network->findPin("in1");
+  Pin *in2 = network->findPin("in2");
+  Pin *out1 = network->findPin("out1");
+  Pin *p1_a = network->findPin("p1/A");
+  Pin *p2_z = network->findPin("p2/Z");
+  ASSERT_TRUE(clk_pin && in1 && in2 && out1 && p1_a && p2_z);
+
+  PinSet clk_pins(network);
+  clk_pins.insert(clk_pin);
+  sta->makeClock("clk", clk_pins, false, 1.0e-9f, {0.0f, 0.5e-9f}, "",
+                 sta->cmdMode());
+  Clock *clk = sdc->findClock("clk");
+  ASSERT_NE(clk, nullptr);
+  for (Pin *in_pin : {in1, in2}) {
+    sta->setInputDelay(in_pin, RiseFallBoth::riseFall(), clk, RiseFall::rise(),
+                       nullptr, false, false, MinMaxAll::all(), false,
+                       0.1e-9f, sdc);
+  }
+  sta->setOutputDelay(out1, RiseFallBoth::riseFall(), clk, RiseFall::rise(),
+                      nullptr, false, false, MinMaxAll::all(), false,
+                      0.2e-9f, sdc);
+
+  sta->updateTiming(true);
+  Vertex *p2_z_v = graph->pinDrvrVertex(p2_z);
+  ASSERT_NE(p2_z_v, nullptr);
+  ASSERT_FALSE(std::isnan(delayAsFloat(sta->slack(p2_z_v, RiseFall::rise(),
+                                                  MinMax::min()))));
+
+  sta->setAnnotatedSlew(p1_a, sta->cmdMode(), MinMaxAll::all(),
+                        RiseFallBoth::riseFall(), 0.3e-9f);
+
+  const SceneSeq scenes = sta->makeSceneSeq(sta->cmdScene());
+  float incr_arr = delayAsFloat(sta->arrival(
+    p2_z_v, RiseFall::rise()->asRiseFallBoth(), scenes, MinMax::min()));
+  float incr_slack = delayAsFloat(sta->slack(
+    p2_z_v, RiseFall::rise(), MinMax::min()));
+
+  sta->updateTiming(true);
+  float full_arr = delayAsFloat(sta->arrival(
+    p2_z_v, RiseFall::rise()->asRiseFallBoth(), scenes, MinMax::min()));
+  float full_slack = delayAsFloat(sta->slack(
+    p2_z_v, RiseFall::rise(), MinMax::min()));
+
+  EXPECT_NEAR(incr_arr, full_arr, 1e-14f);
+  EXPECT_NEAR(incr_slack, full_slack, 1e-14f);
+
+  deleteAllMemory();
+  Tcl_DeleteInterp(interp);
 }
 
 } // namespace sta

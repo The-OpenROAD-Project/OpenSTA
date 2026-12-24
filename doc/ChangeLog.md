@@ -3,6 +3,13 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/22
+
+`GraphDelayCalc` now notifies `Search` for incremental timing when a gate's
+previous delay was negative or when a shared net changes a parallel driver's
+delay, and invalidates drivers on wire-only delay changes. This can change
+incremental timing results where they were previously stale.
+
 ## 2026/12/18
 
 The read_saif command now annotates activities from `(PORT ...)` sections
