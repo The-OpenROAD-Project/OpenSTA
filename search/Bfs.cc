@@ -195,7 +195,9 @@ BfsIterator::visitParallel(Level to_level,
             if (visitors.empty()) {
               visitors.reserve(thread_count);
               for (size_t k = 0; k < thread_count; k++) {
-                visitors.push_back(visitor->copy());
+                VertexVisitor *copy = visitor->copy();
+                copy->setWorkerId(static_cast<int>(k));
+                visitors.push_back(copy);
               }
             }
             // ---- OpenROAD fork: BFS chunked dispatch (begin) ----
@@ -213,22 +215,37 @@ BfsIterator::visitParallel(Level to_level,
   return visit_count;
 }
 
+// ---- OpenROAD fork: BFS per-worker enqueue buffering (begin) ----
+void
+BfsIterator::enqueue(Vertex *vertex,
+                     int worker_id)
+{
+  if (worker_id >= 0 && worker_id < active_worker_count_) {
+    debugPrint(debug_, "bfs", 2, "enqueue {}", vertex->to_string(this));
+    if (!vertex->bfsInQueue(bfs_index_)
+        && vertex->trySetBfsInQueue(bfs_index_))
+      worker_enqueues_[worker_id].vertices.push_back(
+          {.vertex = vertex, .level = vertex->level()});
+  }
+  else
+    enqueue(vertex);
+}
+// ---- OpenROAD fork: BFS per-worker enqueue buffering (end) ----
+
 void
 BfsIterator::enqueue(Vertex *vertex)
 {
   debugPrint(debug_, "bfs", 2, "enqueue {}", vertex->to_string(this));
-  if (!vertex->bfsInQueue(bfs_index_)) {
+  if (!vertex->bfsInQueue(bfs_index_)
+      && vertex->trySetBfsInQueue(bfs_index_)) {
     Level level = vertex->level();
     LockGuard lock(queue_lock_);
-    if (!vertex->bfsInQueue(bfs_index_)) {
-      vertex->setBfsInQueue(bfs_index_, true);
-      queue_[level].push_back(vertex);
+    queue_[level].push_back(vertex);
 
-      if (levelLess(last_level_, level))
-        last_level_ = level;
-      if (levelLess(level, first_level_))
-        first_level_ = level;
-    }
+    if (levelLess(last_level_, level))
+      last_level_ = level;
+    if (levelLess(level, first_level_))
+      first_level_ = level;
   }
 }
 
@@ -350,8 +367,12 @@ BfsIterator::visitLevelChunked(VertexSeq &level_vertices,
   // queue lock acquisitions to one per worker. Each task claims chunks
   // atomically to keep fine-grained load balance across uneven vertices.
   size_t vertex_count = level_vertices.size();
+  size_t num_workers = visitors.size();
+  if (worker_enqueues_.size() < num_workers)
+    worker_enqueues_.resize(num_workers);
+  active_worker_count_ = static_cast<int>(num_workers);
   size_t num_tasks = std::min(
-      visitors.size(), std::max<size_t>(1, vertex_count / bfs_chunk_size));
+      num_workers, std::max<size_t>(1, vertex_count / bfs_chunk_size));
   std::atomic<size_t> next_index{0};
   BfsIndex bfs_index = bfs_index_;
   for (size_t t = 0; t < num_tasks; t++) {
@@ -377,6 +398,20 @@ BfsIterator::visitLevelChunked(VertexSeq &level_vertices,
     });
   }
   dispatch_queue_->finishTasks();
+  active_worker_count_ = 0;
+  for (size_t w = 0; w < num_workers; w++) {
+    std::vector<BfsEnqueuedVertex> &enq = worker_enqueues_[w].vertices;
+    if (!enq.empty()) {
+      for (const BfsEnqueuedVertex &ev : enq) {
+        queue_[ev.level].push_back(ev.vertex);
+        if (levelLess(last_level_, ev.level))
+          last_level_ = ev.level;
+        if (levelLess(ev.level, first_level_))
+          first_level_ = ev.level;
+      }
+      enq.clear();
+    }
+  }
 }
 // ---- OpenROAD fork: BFS chunked dispatch (end) ----
 
@@ -417,7 +452,8 @@ BfsFwdIterator::levelLess(Level level1,
 }
 
 void
-BfsFwdIterator::enqueueFanout(Vertex *vertex)
+BfsFwdIterator::enqueueFanout(Vertex *vertex,
+                              int worker_id)
 {
   if (search_pred_->searchFrom(vertex)) {
     VertexOutEdgeIterator edge_iter(vertex, graph_);
@@ -426,7 +462,7 @@ BfsFwdIterator::enqueueFanout(Vertex *vertex)
       Vertex *to_vertex = edge->to(graph_);
       if (search_pred_->searchThru(edge)
           && search_pred_->searchTo(to_vertex))
-        enqueue(to_vertex);
+        enqueue(to_vertex, worker_id);
     }
   }
 }
@@ -546,7 +582,8 @@ BfsBkwdIterator::enqueueAdjacentVertices(Vertex *vertex,
 }
 
 void
-BfsBkwdIterator::enqueueFanin(Vertex *vertex)
+BfsBkwdIterator::enqueueFanin(Vertex *vertex,
+                              int worker_id)
 {
   if (search_pred_->searchTo(vertex)) {
     VertexInEdgeIterator edge_iter(vertex, graph_);
@@ -555,7 +592,7 @@ BfsBkwdIterator::enqueueFanin(Vertex *vertex)
       Vertex *from_vertex = edge->from(graph_);
       if (search_pred_->searchFrom(from_vertex)
           && search_pred_->searchThru(edge))
-        enqueue(from_vertex);
+        enqueue(from_vertex, worker_id);
     }
   }
 }
