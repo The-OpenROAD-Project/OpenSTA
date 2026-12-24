@@ -970,7 +970,7 @@ protected:
   ReceiverModelPtr receiver_model_{nullptr};
   DriverWaveform *driver_waveform_[RiseFall::index_count]{nullptr, nullptr};
 
-  bool min_pulse_width_exists_:RiseFall::index_count {false};
+  unsigned min_pulse_width_exists_:RiseFall::index_count {0};
   bool min_period_exists_:1 {false};
   bool is_clk_:1 {false};
   bool is_reg_clk_:1 {false};

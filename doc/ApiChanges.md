@@ -2,6 +2,12 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/22
+
+`TimingRoleMap` now uses `std::less<>` so callers can perform heterogeneous
+string lookups (such as `std::string_view` or `const char *`) without
+constructing a `std::string`.
+
 ## 2026/12/18
 
 `Sdc::makeSceneBefore()` has been removed.

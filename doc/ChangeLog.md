@@ -3,6 +3,30 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/22
+
+`read_liberty` fixes for Liberty parsing and port attributes:
+
+- For a declared Liberty bus, `read_liberty` now rejects the entire port range
+  with warning 1292 if either endpoint is out of bounds. Previously it could
+  apply pin attributes or create timing arcs for the valid prefix before
+  warning 1295 on the first missing bit. This can change timing results for
+  libraries with partially out-of-range bus ranges.
+- Ranges on declared non-bus, non-bundle ports now emit warning 1293 instead
+  of 1295. Ranges on bundle ports continue to use indexed port-name lookup
+  without warning 1293.
+- `LibertyPort::minPulseWidth()` now stores per-edge existence flags
+  independently (previously a 2-bit `bool` bit-field collapsed both edges onto
+  bit 0).
+- `include_file` now restores the including filename after the included file
+  ends. Because of parser lookahead, the last statement of the included file
+  now names the outer file (previously the included file), the statement
+  immediately before `include_file` still names the included file, and line
+  numbers are still not reset or restored (all left for a follow-up).
+- Empty complex attributes (such as `foo() ;` and `define() ;`) no longer
+  dereference a null value list, and malformed `define` statements no longer
+  leak their parsed values.
+
 ## 2026/12/18
 
 The read_saif command now annotates activities from `(PORT ...)` sections
