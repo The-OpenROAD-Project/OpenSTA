@@ -149,7 +149,8 @@ protected:
   void seedInvalidDelays();
   void initSlew(Vertex *vertex);
   void seedRootSlew(Vertex *vertex,
-                    ArcDelayCalc *arc_delay_calc);
+                    ArcDelayCalc *arc_delay_calc,
+                    int worker_id = -1);
   void seedRootSlews();
   void seedDrvrSlew(Vertex *vertex,
                     ArcDelayCalc *arc_delay_calc);
@@ -238,7 +239,8 @@ protected:
   void zeroUnsetLoadSlews(const LoadPinIndexMap &load_pin_index_map,
                           RiseFallExists &load_slew_set);
   void findVertexDelay(Vertex *vertex,
-                       ArcDelayCalc *arc_delay_calc);
+                       ArcDelayCalc *arc_delay_calc,
+                       int worker_id = -1);
   DrvrLoadSlews loadSlews(const LoadPinIndexMap &load_pin_index_map);
   void enqueueCheckEdges(Vertex *vertex);
   bool loadSlewChanged(Vertex *load_vertex,

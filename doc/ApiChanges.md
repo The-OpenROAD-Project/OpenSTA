@@ -13,6 +13,14 @@ makes the voltage waveforms of the cell's own timing arcs.
 `OutputWaveforms::ensureVoltageWaveforms(vdd)` is thread safe, and the
 `ccs_ceff` and `prima` delay calculators call it on the waveforms they use.
 
+## 2026/12/15
+
+Added `VertexVisitor::workerId()` and `VertexVisitor::setWorkerId(int)`.
+
+Added `BfsIterator::enqueue(Vertex *, int)` and optional `int worker_id = -1`
+parameters on `BfsFwdIterator::enqueueFanout` and `BfsBkwdIterator::enqueueFanin`
+for per-worker buffered parallel BFS enqueues.
+
 ## 2026/12/14
 
 Added `Sdc::haveInputDelayRefPins()` and `Sdc::haveOutputDelayRefPins()` to report
