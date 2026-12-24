@@ -105,6 +105,10 @@ public:
   void clearNonSdc();
   // Remove the activities of a pin that is about to be deleted.
   void deletePinBefore(const Pin *pin);
+  // OpenROAD fork: clear net-inherited SAIF/VCD activity from a load pin
+  // about to be disconnected from its net (keeps driver and explicit user
+  // activity).
+  void disconnectPinBefore(const Pin *pin);
   void activitiesInvalid();
   void reportDesign(const Scene *scene,
                     int digits);

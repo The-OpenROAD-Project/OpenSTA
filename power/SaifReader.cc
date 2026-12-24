@@ -75,6 +75,8 @@ SaifReader::read()
     SaifParse parser(&scanner, this);
     // yyparse returns 0 on success.
     bool success = (parser.parse() == 0);
+    if (success && duration_ <= 0)
+      report_->warn(1863, "SAIF duration is zero or missing.");
     report_->report("Annotated {} pin activities.", annotated_pins_.size());
     return success;
   }
@@ -157,7 +159,7 @@ void
 SaifReader::setNetDurations(std::string &&net_name,
                             const SaifStateDurations &durations)
 {
-  if (in_scope_level_ > 0) {
+  if (in_scope_level_ > 0 && duration_ > 0) {
     Instance *parent = path_.empty() ? sdc_network_->topInstance() : path_.back();
     if (parent) {
       std::string unescaped_name = unescaped(net_name);
