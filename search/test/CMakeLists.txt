@@ -52,6 +52,7 @@ sta_module_tests("search"
     path_enum_groups
     path_enum_lazy
     path_enum_nworst
+    path_group_sort_batch
     port_pin_properties
     power_activity
     property
