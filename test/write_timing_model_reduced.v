@@ -6,9 +6,10 @@
 //  in_fast -> and2 -> out_mix
 //  r2/Q -> out_reg                           clock to output only
 // clk reaches the registers through a buffer, so the model has clock
-// tree paths.
-module top (clk, in_slow, in_fast, in_d, out_and, out_wire, out_mix, out_reg);
-  input clk, in_slow, in_fast, in_d;
+// tree paths. in_fast comes before in_slow in port order, so the slow
+// input's arc replaces the fast one's.
+module top (clk, in_fast, in_slow, in_d, out_and, out_wire, out_mix, out_reg);
+  input clk, in_fast, in_slow, in_d;
   output out_and, out_wire, out_mix, out_reg;
   wire clk_buf, s1, s2, s3, q1;
   BUF_X1 ckbuf (.A(clk), .Z(clk_buf));
