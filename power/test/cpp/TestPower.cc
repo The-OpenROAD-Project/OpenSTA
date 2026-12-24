@@ -948,6 +948,37 @@ TEST_F(PowerDesignTest, PowerWithClockConstraint) {
   EXPECT_GE(sequential.total(), 0.0f);
 }
 
+// OpenROAD fork: power activity simulation. Moving an annotation for a
+// netlist edit keeps the simulation results; a new input discards them.
+// Covers: Power::setUserActivity, Power::unsetUserActivity (new_input)
+TEST_F(PowerDesignTest, EditActivityKeepsSimulation) {
+  ASSERT_TRUE(design_loaded_);
+  sta_->ensureGraph();
+  Network *network = sta_->network();
+  PinSet clk_pins(network);
+  for (const char *port : {"clk1", "clk2", "clk3"})
+    clk_pins.insert(network->findPin(network->topInstance(), port));
+  FloatSeq waveform{0.0f, 0.5f};
+  sta_->makeClock("clk", clk_pins, false, 1.0f, waveform, "", sta_->cmdMode());
+
+  Power *pwr = sta_->power();
+  const Pin *u1_out = network->findPin("u1/Y");
+  const Pin *in1 = network->findPin("in1");
+  ASSERT_NE(u1_out, nullptr);
+  ASSERT_NE(in1, nullptr);
+  pwr->simulateActivities(sta_->cmdScene(), true, 10, 100, 1, 1, false);
+  ASSERT_TRUE(pwr->hasUserActivity(u1_out));
+  EXPECT_EQ(pwr->userActivity(u1_out).origin(), PwrActivityOrigin::simulation);
+
+  pwr->setUserActivity(in1, 0.2f, 0.5f, PwrActivityOrigin::user, false);
+  EXPECT_TRUE(pwr->hasUserActivity(u1_out));
+  pwr->unsetUserActivity(in1, false);
+  EXPECT_TRUE(pwr->hasUserActivity(u1_out));
+
+  pwr->setUserActivity(in1, 0.2f, 0.5f, PwrActivityOrigin::user);
+  EXPECT_FALSE(pwr->hasUserActivity(u1_out));
+}
+
 // Verify sequential and combinational power separation.
 // Covers: Power::power (sequential vs combinational categorization)
 TEST_F(PowerDesignTest, SequentialVsCombinational) {
