@@ -80,13 +80,13 @@ GatedClk::isGatedClkEnable(Vertex *enable_vertex,
       gclk_vertex = edge->to(graph_);
       const Pin *gclk_pin = gclk_vertex->pin();
       if (edge->role() == TimingRole::combinational()
+          && clk_network->isClock(gclk_vertex)
           && eval_pred->searchTo(gclk_vertex, mode)
           && eval_pred->searchThru(edge, mode)) {
         LibertyPort *gclk_port = network_->libertyPort(gclk_pin);
         func = gclk_port ? gclk_port->function() : nullptr;
         if (gclk_port
-            && func
-            && clk_network->isClock(gclk_vertex)) {
+            && func) {
           LibertyPortSet clk_ports = func->ports();
           for (LibertyPort *clk_port : clk_ports) {
             if (clk_port != enable_port)  {
