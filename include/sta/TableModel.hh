@@ -26,6 +26,7 @@
 
 #include <array>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -467,7 +468,9 @@ public:
   const TableAxis *slewAxis() const { return slew_axis_.get(); }
   const TableAxis *capAxis() const { return cap_axis_.get(); }
   // Make voltage wavefroms from liberty time/current values.
-  // Required before voltageTime, timeVoltage, voltageCurrent.
+  // Required before timeVoltage, timeCurrent, voltageTime, voltageCurrent,
+  // voltageWaveform, currentWaveform, voltageCurrentWaveform and
+  // finalResistance. Thread safe; only the first call does the work.
   void ensureVoltageWaveforms(float vdd);
   float timeCurrent(float slew,
                     float cap,
@@ -546,6 +549,7 @@ private:
   Table1Seq voltage_currents_;
   Table ref_times_;
   float vdd_{0.0F};
+  std::once_flag voltage_waveforms_once_;
   static constexpr size_t voltage_waveform_step_count_ = 100;
 };
 

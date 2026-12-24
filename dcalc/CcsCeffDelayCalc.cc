@@ -114,11 +114,13 @@ CcsCeffDelayCalc::gateDelay(const Pin *drvr_pin,
       drvr_library->supplyVoltage("VDD", vdd_, vdd_exists);
       if (!vdd_exists)
         report_->error(1700, "VDD not defined in library {}", drvr_library->name());
+      if (vdd_ == 0.0)
+        report_->error(1702, "VDD is 0 in library {}", drvr_library->name());
       vth_ = drvr_library->outputThreshold(drvr_rf_) * vdd_;
       vl_ = drvr_library->slewLowerThreshold(drvr_rf_) * vdd_;
       vh_ = drvr_library->slewUpperThreshold(drvr_rf_) * vdd_;
 
-      drvr_cell->ensureVoltageWaveforms(scenes_);
+      output_waveforms->ensureVoltageWaveforms(vdd_);
       output_waveforms_ = output_waveforms;
       ref_time_ = output_waveforms_->referenceTime(in_slew_);
       debugPrint(debug_, "ccs_dcalc", 1, "{} {}",

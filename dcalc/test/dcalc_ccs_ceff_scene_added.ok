@@ -1,0 +1,35 @@
+Startpoint: in (input port)
+Endpoint: out (output port)
+Path Group: unconstrained
+Path Type: max
+
+     Cap     Slew    Delay     Time   Description
+---------------------------------------------------------------------------
+                     0.000    0.000 v input external delay
+   1.192   20.000    0.000    0.000 v in (in)
+  12.193   50.317   16.953   16.953 ^ u1/Y (INVx2_ASAP7_75t_R)
+   0.000   18.198   53.570   70.524 v u2/Y (INVx2_ASAP7_75t_R)
+           18.198    0.000   70.524 v out (out)
+                             70.524   data arrival time
+---------------------------------------------------------------------------
+(Path is unconstrained)
+
+
+Startpoint: in (input port)
+Endpoint: out (output port)
+Path Group: unconstrained
+Path Type: max
+Corner: s2
+
+     Cap     Slew    Delay     Time   Description
+---------------------------------------------------------------------------
+                     0.000    0.000 v input external delay
+   1.192   20.000    0.000    0.000 v in (in)
+  12.193   50.317   16.953   16.953 ^ u1/Y (INVx2_ASAP7_75t_R)
+   0.000   18.198   53.570   70.524 v u2/Y (INVx2_ASAP7_75t_R)
+           18.198    0.000   70.524 v out (out)
+                             70.524   data arrival time
+---------------------------------------------------------------------------
+(Path is unconstrained)
+
+
