@@ -6,6 +6,15 @@ This file summarizes STA API changes for each release.
 
 `Sdc::makeSceneBefore()` has been removed.
 
+## 2026/12/17
+
+`Sta::readLiberty` has an overload with `skip_ccs` and `skip_internal_power`
+arguments for `read_liberty -skip {ccs internal_power}`. The
+two-argument `Sta::readLiberty` is unchanged.
+
+`LibertyLibrary::internalPowerSkipped()` reports whether the library was read
+without its internal power models.
+
 ## 2026/12/15
 
 Added `VertexVisitor::workerId()` and `VertexVisitor::setWorkerId(int)`.

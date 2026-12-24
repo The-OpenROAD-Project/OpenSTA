@@ -27,7 +27,7 @@
 namespace eval sta {
 
 define_cmd_args "read_liberty" \
-  {-min] [-max] [-infer_latches] filename} \
+  {-min] [-max] [-infer_latches] [-skip ccs|internal_power] filename} \
   -help {The `read_liberty` command reads a Liberty format library file. The first library that is read sets the units used by SDC/Tcl commands and reporting. The include_file attribute is supported.
 
 Liberty `generated_clock` groups are installed as generated clocks when the design is linked with `link_design`.
@@ -65,22 +65,38 @@ cell (inferred_latch) {
 
 In this example a positive level-sensitive latch is inferred.
 
+`-skip` makes the library smaller and faster to read, for runs that do not need some of its data. `-skip ccs` does not build the CCS `output_current` and `receiver_capacitance` models. Delay calculators other than `ccs_ceff` and `prima` do not use them, so their delays are unchanged. `ccs_ceff` and `prima` use the table models instead, as for a cell without CCS data, and noise analysis warns that the drivers have no CCS timing model. `-skip internal_power` does not build the `internal_power` models. Reporting power is an error for a design with an instance of a cell from such a library.
+
 Files compressed with gzip are automatically uncompressed.} \
   -arg_help {
     -min {Use the library for min-delay (hold) analysis.}
     -max {Use the library for max-delay (setup) analysis.}
     filename {The Liberty file name to read.}
     -infer_latches {Infer latches from timing arcs when the Liberty file has no latch groups.}
+    -skip {List of ccs|internal_power. `ccs`: do not build CCS output_current and receiver_capacitance models. `internal_power`: do not build internal_power models.}
   }
 
 proc_redirect read_liberty {
-  parse_key_args "read_liberty" args keys {} \
+  parse_key_args "read_liberty" args keys {-skip} \
     flags {-infer_latches}
   check_argc_eq1 "read_liberty" $args
 
   set filename [file_tilde_expand [lindex $args 0]]
   set infer_latches [info exists flags(-infer_latches)]
-  read_liberty_cmd $filename $infer_latches
+  set skip_ccs 0
+  set skip_internal_power 0
+  if { [info exists keys(-skip)] } {
+    foreach skip $keys(-skip) {
+      if { $skip eq "ccs" } {
+        set skip_ccs 1
+      } elseif { $skip eq "internal_power" } {
+        set skip_internal_power 1
+      } else {
+        sta_error 2422 "read_liberty -skip $skip is not ccs or internal_power."
+      }
+    }
+  }
+  read_liberty_cmd $filename $infer_latches $skip_ccs $skip_internal_power
 }
 
 # for regression testing

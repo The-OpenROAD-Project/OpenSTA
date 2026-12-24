@@ -213,6 +213,7 @@ protected:
 
   void ensureInstPowers();
   void findInstPowers();
+  const LibertyLibrary *internalPowerSkippedLibrary(LibertyCell *cell);
   // Optional out_caps holds precomputed output load caps in pinIterator order;
   // optional bdd_mgr supplies a worker-owned BDD manager instead of bdd_.
   PowerResult power(const Instance *inst,

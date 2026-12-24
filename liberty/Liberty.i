@@ -117,10 +117,13 @@ private:
 
 bool
 read_liberty_cmd(char *filename,
-                 bool infer_latches)
+                 bool infer_latches,
+                 bool skip_ccs,
+                 bool skip_internal_power)
 {
   Sta *sta = Sta::sta();
-  LibertyLibrary *lib = sta->readLiberty(filename, infer_latches);
+  LibertyLibrary *lib = sta->readLiberty(filename, infer_latches, skip_ccs,
+                                         skip_internal_power);
   return (lib != nullptr);
 }
 
