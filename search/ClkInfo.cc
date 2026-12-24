@@ -57,9 +57,11 @@ ClkInfo::ClkInfo(Scene *scene,
   uncertainties_(uncertainties),
   insertion_(insertion),
   latency_(latency),
+  crpr_clk_vertex_id_(crpr_clk_path_.vertexId(sta)),
   is_propagated_(is_propagated),
   is_gen_clk_src_path_(is_gen_clk_src_path),
-  crpr_path_refs_filter_(crpr_clk_path ? crpr_clk_path->tag(sta)->isFilter() : false),
+  crpr_path_refs_filter_(!crpr_clk_path_.isNull()
+                         && crpr_clk_path_.tag(sta)->isFilter()),
   is_pulse_clk_(pulse_clk_sense != nullptr),
   pulse_clk_sense_(pulse_clk_sense ? pulse_clk_sense->index() : 0),
   min_max_index_(min_max->index())
@@ -79,12 +81,9 @@ ClkInfo::findHash(const StaState *sta)
     hashIncr(hash_, network->vertexId(clk_src_));
   if (gen_clk_src_)
     hashIncr(hash_, network->vertexId(gen_clk_src_));
-  if (crpr_clk_path_.isNull())
-    hashIncr(hash_, vertex_id_null);
-  else {
-    hashIncr(hash_, crpr_clk_path_.vertexId(sta));
+  hashIncr(hash_, crpr_clk_vertex_id_);
+  if (!crpr_clk_path_.isNull())
     hashIncr(hash_, crpr_clk_path_.tag(sta)->hash(false, sta));
-  }
 
   std::hash<float> hash_float;
   if (uncertainties_) {
@@ -110,12 +109,6 @@ const MinMax *
 ClkInfo::minMax() const
 {
   return MinMax::find(min_max_index_);
-}
-
-VertexId
-ClkInfo::crprClkVertexId(const StaState *sta) const
-{
-  return crpr_clk_path_.vertexId(sta);
 }
 
 const MinMax *
