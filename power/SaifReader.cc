@@ -59,6 +59,15 @@ readSaif(const char *filename,
   return success;
 }
 
+// OpenROAD fork: keep 3-arg overload for backwards compatibility.
+bool
+readSaif(const char *filename,
+         const char *scope,
+         StaState *sta)
+{
+  return readSaif(filename, scope, nullptr, sta);
+}
+
 SaifReader::SaifReader(const char *filename,
                        const char *scope,
                        const Sdc *sdc,

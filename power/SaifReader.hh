@@ -35,4 +35,10 @@ readSaif(const char *filename,
          const Sdc *sdc,
          StaState *sta);
 
+// OpenROAD fork: keep 3-arg overload for backwards compatibility.
+bool
+readSaif(const char *filename,
+         const char *scope,
+         StaState *sta);
+
 } // namespace sta
