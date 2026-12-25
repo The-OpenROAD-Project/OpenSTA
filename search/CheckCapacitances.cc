@@ -195,7 +195,8 @@ CheckCapacitances::findLimit(const Pin *pin,
       LibertyPort *scene_port = port->scenePort(scene, min_max);
       scene_port->capacitanceLimit(min_max, limit1, exists1);
       if (!exists1
-          && port->direction()->isAnyOutput())
+          && port->direction()->isAnyOutput()
+          && min_max == MinMax::max())
         scene_port->libertyLibrary()->defaultMaxCapacitance(limit1, exists1);
       if (exists1
           && (!exists

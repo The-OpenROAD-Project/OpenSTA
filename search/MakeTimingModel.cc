@@ -262,7 +262,8 @@ MakeTimingModel::setPortLimits(const Pin *pin,
 
       if (dir->isAnyOutput()) {
         port->capacitanceLimit(min_max_, limit, exists);
-        if (!exists)
+        if (!exists
+            && port->direction()->isAnyOutput())
           lib->defaultMaxCapacitance(limit, exists);
         if (exists && limit < cap_limit) {
           cap_limit = limit;

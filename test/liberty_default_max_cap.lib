@@ -19,4 +19,18 @@ library(default_max_cap) {
       }
     }
   }
+  cell(BUFL) {
+    pin(A) { direction : input; capacitance : 0.002; }
+    pin(Y) { direction : output;
+      function : "A";
+      max_capacitance : 0.5;
+      timing() {
+        related_pin : "A";
+        cell_rise(scalar) { values("0.1"); }
+        cell_fall(scalar) { values("0.1"); }
+        rise_transition(scalar) { values("0.05"); }
+        fall_transition(scalar) { values("0.05"); }
+      }
+    }
+  }
 }
