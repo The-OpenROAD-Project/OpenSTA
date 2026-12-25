@@ -226,7 +226,10 @@ read_saif_file(const char *filename,
 {
   Sta *sta = Sta::sta();
   sta->ensureLibLinked();
-  return readSaif(filename, scope, sta);
+  // OpenROAD fork: ensure generated clock periods are computed before
+  // read_saif compares SAIF periods against SDC.
+  sta->updateGeneratedClks();
+  return readSaif(filename, scope, sta->cmdSdc(), sta);
 }
 
 // ---- OpenROAD fork: power activity simulation (begin) ----

@@ -3,6 +3,12 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/23
+
+Added `read_saif` warnings `STA-1454` (when the SAIF clock period differs
+from the SDC clock period by more than 10%) and `STA-1455` (when a clock pin
+has no SAIF transitions), mirroring `read_vcd` (`STA-1452`/`STA-1453`).
+
 ## 2026/12/18
 
 The read_saif command now annotates activities from `(PORT ...)` sections
