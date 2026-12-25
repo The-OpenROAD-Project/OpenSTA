@@ -1,0 +1,16 @@
+max capacitance
+
+Pin u1/Y ^
+max capacitance    0.05
+capacitance        0.08
+-----------------------
+Slack             -0.03 (VIOLATED)
+
+max capacitance
+
+Pin                                    Limit     Cap   Slack
+------------------------------------------------------------
+u1/Y                                    0.05    0.01    0.04 (MET)
+
+model out max_capacitance: 0.500
+model ft_out max_capacitance: none
