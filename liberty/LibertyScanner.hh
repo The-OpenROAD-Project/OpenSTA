@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <deque>
 #include <istream>
 #include <string>
 #include <string_view>
@@ -39,37 +40,41 @@
 namespace sta {
 
 class Report;
-class LibertyParser;
 
 class LibertyScanner : public LibertyFlexLexer
 {
 public:
   LibertyScanner(std::istream *stream,
                  std::string_view filename,
-                 LibertyParser *reader,
                  Report *report);
   virtual int lex(LibertyParse::semantic_type *yylval,
                   LibertyParse::location_type *yylloc);
   // YY_DECL defined in LibertyLex.ll
   // Method body created by flex in LibertyLex.cc
 
+  std::string *filenamePtr() const { return filename_ptr_; }
+
   // Get rid of override virtual function warning.
   using FlexLexer::yylex;
 
 private:
-  bool includeBegin();
-  void fileEnd();
+  std::string *internFilename(std::string_view filename);
+  bool includeBegin(LibertyParse::location_type *loc);
+  void fileEnd(LibertyParse::location_type *loc);
   void error(const char *msg);
 
   std::istream *stream_;
   std::string filename_;
-  LibertyParser *reader_;
   Report *report_;
   std::string token_;
+  std::deque<std::string> filenames_;
+  std::string *filename_ptr_;
 
   // Previous lex state for include files.
   std::string filename_prev_;
   std::istream *stream_prev_{nullptr};
+  LibertyParse::location_type loc_prev_;
+  int lineno_prev_{1};
 };
 
 } // namespace sta

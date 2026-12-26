@@ -1198,7 +1198,7 @@ LibertyReader::readCell(LibertyCell *cell,
 {
   readBusTypes(cell, cell_group);
   // Make ports first because they are referenced by functions, timing arcs, etc.
-  LibertyPortGroupMap port_group_map = makeCellPorts(cell, cell_group);
+  LibertyPortGroupSeq port_group_map = makeCellPorts(cell, cell_group);
 
   // Make ff/latch output ports.
   makeSequentials(cell, cell_group);
@@ -1281,11 +1281,22 @@ LibertyReader::checkScaledCell(LibertyCell *scaled_cell,
             op_cond_name);
 }
 
-LibertyPortGroupMap
+static void
+addPortGroup(LibertyPortGroupSeq &port_groups,
+             const LibertyGroup *group,
+             LibertyPort *port)
+{
+  if (!port_groups.empty() && port_groups.back().first == group)
+    port_groups.back().second.push_back(port);
+  else
+    port_groups.emplace_back(group, LibertyPortSeq{port});
+}
+
+LibertyPortGroupSeq
 LibertyReader::makeCellPorts(LibertyCell *cell,
                              const LibertyGroup *cell_group)
 {
-  LibertyPortGroupMap port_group_map;
+  LibertyPortGroupSeq port_group_map;
   for (const LibertyGroup *subgroup : cell_group->subgroups()) {
     const std::string &type = subgroup->type();
     if (type == "pin")
@@ -1303,20 +1314,21 @@ LibertyReader::makeCellPorts(LibertyCell *cell,
 void
 LibertyReader::makePinPort(LibertyCell *cell,
                            const LibertyGroup *pin_group,
-                           LibertyPortGroupMap &port_group_map)
+                           LibertyPortGroupSeq &port_group_map)
 {
   for (const LibertyAttrValue *port_value : pin_group->params()) {
     const std::string &port_name = port_value->stringValue();
     LibertyPort *port = makePort(cell, port_name);
-    port_group_map[pin_group].push_back(port);
+    addPortGroup(port_group_map, pin_group, port);
   }
 }
 
 void
 LibertyReader::makeBusPort(LibertyCell *cell,
                            const LibertyGroup *bus_group,
-                           LibertyPortGroupMap &port_group_map)
+                           LibertyPortGroupSeq &port_group_map)
 {
+  bool made_bus_port = false;
   for (const LibertyAttrValue *port_value : bus_group->params()) {
     const std::string &port_name = port_value->stringValue();
     const LibertySimpleAttr *bus_type_attr = bus_group->findSimpleAttr("bus_type");
@@ -1332,9 +1344,8 @@ LibertyReader::makeBusPort(LibertyCell *cell,
           LibertyPort *bus_port = makeBusPort(cell, port_name,
                                               bus_dcl->from(), bus_dcl->to(),
                                               bus_dcl);
-          port_group_map[bus_group].push_back(bus_port);
-          // Make ports for pin groups inside the bus group.
-          makeBusPinPorts(cell, bus_group, port_group_map);
+          addPortGroup(port_group_map, bus_group, bus_port);
+          made_bus_port = true;
         }
         else
           warn(1235, bus_type_attr, "bus_type {} not found.", bus_type);
@@ -1343,12 +1354,15 @@ LibertyReader::makeBusPort(LibertyCell *cell,
     else
       warn(1236, bus_group, "bus_type not found.");
   }
+  if (made_bus_port)
+    // Make ports for pin groups inside the bus group.
+    makeBusPinPorts(cell, bus_group, port_group_map);
 }
 
 void
 LibertyReader::makeBusPinPorts(LibertyCell *cell,
                                const LibertyGroup *bus_group,
-                               LibertyPortGroupMap &port_group_map)
+                               LibertyPortGroupSeq &port_group_map)
 {
   for (const LibertyGroup *pin_group : bus_group->findSubgroups("pin")) {
     for (const LibertyAttrValue *param : pin_group->params()) {
@@ -1360,7 +1374,7 @@ LibertyReader::makeBusPinPorts(LibertyCell *cell,
         while (name_iter.hasNext()) {
           LibertyPort *pin_port = name_iter.next();
           if (pin_port) {
-            port_group_map[pin_group].push_back(pin_port);
+            addPortGroup(port_group_map, pin_group, pin_port);
           }
           else
             warn(1232, pin_group, "pin {} not found.", pin_name);
@@ -1375,7 +1389,7 @@ LibertyReader::makeBusPinPorts(LibertyCell *cell,
 void
 LibertyReader::makeBundlePort(LibertyCell *cell,
                               const LibertyGroup *bundle_group,
-                              LibertyPortGroupMap &port_group_map)
+                              LibertyPortGroupSeq &port_group_map)
 {
   if (bundle_group->hasFirstParam()) {
     const std::string &bundle_name = bundle_group->firstParam();
@@ -1394,7 +1408,7 @@ LibertyReader::makeBundlePort(LibertyCell *cell,
         }
       }
       LibertyPort *bundle_port = builder_.makeBundlePort(cell, bundle_name, members);
-      port_group_map[bundle_group].push_back(bundle_port);
+      addPortGroup(port_group_map, bundle_group, bundle_port);
       // Make ports for pin groups inside the bundle group.
       makeBundlePinPorts(cell, bundle_group, port_group_map);
     }
@@ -1408,7 +1422,7 @@ LibertyReader::makeBundlePort(LibertyCell *cell,
 void
 LibertyReader::makeBundlePinPorts(LibertyCell *cell,
                                   const LibertyGroup *bundle_group,
-                                  LibertyPortGroupMap &port_group_map)
+                                  LibertyPortGroupSeq &port_group_map)
 {
   for (const LibertyGroup *pin_group : bundle_group->findSubgroups("pin")) {
     for (LibertyAttrValue *param : pin_group->params()) {
@@ -1418,7 +1432,7 @@ LibertyReader::makeBundlePinPorts(LibertyCell *cell,
         LibertyPort *pin_port = cell->findLibertyPort(pin_name);
         if (pin_port == nullptr)
           pin_port = makePort(cell, pin_name);
-        port_group_map[pin_group].push_back(pin_port);
+        addPortGroup(port_group_map, pin_group, pin_port);
       }
       else
         warn(1234, pin_group, "pin name is not a string.");

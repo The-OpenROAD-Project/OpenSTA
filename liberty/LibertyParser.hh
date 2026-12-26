@@ -68,10 +68,10 @@ public:
                 LibertyGroupVisitor *library_visitor,
                 Report *report);
   const std::string &filename() const { return filename_; }
-  void setFilename(std::string_view filename);
   Report *report() const { return report_; }
   LibertyDefine *makeDefine(const LibertyAttrValueSeq *values,
-                           int line);
+                            std::string_view filename,
+                            int line);
   LibertyAttrType attrValueType(const std::string &value_type_name);
   LibertyGroupType groupType(const std::string &group_type_name);
   void groupBegin(std::string &&type,
@@ -86,8 +86,12 @@ public:
                                     int line);
   // OpenROAD fork: binary liberty support.
   LibertyComplexAttr *makeComplexAttr(std::string &&name,
-                                     LibertyAttrValueSeq *values,
-                                     int line);
+                                      LibertyAttrValueSeq *values,
+                                      int line);
+  LibertyComplexAttr *makeComplexAttr(std::string &&name,
+                                      LibertyAttrValueSeq *values,
+                                      std::string_view filename,
+                                      int line);
   LibertyAttrValue *makeAttrValueString(std::string &&value);
   LibertyAttrValue *makeAttrValueFloat(float value);
   // OpenROAD fork: binary liberty support.
@@ -185,15 +189,6 @@ protected:
   LibertyVariableSeq variables_;
 };
 
-class LibertyGroupLineLess
-{
-public:
-  bool
-  operator()(const LibertyGroup *group1,
-             const LibertyGroup *group2) const {
-    return group1->line() < group2->line();
-  }
-};
 
 // Simple attributes: name : value;
 class LibertySimpleAttr

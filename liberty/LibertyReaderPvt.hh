@@ -30,6 +30,7 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <unordered_map>
 
@@ -59,8 +60,7 @@ class OutputWaveform;
 using LibraryGroupVisitor = void (LibertyReader::*)(const LibertyGroup *group,
                                                     LibertyGroup *parent_group);
 using LibraryGroupVisitorMap = std::unordered_map<std::string, LibraryGroupVisitor>;
-using LibertyPortGroupMap = std::map<const LibertyGroup*, LibertyPortSeq,
-                                     LibertyGroupLineLess>;
+using LibertyPortGroupSeq = std::vector<std::pair<const LibertyGroup*, LibertyPortSeq>>;
 using OutputWaveformSeq = std::vector<OutputWaveform>;
 
 // Timing group attributes most timing groups do not have.
@@ -214,23 +214,23 @@ protected:
   void readCell(LibertyCell *cell,
                 const LibertyGroup *cell_group);
   void readScaledCell(const LibertyGroup *scaled_cell_group);
-  LibertyPortGroupMap makeCellPorts(LibertyCell *cell,
+  LibertyPortGroupSeq makeCellPorts(LibertyCell *cell,
                                     const LibertyGroup *cell_group);
   void makePinPort(LibertyCell *cell,
                    const LibertyGroup *pin_group,
-                   LibertyPortGroupMap &port_group_map);
+                   LibertyPortGroupSeq &port_group_map);
   void makeBusPort(LibertyCell *cell,
                    const LibertyGroup *bus_group,
-                   LibertyPortGroupMap &port_group_map);
+                   LibertyPortGroupSeq &port_group_map);
   void makeBusPinPorts(LibertyCell *cell,
                        const LibertyGroup *bus_group,
-                       LibertyPortGroupMap &port_group_map);
+                       LibertyPortGroupSeq &port_group_map);
   void makeBundlePort(LibertyCell *cell,
                       const LibertyGroup *bundle_group,
-                      LibertyPortGroupMap &port_group_map);
+                      LibertyPortGroupSeq &port_group_map);
   void makeBundlePinPorts(LibertyCell *cell,
                           const LibertyGroup *bundle_group,
-                          LibertyPortGroupMap &port_group_map);
+                          LibertyPortGroupSeq &port_group_map);
   void makePgPinPort(LibertyCell *cell,
                      const LibertyGroup *pg_pin_group);
   LibertyPort *makePort(LibertyCell *cell,

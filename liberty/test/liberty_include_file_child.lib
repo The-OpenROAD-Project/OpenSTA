@@ -1,0 +1,3 @@
+/* child line 1 */
+cell(INC_CELL) { area : 1.0 ; pin(A) { direction : input ; } }
+define(bad_child, cell) ;
