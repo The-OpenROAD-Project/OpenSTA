@@ -2997,4 +2997,61 @@ TEST_F(VerilogInputAliasTest, SupplyPortAliasesKeepOutputDirection) {
   EXPECT_NE(written().find("assign ground_port = ground_net;"), std::string::npos);
 }
 
+TEST(VerilogKeywordEscapeTest, KeywordIdentifiersRoundTrip) {
+  Tcl_Interp *interp = Tcl_CreateInterp();
+  initSta();
+  Sta *sta = new Sta;
+  Sta::setSta(sta);
+  sta->makeComponents();
+  dynamic_cast<ReportTcl*>(sta->report())->setTclInterp(interp);
+
+  auto dir = std::filesystem::temp_directory_path();
+  std::string in_file = (dir / "VerilogKeywordEscapeTest_in.v").string();
+  std::string out_file = (dir / "VerilogKeywordEscapeTest_out.v").string();
+
+  const char *verilog = R"(
+module buf_leaf (input I, output O);
+endmodule
+module \module (input \input , input \assign , output \output , output \reg );
+  wire \wire ;
+  wire [1:0] \always ;
+  buf_leaf \assign_inst (.I(\input ), .O(\wire ));
+  buf_leaf \endmodule (.I(\wire ), .O(\output ));
+  buf_leaf \begin (.I(\assign ), .O(\always [0]));
+  buf_leaf \end (.I(\always [0]), .O(\reg ));
+endmodule
+)";
+  {
+    std::ofstream out(in_file, std::ios::binary);
+    out << verilog;
+  }
+
+  ASSERT_TRUE(sta->readVerilog(in_file.c_str()));
+  ASSERT_TRUE(sta->linkDesign("module", true));
+  writeVerilog(out_file.c_str(), false, nullptr, sta->network());
+
+  std::ifstream in(out_file, std::ios::binary);
+  std::ostringstream text;
+  text << in.rdbuf();
+  std::string emitted = text.str();
+  EXPECT_NE(emitted.find("module \\module  ("), std::string::npos) << emitted;
+  EXPECT_NE(emitted.find("input \\input ;"), std::string::npos) << emitted;
+  EXPECT_NE(emitted.find("output \\output ;"), std::string::npos) << emitted;
+  EXPECT_NE(emitted.find("wire \\wire ;"), std::string::npos) << emitted;
+  EXPECT_NE(emitted.find("wire [0:0] \\always ;"), std::string::npos) << emitted;
+  EXPECT_NE(emitted.find("buf_leaf \\endmodule  ("), std::string::npos) << emitted;
+  EXPECT_NE(emitted.find("buf_leaf \\begin  ("), std::string::npos) << emitted;
+  EXPECT_NE(emitted.find(".O(\\always [0])"), std::string::npos) << emitted;
+
+  // Emitted Verilog must re-read and re-link cleanly.
+  EXPECT_TRUE(sta->readVerilog(out_file.c_str()));
+  EXPECT_TRUE(sta->linkDesign("module", true));
+
+  std::error_code error;
+  std::filesystem::remove(in_file, error);
+  std::filesystem::remove(out_file, error);
+  deleteAllMemory();
+  Tcl_DeleteInterp(interp);
+}
+
 } // namespace sta

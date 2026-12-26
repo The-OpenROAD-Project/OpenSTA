@@ -24,6 +24,8 @@
 
 #include "VerilogNamespace.hh"
 
+#include <algorithm>
+#include <array>
 #include <cctype>
 
 #include "ParseBus.hh"
@@ -88,6 +90,34 @@ isIdentifierStart(char ch)
   return std::isalpha(static_cast<unsigned char>(ch)) != 0 || ch == '_';
 }
 
+// IEEE 1364-2005 Annex B reserved keywords (sorted for binary_search).
+static bool
+isVerilogKeyword(std::string_view name)
+{
+  static constexpr std::array<std::string_view, 124> keywords = {
+    "always", "and", "assign", "automatic", "begin", "buf", "bufif0",
+    "bufif1", "case", "casex", "casez", "cell", "cmos", "config",
+    "deassign", "default", "defparam", "design", "disable", "edge", "else",
+    "end", "endcase", "endconfig", "endfunction", "endgenerate",
+    "endmodule", "endprimitive", "endspecify", "endtable", "endtask",
+    "event", "for", "force", "forever", "fork", "function", "generate",
+    "genvar", "highz0", "highz1", "if", "ifnone", "incdir", "include",
+    "initial", "inout", "input", "instance", "integer", "join", "large",
+    "liblist", "library", "localparam", "macromodule", "medium", "module",
+    "nand", "negedge", "nmos", "nor", "noshowcancelled", "not", "notif0",
+    "notif1", "or", "output", "parameter", "pmos", "posedge", "primitive",
+    "pull0", "pull1", "pulldown", "pullup", "pulsestyle_ondetect",
+    "pulsestyle_onevent", "rcmos", "real", "realtime", "reg", "release",
+    "repeat", "rnmos", "rpmos", "rtran", "rtranif0", "rtranif1",
+    "scalared", "showcancelled", "signed", "small", "specify", "specparam",
+    "strong0", "strong1", "supply0", "supply1", "table", "task", "time",
+    "tran", "tranif0", "tranif1", "tri", "tri0", "tri1", "triand", "trior",
+    "trireg", "unsigned", "use", "uwire", "vectored", "wait", "wand",
+    "weak0", "weak1", "while", "wire", "wor", "xnor", "xor"
+  };
+  return std::binary_search(keywords.begin(), keywords.end(), name);
+}
+
 static std::string
 staToVerilog(std::string_view sta_name)
 {
@@ -115,7 +145,8 @@ staToVerilog(std::string_view sta_name)
       escaped_name += ch;
     }
   }
-  if (!sta_name.empty() && !isIdentifierStart(sta_name[0]))
+  if (!sta_name.empty()
+      && (!isIdentifierStart(sta_name[0]) || isVerilogKeyword(sta_name)))
     escaped = true;
   if (escaped) {
     // Add a terminating space.
@@ -156,7 +187,8 @@ staToVerilog2(std::string_view sta_name)
       escaped_name += ch;
     }
   }
-  if (!sta_name.empty() && !isIdentifierStart(sta_name[0]))
+  if (!sta_name.empty()
+      && (!isIdentifierStart(sta_name[0]) || isVerilogKeyword(sta_name)))
     escaped = true;
   if (escaped) {
     // Add a terminating space.
