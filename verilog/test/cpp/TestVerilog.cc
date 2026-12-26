@@ -2997,4 +2997,143 @@ TEST_F(VerilogInputAliasTest, SupplyPortAliasesKeepOutputDirection) {
   EXPECT_NE(written().find("assign ground_port = ground_net;"), std::string::npos);
 }
 
+class VerilogUnconnectedFillerTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    interp_ = Tcl_CreateInterp();
+    initSta();
+    sta_ = new Sta;
+    Sta::setSta(sta_);
+    sta_->makeComponents();
+    dynamic_cast<ReportTcl*>(sta_->report())->setTclInterp(interp_);
+    const auto *test = ::testing::UnitTest::GetInstance()->current_test_info();
+    auto dir = std::filesystem::temp_directory_path();
+    std::string stem = std::string(test->test_suite_name()) + "." + test->name();
+    in_file_ = (dir / (stem + "_in.v")).string();
+    out_file_ = (dir / (stem + "_out.v")).string();
+  }
+
+  void TearDown() override {
+    std::error_code error;
+    std::filesystem::remove(in_file_, error);
+    std::filesystem::remove(out_file_, error);
+    deleteAllMemory();
+    Tcl_DeleteInterp(interp_);
+  }
+
+  std::string roundTrip(const char *verilog_text, const char *top_name) {
+    {
+      std::ofstream out(in_file_, std::ios::binary);
+      out << verilog_text;
+    }
+    EXPECT_TRUE(sta_->readVerilog(in_file_.c_str()));
+    EXPECT_TRUE(sta_->linkDesign(top_name, true));
+    writeVerilog(out_file_.c_str(), false, nullptr, sta_->network());
+    std::ifstream in(out_file_, std::ios::binary);
+    std::ostringstream text;
+    text << in.rdbuf();
+    return text.str();
+  }
+
+  static size_t countOccurrences(const std::string &haystack,
+                                 const std::string &needle) {
+    size_t count = 0;
+    size_t pos = 0;
+    while ((pos = haystack.find(needle, pos)) != std::string::npos) {
+      count++;
+      pos += needle.size();
+    }
+    return count;
+  }
+
+  Tcl_Interp *interp_{nullptr};
+  Sta *sta_{nullptr};
+  std::string in_file_;
+  std::string out_file_;
+};
+
+TEST_F(VerilogUnconnectedFillerTest, AvoidsExistingModuleNames) {
+  const char *verilog = R"(
+module buf_leaf (input I, output O);
+endmodule
+module bus_leaf (input [1:0] A, output Y);
+  assign Y = A[0];
+endmodule
+module nc_top (input in_t, input _NC2, output out_t);
+  wire _NC1;
+  wire [1:0] _NC3;
+  wire leaf_y;
+  wire bus_y;
+  buf_leaf u_b1 (.I(in_t), .O(_NC1));
+  buf_leaf u_b2 (.I(_NC1), .O(out_t));
+  buf_leaf u_b3 (.I(in_t), .O(_NC3[0]));
+  buf_leaf u_b4 (.I(_NC2), .O(_NC3[1]));
+  bus_leaf u_bus (.A(_NC3), .Y(bus_y));
+  bus_leaf _NC4 (.Y(leaf_y));
+endmodule
+)";
+  std::string out = roundTrip(verilog, "nc_top");
+  EXPECT_EQ(countOccurrences(out, "wire _NC1;"), 1u) << out;
+  EXPECT_EQ(countOccurrences(out, "wire _NC2;"), 0u) << out;
+  EXPECT_EQ(countOccurrences(out, "wire _NC3;"), 0u) << out;
+  EXPECT_EQ(countOccurrences(out, "wire [1:0] _NC3;"), 1u) << out;
+  EXPECT_EQ(countOccurrences(out, "wire _NC4;"), 0u) << out;
+  EXPECT_EQ(countOccurrences(out, "wire _NC5;"), 1u) << out;
+  EXPECT_EQ(countOccurrences(out, "wire _NC6;"), 1u) << out;
+  EXPECT_NE(out.find(".A({_NC5,"), std::string::npos) << out;
+  EXPECT_NE(out.find("_NC6})"), std::string::npos) << out;
+
+  // Verify emitted Verilog re-reads cleanly and does not alias live _NC1.
+  EXPECT_TRUE(sta_->readVerilog(out_file_.c_str()));
+  EXPECT_TRUE(sta_->linkDesign("nc_top", true));
+  Network *net = sta_->network();
+  Instance *top = net->topInstance();
+  Instance *leaf = net->findChild(top, "_NC4");
+  ASSERT_NE(leaf, nullptr);
+  Net *live_nc1 = net->findNet(top, "_NC1");
+  ASSERT_NE(live_nc1, nullptr);
+  EXPECT_NE(net->net(net->findPin(leaf, "A[0]")), live_nc1);
+  EXPECT_NE(net->net(net->findPin(leaf, "A[1]")), live_nc1);
+}
+
+TEST_F(VerilogUnconnectedFillerTest, ResetsCounterPerModule) {
+  const char *verilog = R"(
+module buf_leaf (input I, output O);
+endmodule
+module bus_leaf (input [1:0] A, output Y);
+  assign Y = A[0];
+endmodule
+module nc_sub (input s_in, output s_out);
+  wire _NC2;
+  wire sub_y;
+  buf_leaf u_sb1 (.I(s_in), .O(_NC2));
+  buf_leaf u_sb2 (.I(_NC2), .O(s_out));
+  bus_leaf u_sub_leaf (.Y(sub_y));
+endmodule
+module nc_hier_top (input t_in, output t_out);
+  wire top_y;
+  bus_leaf u_top_leaf (.Y(top_y));
+  nc_sub u_sub (.s_in(t_in), .s_out(t_out));
+endmodule
+)";
+  std::string out = roundTrip(verilog, "nc_hier_top");
+  size_t sub_pos = out.find("module nc_sub");
+  ASSERT_NE(sub_pos, std::string::npos) << out;
+  std::string top_mod = out.substr(0, sub_pos);
+  std::string sub_mod = out.substr(sub_pos);
+  EXPECT_EQ(countOccurrences(top_mod, "wire _NC1;"), 1u) << top_mod;
+  EXPECT_EQ(countOccurrences(top_mod, "wire _NC2;"), 1u) << top_mod;
+  EXPECT_NE(top_mod.find(".A({_NC1,"), std::string::npos) << top_mod;
+  EXPECT_NE(top_mod.find("_NC2})"), std::string::npos) << top_mod;
+  EXPECT_EQ(countOccurrences(sub_mod, "wire _NC1;"), 1u) << sub_mod;
+  EXPECT_EQ(countOccurrences(sub_mod, "wire _NC2;"), 1u) << sub_mod;
+  EXPECT_EQ(countOccurrences(sub_mod, "wire _NC3;"), 1u) << sub_mod;
+  EXPECT_NE(sub_mod.find(".A({_NC1,"), std::string::npos) << sub_mod;
+  EXPECT_NE(sub_mod.find("_NC3})"), std::string::npos) << sub_mod;
+  EXPECT_EQ(sub_mod.find("_NC4"), std::string::npos) << sub_mod;
+
+  EXPECT_TRUE(sta_->readVerilog(out_file_.c_str()));
+  EXPECT_TRUE(sta_->linkDesign("nc_hier_top", true));
+}
+
 } // namespace sta
