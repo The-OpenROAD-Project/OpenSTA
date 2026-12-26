@@ -189,15 +189,6 @@ protected:
   LibertyVariableSeq variables_;
 };
 
-class LibertyGroupLineLess
-{
-public:
-  bool
-  operator()(const LibertyGroup *group1,
-             const LibertyGroup *group2) const {
-    return group1->line() < group2->line();
-  }
-};
 
 // Simple attributes: name : value;
 class LibertySimpleAttr
