@@ -114,9 +114,8 @@ EOL \r?\n
 \\?{EOL} { loc->lines(); loc->step(); }
 
 "include_file"[ \t]*"(".+")"[ \t]*";"? {
-        if (includeBegin()) {
+        if (includeBegin(loc))
           BEGIN(INITIAL);
-        }
         }
 
 "/*"	BEGIN(comment);
@@ -172,7 +171,7 @@ EOL \r?\n
 .	{ return (int) yytext[0]; }
 
 <<EOF>> { if (stream_prev_)
-            fileEnd();
+            fileEnd(loc);
           else
             yyterminate();
         }

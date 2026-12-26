@@ -3,6 +3,12 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/26
+
+Liberty parser warnings and syntax errors around `include_file` directives now
+report the originating filename and per-file line number instead of shifting at
+include boundaries or carrying line counts across included files.
+
 ## 2026/12/18
 
 The read_saif command now annotates activities from `(PORT ...)` sections

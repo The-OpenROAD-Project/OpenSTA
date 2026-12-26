@@ -39,12 +39,15 @@
 #pragma GCC diagnostic ignored "-Wunused-but-set-variable"
 
 #define loc_line(loc) loc.begin.line
+#define loc_filename(loc) \
+  ((loc).begin.filename ? std::string_view(*(loc).begin.filename) \
+                        : std::string_view(reader->filename()))
 
 void
 sta::LibertyParse::error(const location_type &loc,
                          const std::string &msg)
 {
-  reader->report()->fileError(164, reader->filename(),
+  reader->report()->fileError(164, loc_filename(loc),
                               loc.begin.line, "{}", msg);
 }
 
@@ -79,6 +82,11 @@ sta::LibertyParse::error(const location_type &loc,
 %type <char> expr_op
 
 %start file
+
+%initial-action
+{
+  @$.initialize(scanner->filenamePtr());
+};
 
 %%
 
@@ -124,9 +132,11 @@ simple_attr:
 
 complex_attr:
 	KEYWORD '(' ')' semi_opt
-	{ $$ = reader->makeComplexAttr(std::move($1), nullptr, loc_line(@1)); }
+	{ $$ = reader->makeComplexAttr(std::move($1), nullptr,
+	                               loc_filename(@1), loc_line(@1)); }
 |	KEYWORD '(' attr_values ')' semi_opt
-	{ $$ = reader->makeComplexAttr(std::move($1), $3, loc_line(@1)); }
+	{ $$ = reader->makeComplexAttr(std::move($1), $3,
+	                               loc_filename(@1), loc_line(@1)); }
 	;
 
 attr_values:

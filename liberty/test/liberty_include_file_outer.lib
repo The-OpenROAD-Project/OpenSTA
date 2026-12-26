@@ -1,0 +1,9 @@
+library(inc_outer) {
+  delay_model : table_lookup ;
+  time_unit : "1ns" ;
+  define(bad_before, cell) ;
+  include_file(liberty_include_file_child.lib) ;
+  define(bad_after, cell) ;
+  cell(MAIN_CELL) { area : 1.0 ; pin(A) { direction : input ; } }
+  include_file(liberty_include_file_missing.lib) ;
+}
