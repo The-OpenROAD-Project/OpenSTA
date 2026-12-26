@@ -3,6 +3,12 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/26
+
+The `write_verilog` command now resets `_NC` unconnected bus-bit filler wire
+numbering per module and avoids colliding with existing port, wire, bus, or
+child instance names in the module namespace.
+
 ## 2026/12/18
 
 The read_saif command now annotates activities from `(PORT ...)` sections

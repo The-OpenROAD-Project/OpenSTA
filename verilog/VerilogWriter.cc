@@ -26,10 +26,13 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <cstddef>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "Error.hh"
 #include "Format.hh"
@@ -76,6 +79,7 @@ protected:
   void writeAssigns(const Instance *inst);
   void checkInputAliases(const Instance *inst);
 
+  std::set<std::string> findModuleNames(const Instance *inst);
   int findUnconnectedNetCount(const Instance *inst);
   int findChildNCcount(const Instance *child);
   int findPortNCcount(const Instance *inst,
@@ -86,7 +90,8 @@ protected:
   CellSet remove_cells_;
   gzFile stream_{nullptr};
   Network *network_;
-  int unconnected_net_index_{1};
+  std::vector<std::string> unconnected_net_names_;
+  size_t unconnected_net_index_{0};
 };
 
 void
@@ -173,6 +178,8 @@ VerilogWriter::findHierChildren(const Instance *inst,
 void
 VerilogWriter::writeModule(const Instance *inst)
 {
+  unconnected_net_names_.clear();
+  unconnected_net_index_ = 0;
   Cell *cell = network_->cell(inst);
   std::string cell_vname = cellVerilogName(network_->name(cell));
   sta::print(stream_, "module {} (", cell_vname);
@@ -305,8 +312,17 @@ VerilogWriter::writeWireDcls(const Instance *inst)
 
   // Wire net dcls for writeInstBusPinBit.
   int nc_count = findUnconnectedNetCount(inst);
-  for (int i = 1; i < nc_count + 1; i++)
-    sta::print(stream_, " wire _NC{};\n", i);
+  if (nc_count > 0) {
+    std::set<std::string> used_names = findModuleNames(inst);
+    int nc_index = 1;
+    for (int i = 0; i < nc_count; i++) {
+      std::string nc_name = sta::format("_NC{}", nc_index++);
+      while (used_names.contains(nc_name))
+        nc_name = sta::format("_NC{}", nc_index++);
+      unconnected_net_names_.push_back(nc_name);
+      sta::print(stream_, " wire {};\n", nc_name);
+    }
+  }
 }
 
 void
@@ -419,12 +435,12 @@ VerilogWriter::writeInstBusPinBit(const Instance *inst,
                                   const Port *port,
                                   bool &first_member)
 {
-  Pin *pin = network_->findPin(inst, port);
+  Pin *pin = port ? network_->findPin(inst, port) : nullptr;
   Net *net = pin ? network_->net(pin) : nullptr;
   std::string net_name = net
     ? network_->name(net)
     // There is no verilog syntax to "skip" a bit in the concatentation.
-    : sta::format("_NC{}", unconnected_net_index_++);
+    : unconnected_net_names_[unconnected_net_index_++];
 
   std::string net_vname = netVerilogName(net_name);
   if (!first_member)
@@ -495,6 +511,46 @@ VerilogWriter::checkInputAliases(const Instance *inst)
 
 ////////////////////////////////////////////////////////////////
 
+std::set<std::string>
+VerilogWriter::findModuleNames(const Instance *inst)
+{
+  std::set<std::string> names;
+  Cell *cell = network_->cell(inst);
+  char escape = network_->pathEscape();
+
+  CellPortIterator *port_iter = network_->portIterator(cell);
+  while (port_iter->hasNext()) {
+    Port *port = port_iter->next();
+    names.insert(network_->name(port));
+  }
+  delete port_iter;
+
+  NetIterator *net_iter = network_->netIterator(inst);
+  while (net_iter->hasNext()) {
+    Net *net = net_iter->next();
+    std::string net_name = network_->name(net);
+    if (isBusName(net_name, '[', ']', escape)) {
+      bool is_bus;
+      std::string bus_name;
+      int index;
+      parseBusName(net_name, '[', ']', escape, is_bus, bus_name, index);
+      names.insert(bus_name);
+    }
+    else
+      names.insert(net_name);
+  }
+  delete net_iter;
+
+  InstanceChildIterator *child_iter = network_->childIterator(inst);
+  while (child_iter->hasNext()) {
+    Instance *child = child_iter->next();
+    names.insert(network_->name(child));
+  }
+  delete child_iter;
+
+  return names;
+}
+
 int
 VerilogWriter::findUnconnectedNetCount(const Instance *inst)
 {
@@ -517,7 +573,9 @@ VerilogWriter::findChildNCcount(const Instance *child)
     CellPortIterator *port_iter = network_->portIterator(child_cell);
     while (port_iter->hasNext()) {
       Port *port = port_iter->next();
-      if (network_->hasMembers(port))
+      if ((include_pwr_gnd_
+           || !network_->direction(port)->isPowerGround())
+          && network_->hasMembers(port))
         nc_count += findPortNCcount(child, port);
     }
     delete port_iter;
@@ -530,15 +588,30 @@ VerilogWriter::findPortNCcount(const Instance *inst,
                                const Port *port)
 {
   int nc_count = 0;
-  PortMemberIterator *member_iter = network_->memberIterator(port);
-  while (member_iter->hasNext()) {
-    Port *member = member_iter->next();
-    Pin *pin = network_->findPin(inst, member);
-    if (pin == nullptr
-        || network_->net(pin) == nullptr)
-      nc_count++;
+  LibertyPort *lib_port = network_->libertyPort(port);
+  if (lib_port) {
+    Cell *cell = network_->cell(inst);
+    LibertyPortMemberIterator member_iter(lib_port);
+    while (member_iter.hasNext()) {
+      LibertyPort *lib_member = member_iter.next();
+      Port *member = network_->findPort(cell, lib_member->name());
+      Pin *pin = member ? network_->findPin(inst, member) : nullptr;
+      if (pin == nullptr
+          || network_->net(pin) == nullptr)
+        nc_count++;
+    }
   }
-  delete member_iter;
+  else {
+    PortMemberIterator *member_iter = network_->memberIterator(port);
+    while (member_iter->hasNext()) {
+      Port *member = member_iter->next();
+      Pin *pin = network_->findPin(inst, member);
+      if (pin == nullptr
+          || network_->net(pin) == nullptr)
+        nc_count++;
+    }
+    delete member_iter;
+  }
   return nc_count;
 }
 
