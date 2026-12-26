@@ -28,8 +28,6 @@
 #include <cmath>
 #include <deque>
 #include <limits>
-#include <unordered_map>
-#include <unordered_set>
 
 #include "ContainerHelpers.hh"
 #include "Debug.hh"
@@ -698,11 +696,13 @@ Levelize::removeLoopsForEdges(const EdgeSet &deleted_edges,
     }
   }
   else {
+    Edge *single_deleted_edge =
+      (deleted_edges.size() == 1) ? *deleted_edges.begin() : nullptr;
     for (Edge *cut : candidate_cut_order) {
       if (!cut_loops_.contains(cut)) {
         EdgeSeq path;
         if (findLoopPath(cut->to(graph_), cut->from(graph_), deleted_edges,
-                         deleted_vertex, path)) {
+                         single_deleted_edge, deleted_vertex, path)) {
           path.push_back(cut);
           EdgeSeq *loop_edges = new EdgeSeq(path);
           GraphLoop *loop = new GraphLoop(loop_edges, cut);
@@ -731,6 +731,7 @@ bool
 Levelize::findLoopPath(Vertex *start,
                        Vertex *target,
                        const EdgeSet &deleted_edges,
+                       Edge *single_deleted_edge,
                        Vertex *deleted_vertex,
                        EdgeSeq &path)
 {
@@ -739,37 +740,55 @@ Levelize::findLoopPath(Vertex *start,
   if (start == target)
     found = start != deleted_vertex;
   else if (start != deleted_vertex && target != deleted_vertex) {
-    std::deque<Vertex*> queue;
-    std::unordered_set<Vertex*> visited;
-    std::unordered_map<Vertex*, Edge*> parent;
-    visited.insert(start);
-    queue.push_back(start);
-    while (!queue.empty() && !found) {
-      Vertex *vertex = queue.front();
-      queue.pop_front();
+    if (loop_path_stamp_next_ == 0) {
+      std::fill(loop_path_stamp_.begin(), loop_path_stamp_.end(), 0);
+      loop_path_stamp_next_ = 1;
+    }
+    unsigned stamp = loop_path_stamp_next_++;
+    auto ensureSize = [&](Vertex *vertex) {
+      unsigned id = graph_->id(vertex);
+      if (id >= loop_path_stamp_.size()) {
+        size_t new_size = std::max<size_t>(id + 1,
+                                           loop_path_stamp_.size() * 2);
+        loop_path_stamp_.resize(new_size, 0);
+        loop_path_parent_.resize(new_size, nullptr);
+      }
+      return id;
+    };
+    loop_path_queue_.clear();
+    unsigned start_id = ensureSize(start);
+    loop_path_stamp_[start_id] = stamp;
+    loop_path_parent_[start_id] = nullptr;
+    loop_path_queue_.push_back(start);
+    size_t head = 0;
+    while (head < loop_path_queue_.size() && !found) {
+      Vertex *vertex = loop_path_queue_[head++];
       VertexOutEdgeIterator edge_iter(vertex, graph_);
       while (edge_iter.hasNext() && !found) {
         Edge *edge = edge_iter.next();
         Vertex *to_vertex = edge->to(graph_);
-        if (!deleted_edges.contains(edge)
+        if (edge != single_deleted_edge
+            && (single_deleted_edge || !deleted_edges.contains(edge))
             && to_vertex != deleted_vertex
-            && searchThru(edge)
-            && !visited.contains(to_vertex)) {
-          visited.insert(to_vertex);
-          parent.emplace(to_vertex, edge);
-          if (to_vertex == target) {
-            found = true;
-            Vertex *v = target;
-            while (v != start) {
-              auto itr = parent.find(v);
-              Edge *path_edge = itr->second;
-              path.push_back(path_edge);
-              v = path_edge->from(graph_);
+            && searchThru(edge)) {
+          unsigned to_id = ensureSize(to_vertex);
+          if (loop_path_stamp_[to_id] != stamp) {
+            loop_path_stamp_[to_id] = stamp;
+            loop_path_parent_[to_id] = edge;
+            if (to_vertex == target) {
+              found = true;
+              Vertex *v = target;
+              while (v != start) {
+                unsigned v_id = graph_->id(v);
+                Edge *path_edge = loop_path_parent_[v_id];
+                path.push_back(path_edge);
+                v = path_edge->from(graph_);
+              }
+              std::reverse(path.begin(), path.end());
             }
-            std::reverse(path.begin(), path.end());
+            else
+              loop_path_queue_.push_back(to_vertex);
           }
-          else
-            queue.push_back(to_vertex);
         }
       }
     }

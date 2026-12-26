@@ -112,6 +112,7 @@ protected:
   bool findLoopPath(Vertex *start,
                     Vertex *target,
                     const EdgeSet &deleted_edges,
+                    Edge *single_deleted_edge,
                     Vertex *deleted_vertex,
                     EdgeSeq &path);
   // Invalidate arrivals/requireds across a loop edge when its cut changes.
@@ -130,6 +131,10 @@ protected:
   std::unordered_map<Edge*, GraphLoopSeq> edge_loops_;
   std::unordered_map<Edge*, GraphLoopSeq> cut_loops_;
   EdgeSet disabled_loop_edges_;
+  std::vector<Vertex*> loop_path_queue_;
+  std::vector<Edge*> loop_path_parent_;
+  std::vector<unsigned> loop_path_stamp_;
+  unsigned loop_path_stamp_next_{1};
   LevelizeObserver *observer_{nullptr};
 };
 
