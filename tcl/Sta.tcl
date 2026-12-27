@@ -202,7 +202,7 @@ define_cmd_args "get_fanin" \
      [-trace_arcs timing|enabled|all]} \
   -help {The `get_fanin`  command returns traverses the design from sink_list pins, ports or nets backwards and return the fanin pins or instances.} \
   -arg_help {
-    -to {`sink_list`: List of pins, ports, or nets to find the fanin of. For nets, the fanin of driver pins on the nets are returned.}
+    -to {`sink_list`: List of pins, ports, or nets to find the fanin of. For nets, the fanin of all pins connected to the nets are returned.}
     -flat {With `-flat` pins in the fanin at any hierarchy level are returned. Without `-flat` only pins at the same hierarchy level as the sinks are returned.}
     -only_cells {Return the instances connected to the pins in the fanin.}
     -startpoints_only {Only return pins that are startpoints.}
@@ -227,7 +227,7 @@ proc get_fanin { args } {
     if { $net_pins != {} } {
       lappend pins {*}$net_pins
     } else {
-      sta_warn 541 "No load pins connected to net [get_full_name $net]."
+      sta_warn 541 "No pins connected to net [get_full_name $net]."
     }
   }
   set flat [info exists flags(-flat)]

@@ -6251,8 +6251,9 @@ Sta::findFaninPins(PinSeq *to,
       }
       else {
         Vertex *vertex = graph_->pinLoadVertex(pin);
-        findFaninPins(vertex, flat, startpoints_only, inst_levels, pin_levels, fanin,
-                      pred, mode);
+        if (vertex)
+          findFaninPins(vertex, flat, startpoints_only, inst_levels, pin_levels, fanin,
+                        pred, mode);
       }
     }
   }
@@ -6354,8 +6355,9 @@ Sta::findFanoutPins(PinSeq *from,
       }
       else {
         Vertex *vertex = graph_->pinDrvrVertex(pin);
-        findFanoutPins(vertex, flat, endpoints_only, inst_levels, pin_levels, fanout,
-                       pred, mode);
+        if (vertex)
+          findFanoutPins(vertex, flat, endpoints_only, inst_levels, pin_levels, fanout,
+                         pred, mode);
       }
     }
   }
