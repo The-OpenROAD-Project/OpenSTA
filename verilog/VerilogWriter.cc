@@ -415,7 +415,9 @@ VerilogWriter::writeInstBusPin(const Instance *inst,
     LibertyPortMemberIterator member_iter(lib_port);
     while (member_iter.hasNext()) {
       LibertyPort *lib_member = member_iter.next();
-      Port *member = network_->findPort(cell, lib_member->name());
+      Port *member = lib_member
+        ? network_->findPort(cell, lib_member->name())
+        : nullptr;
       writeInstBusPinBit(inst, member, first_member);
     }
   }
@@ -530,11 +532,11 @@ VerilogWriter::findModuleNames(const Instance *inst)
     Net *net = net_iter->next();
     std::string net_name = network_->name(net);
     if (isBusName(net_name, '[', ']', escape)) {
-      bool is_bus;
+      bool is_bus = false;
       std::string bus_name;
       int index;
       parseBusName(net_name, '[', ']', escape, is_bus, bus_name, index);
-      names.insert(bus_name);
+      names.insert(is_bus ? bus_name : net_name);
     }
     else
       names.insert(net_name);
@@ -594,7 +596,9 @@ VerilogWriter::findPortNCcount(const Instance *inst,
     LibertyPortMemberIterator member_iter(lib_port);
     while (member_iter.hasNext()) {
       LibertyPort *lib_member = member_iter.next();
-      Port *member = network_->findPort(cell, lib_member->name());
+      Port *member = lib_member
+        ? network_->findPort(cell, lib_member->name())
+        : nullptr;
       Pin *pin = member ? network_->findPin(inst, member) : nullptr;
       if (pin == nullptr
           || network_->net(pin) == nullptr)
@@ -605,7 +609,7 @@ VerilogWriter::findPortNCcount(const Instance *inst,
     PortMemberIterator *member_iter = network_->memberIterator(port);
     while (member_iter->hasNext()) {
       Port *member = member_iter->next();
-      Pin *pin = network_->findPin(inst, member);
+      Pin *pin = member ? network_->findPin(inst, member) : nullptr;
       if (pin == nullptr
           || network_->net(pin) == nullptr)
         nc_count++;
