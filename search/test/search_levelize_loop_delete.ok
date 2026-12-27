@@ -47,5 +47,5 @@ max_delay/setup group unconstrained
                                      Required  Actual
 Endpoint                               Delay   Delay   Slack
 ------------------------------------------------------------
-n6 (output)                              INF   18.63     INF (MET)
+n6 (output)                              INF   16.33     INF (MET)
 

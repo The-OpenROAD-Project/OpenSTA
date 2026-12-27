@@ -95,7 +95,6 @@ protected:
              Edge *from,
              Level level,
              Level level_space,
-             VertexSet &path_vertices,
              EdgeSeq &path);
   void setLevel(Vertex  *vertex,
                 Level level);
@@ -122,6 +121,8 @@ protected:
 
   bool levelized_{false};
   bool levels_valid_{false};
+  bool batch_invalidate_pending_{false};
+  bool batch_invalidated_{false};
   Level max_level_{0};
   Level level_space_{10};
   VertexSet roots_;

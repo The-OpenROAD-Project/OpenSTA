@@ -38,7 +38,7 @@ max_delay/setup group unconstrained
                                      Required  Actual
 Endpoint                               Delay   Delay   Slack
 ------------------------------------------------------------
-out (output)                             INF   18.52     INF (MET)
+out (output)                             INF   16.33     INF (MET)
 
 --- dynamic loop breaking off ---
 max_delay/setup group unconstrained
@@ -46,5 +46,5 @@ max_delay/setup group unconstrained
                                      Required  Actual
 Endpoint                               Delay   Delay   Slack
 ------------------------------------------------------------
-out (output)                             INF   18.52     INF (MET)
+out (output)                             INF   16.33     INF (MET)
 

@@ -77,6 +77,8 @@ Levelize::clear()
 {
   levelized_ = false;
   levels_valid_ = false;
+  batch_invalidate_pending_ = false;
+  batch_invalidated_ = false;
   max_level_ = 0;
   roots_.clear();
   relevelize_from_.clear();
@@ -715,6 +717,7 @@ Levelize::removeLoopsForEdges(const EdgeSet &deleted_edges,
           if (roots_.contains(to_vertex) && !isRoot(to_vertex))
             roots_.erase(to_vertex);
           loopEdgeChanged(cut);
+          batch_invalidate_pending_ = true;
           relevelizeFrom(cut->from(graph_));
         }
       }
@@ -807,6 +810,10 @@ Levelize::findLoopPath(Vertex *start,
 void
 Levelize::relevelize()
 {
+  batch_invalidated_ = batch_invalidate_pending_;
+  batch_invalidate_pending_ = false;
+  if (batch_invalidated_ && observer_)
+    observer_->levelsChangedBefore();
   for (const Mode *mode : modes_)
     mode->sdc()->ensureInputDelayRefPinEdges();
   for (Vertex *vertex : relevelize_from_) {
@@ -816,12 +823,12 @@ Levelize::relevelize()
       roots_.insert(vertex);
     else if (roots_.contains(vertex))
       roots_.erase(vertex);
-    VertexSet path_vertices(graph_);
     EdgeSeq path;
-    visit(vertex, nullptr, vertex->level(), 1, path_vertices, path);
+    visit(vertex, nullptr, vertex->level(), 1, path);
   }
   levels_valid_ = true;
   relevelize_from_.clear();
+  batch_invalidated_ = false;
 }
 
 void
@@ -829,12 +836,12 @@ Levelize::visit(Vertex *vertex,
                 Edge *from,
                 Level level,
                 Level level_space,
-                VertexSet &path_vertices,
                 EdgeSeq &path)
 {
   Pin *from_pin = vertex->pin();
   setLevelIncr(vertex, level);
-  path_vertices.insert(vertex);
+  bool was_on_path = vertex->onPath();
+  vertex->setOnPath(true);
   if (from)
     path.push_back(from);
 
@@ -843,12 +850,11 @@ Levelize::visit(Vertex *vertex,
     Edge *edge = edge_iter.next();
     Vertex *to_vertex = edge->to(graph_);
     if (searchThru(edge)) {
-      if (path_vertices.contains(to_vertex))
+      if (to_vertex->onPath())
         // Back edges form feedback loops.
         recordLoop(edge, path);
       else if (to_vertex->level() <= level)
-        visit(to_vertex, edge, level + level_space, level_space, path_vertices,
-              path);
+        visit(to_vertex, edge, level + level_space, level_space, path);
     }
   }
 
@@ -857,12 +863,11 @@ Levelize::visit(Vertex *vertex,
       && !vertex->isBidirectDriver()) {
     Vertex *to_vertex = graph_->pinDrvrVertex(from_pin);
     if (to_vertex->level() <= level)
-      visit(to_vertex, nullptr, level + level_space, level_space, path_vertices,
-            path);
+      visit(to_vertex, nullptr, level + level_space, level_space, path);
   }
-  path_vertices.erase(vertex);
   if (from)
     path.pop_back();
+  vertex->setOnPath(was_on_path);
 }
 
 bool
@@ -878,7 +883,7 @@ Levelize::setLevelIncr(Vertex *vertex,
   debugPrint(debug_, "levelize", 2, "set level {} {}",
              vertex->to_string(this), level);
   if (vertex->level() != level) {
-    if (observer_)
+    if (observer_ && !batch_invalidated_)
       observer_->levelChangedBefore(vertex);
     vertex->setLevel(level);
   }
