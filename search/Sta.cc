@@ -1368,9 +1368,8 @@ Sta::removeClockSlew(Clock *clk,
 void
 Sta::clockSlewChanged(Clock *clk)
 {
-  for (const Pin *pin : clk->pins())
-    graph_delay_calc_->delayInvalid(pin);
-  search_->arrivalsInvalid();
+  if (!clk->isVirtual())
+    delaysInvalid();
 }
 
 static bool
