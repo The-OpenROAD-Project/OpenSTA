@@ -2997,18 +2997,52 @@ TEST_F(VerilogInputAliasTest, SupplyPortAliasesKeepOutputDirection) {
   EXPECT_NE(written().find("assign ground_port = ground_net;"), std::string::npos);
 }
 
-TEST(VerilogKeywordEscapeTest, KeywordIdentifiersRoundTrip) {
-  Tcl_Interp *interp = Tcl_CreateInterp();
-  initSta();
-  Sta *sta = new Sta;
-  Sta::setSta(sta);
-  sta->makeComponents();
-  dynamic_cast<ReportTcl*>(sta->report())->setTclInterp(interp);
+class VerilogKeywordEscapeTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    interp_ = Tcl_CreateInterp();
+    initSta();
+    resetSta();
+    const auto *test = ::testing::UnitTest::GetInstance()->current_test_info();
+    auto dir = std::filesystem::temp_directory_path();
+    std::string prefix = std::string(test->test_suite_name()) + "." + test->name();
+    in_file_ = (dir / (prefix + "_in.v")).string();
+    out_file_ = (dir / (prefix + "_out.v")).string();
+  }
 
-  auto dir = std::filesystem::temp_directory_path();
-  std::string in_file = (dir / "VerilogKeywordEscapeTest_in.v").string();
-  std::string out_file = (dir / "VerilogKeywordEscapeTest_out.v").string();
+  void TearDown() override {
+    std::error_code error;
+    std::filesystem::remove(in_file_, error);
+    std::filesystem::remove(out_file_, error);
+    deleteAllMemory();
+    sta_ = nullptr;
+    if (interp_) {
+      Tcl_DeleteInterp(interp_);
+      interp_ = nullptr;
+    }
+  }
 
+  void resetSta() {
+    if (sta_) {
+      delete sta_;
+      sta_ = nullptr;
+      Sta::setSta(nullptr);
+    }
+    sta_ = new Sta;
+    Sta::setSta(sta_);
+    sta_->makeComponents();
+    ReportTcl *report = dynamic_cast<ReportTcl*>(sta_->report());
+    if (report)
+      report->setTclInterp(interp_);
+  }
+
+  Sta *sta_ = nullptr;
+  Tcl_Interp *interp_ = nullptr;
+  std::string in_file_;
+  std::string out_file_;
+};
+
+TEST_F(VerilogKeywordEscapeTest, KeywordIdentifiersRoundTrip) {
   const char *verilog = R"(
 module buf_leaf (input I, output O);
 endmodule
@@ -3022,15 +3056,15 @@ module \module (input \input , input \assign , output \output , output \reg );
 endmodule
 )";
   {
-    std::ofstream out(in_file, std::ios::binary);
+    std::ofstream out(in_file_, std::ios::binary);
     out << verilog;
   }
 
-  ASSERT_TRUE(sta->readVerilog(in_file.c_str()));
-  ASSERT_TRUE(sta->linkDesign("module", true));
-  writeVerilog(out_file.c_str(), false, nullptr, sta->network());
+  ASSERT_TRUE(sta_->readVerilog(in_file_.c_str()));
+  ASSERT_TRUE(sta_->linkDesign("module", true));
+  writeVerilog(out_file_.c_str(), false, nullptr, sta_->network());
 
-  std::ifstream in(out_file, std::ios::binary);
+  std::ifstream in(out_file_, std::ios::binary);
   std::ostringstream text;
   text << in.rdbuf();
   std::string emitted = text.str();
@@ -3043,15 +3077,74 @@ endmodule
   EXPECT_NE(emitted.find("buf_leaf \\begin  ("), std::string::npos) << emitted;
   EXPECT_NE(emitted.find(".O(\\always [0])"), std::string::npos) << emitted;
 
-  // Emitted Verilog must re-read and re-link cleanly.
-  EXPECT_TRUE(sta->readVerilog(out_file.c_str()));
-  EXPECT_TRUE(sta->linkDesign("module", true));
+  // Emitted Verilog must re-read and re-link cleanly on a fresh Sta instance.
+  resetSta();
+  ASSERT_TRUE(sta_->readVerilog(out_file_.c_str()));
+  ASSERT_TRUE(sta_->linkDesign("module", true));
 
-  std::error_code error;
-  std::filesystem::remove(in_file, error);
-  std::filesystem::remove(out_file, error);
-  deleteAllMemory();
-  Tcl_DeleteInterp(interp);
+  Network *network = sta_->network();
+  Instance *top = network->topInstance();
+  ASSERT_NE(top, nullptr);
+  Cell *top_cell = network->cell(top);
+  ASSERT_NE(top_cell, nullptr);
+  EXPECT_EQ(network->name(top_cell), "module");
+
+  Port *port_input = network->findPort(top_cell, "input");
+  Port *port_assign = network->findPort(top_cell, "assign");
+  Port *port_output = network->findPort(top_cell, "output");
+  Port *port_reg = network->findPort(top_cell, "reg");
+  ASSERT_NE(port_input, nullptr);
+  ASSERT_NE(port_assign, nullptr);
+  ASSERT_NE(port_output, nullptr);
+  ASSERT_NE(port_reg, nullptr);
+  EXPECT_TRUE(network->direction(port_input)->isInput());
+  EXPECT_TRUE(network->direction(port_assign)->isInput());
+  EXPECT_TRUE(network->direction(port_output)->isOutput());
+  EXPECT_TRUE(network->direction(port_reg)->isOutput());
+
+  Pin *pin_input = network->findPin(top, port_input);
+  Pin *pin_assign = network->findPin(top, port_assign);
+  Pin *pin_output = network->findPin(top, port_output);
+  Pin *pin_reg = network->findPin(top, port_reg);
+  ASSERT_NE(pin_input, nullptr);
+  ASSERT_NE(pin_assign, nullptr);
+  ASSERT_NE(pin_output, nullptr);
+  ASSERT_NE(pin_reg, nullptr);
+  ASSERT_NE(network->term(pin_input), nullptr);
+  ASSERT_NE(network->term(pin_assign), nullptr);
+  ASSERT_NE(network->term(pin_output), nullptr);
+  ASSERT_NE(network->term(pin_reg), nullptr);
+
+  Net *net_input = network->net(network->term(pin_input));
+  Net *net_assign = network->net(network->term(pin_assign));
+  Net *net_output = network->net(network->term(pin_output));
+  Net *net_reg = network->net(network->term(pin_reg));
+  Net *net_wire = network->findNet(top, "wire");
+  Net *net_always0 = network->findNet(top, "always[0]");
+  ASSERT_NE(net_input, nullptr);
+  ASSERT_NE(net_assign, nullptr);
+  ASSERT_NE(net_output, nullptr);
+  ASSERT_NE(net_reg, nullptr);
+  ASSERT_NE(net_wire, nullptr);
+  ASSERT_NE(net_always0, nullptr);
+
+  Instance *inst_assign = network->findChild(top, "assign_inst");
+  Instance *inst_endmodule = network->findChild(top, "endmodule");
+  Instance *inst_begin = network->findChild(top, "begin");
+  Instance *inst_end = network->findChild(top, "end");
+  ASSERT_NE(inst_assign, nullptr);
+  ASSERT_NE(inst_endmodule, nullptr);
+  ASSERT_NE(inst_begin, nullptr);
+  ASSERT_NE(inst_end, nullptr);
+
+  EXPECT_EQ(network->net(network->findPin(inst_assign, "I")), net_input);
+  EXPECT_EQ(network->net(network->findPin(inst_assign, "O")), net_wire);
+  EXPECT_EQ(network->net(network->findPin(inst_endmodule, "I")), net_wire);
+  EXPECT_EQ(network->net(network->findPin(inst_endmodule, "O")), net_output);
+  EXPECT_EQ(network->net(network->findPin(inst_begin, "I")), net_assign);
+  EXPECT_EQ(network->net(network->findPin(inst_begin, "O")), net_always0);
+  EXPECT_EQ(network->net(network->findPin(inst_end, "I")), net_always0);
+  EXPECT_EQ(network->net(network->findPin(inst_end, "O")), net_reg);
 }
 
 } // namespace sta

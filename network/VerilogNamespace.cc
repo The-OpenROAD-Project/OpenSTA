@@ -115,6 +115,10 @@ isVerilogKeyword(std::string_view name)
     "trireg", "unsigned", "use", "uwire", "vectored", "wait", "wand",
     "weak0", "weak1", "while", "wire", "wor", "xnor", "xor"
   };
+  static_assert(std::is_sorted(keywords.begin(), keywords.end())
+                && std::adjacent_find(keywords.begin(), keywords.end())
+                     == keywords.end(),
+                "Verilog keywords must be unique and sorted for binary_search");
   return std::binary_search(keywords.begin(), keywords.end(), name);
 }
 
@@ -145,7 +149,7 @@ staToVerilog(std::string_view sta_name)
       escaped_name += ch;
     }
   }
-  if (!sta_name.empty()
+  if (!escaped && !sta_name.empty()
       && (!isIdentifierStart(sta_name[0]) || isVerilogKeyword(sta_name)))
     escaped = true;
   if (escaped) {
@@ -187,7 +191,7 @@ staToVerilog2(std::string_view sta_name)
       escaped_name += ch;
     }
   }
-  if (!sta_name.empty()
+  if (!escaped && !sta_name.empty()
       && (!isIdentifierStart(sta_name[0]) || isVerilogKeyword(sta_name)))
     escaped = true;
   if (escaped) {
