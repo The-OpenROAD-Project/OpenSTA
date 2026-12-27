@@ -204,16 +204,35 @@ LibertyParser::groupType(const std::string &group_type_name)
     return LibertyGroupType::unknown;
 }
 
+const char *
+LibertyParser::internFilename(std::string_view filename)
+{
+  const char *interned = nullptr;
+  if (!filename.empty()) {
+    if (filename == filename_)
+      interned = filename_.c_str();
+    else {
+      auto it = filenames_.find(filename);
+      if (it == filenames_.end())
+        it = filenames_.emplace(filename).first;
+      interned = it->c_str();
+    }
+  }
+  return interned;
+}
+
 void
 LibertyParser::groupBegin(std::string &&type,
                           LibertyAttrValueSeq *params,
-                          int line)
+                          int line,
+                          std::string_view filename)
 {
   LibertyGroup *group = new LibertyGroup(std::move(type),
                                          params
                                          ? std::move(*params)
                                          : LibertyAttrValueSeq(),
-                                         line);
+                                         line,
+                                         internFilename(filename));
   delete params;
   LibertyGroup *parent_group = group_stack_.empty() ? nullptr : group_stack_.back();
   group_visitor_->begin(group, parent_group);
@@ -248,10 +267,13 @@ LibertyParser::deleteGroups()
 LibertySimpleAttr *
 LibertyParser::makeSimpleAttr(std::string &&name,
                               LibertyAttrValue *value,
-                              int line)
+                              int line,
+                              std::string_view filename)
 {
   LibertySimpleAttr *attr = new LibertySimpleAttr(std::move(name),
-                                                  std::move(*value), line);
+                                                  std::move(*value),
+                                                  line,
+                                                  internFilename(filename));
   delete value;
   LibertyGroup *group = this->group();
   group->addAttr(attr);
@@ -282,7 +304,9 @@ LibertyParser::makeComplexAttr(std::string &&name,
   }
   else {
     LibertyComplexAttr *attr = new LibertyComplexAttr(std::move(name),
-                                                      std::move(*values), line);
+                                                      std::move(*values),
+                                                      line,
+                                                      internFilename(filename));
     delete values;
     LibertyGroup *group = this->group();
     group->addAttr(attr);
@@ -334,6 +358,12 @@ LibertyScanner::LibertyScanner(std::istream *stream,
   report_(report),
   filename_ptr_(internFilename(filename_))
 {
+}
+
+LibertyScanner::~LibertyScanner()
+{
+  if (stream_prev_)
+    delete stream_;
 }
 
 std::string *
@@ -406,9 +436,11 @@ LibertyScanner::error(const char *msg)
 
 LibertyGroup::LibertyGroup(std::string type,
                            LibertyAttrValueSeq params,
-                           int line) :
+                           int line,
+                           const char *filename) :
   type_(std::move(type)),
   params_(std::move(params)),
+  filename_(filename),
   line_(line)
 {
 }
@@ -635,8 +667,10 @@ LibertyGroup::findAttrInt(std::string_view attr_name,
 
 LibertySimpleAttr::LibertySimpleAttr(std::string &&name,
                                      LibertyAttrValue value,
-                                     int line) :
+                                     int line,
+                                     const char *filename) :
   name_(std::move(name)),
+  filename_(filename),
   line_(line),
   value_(std::move(value))
 {
@@ -646,9 +680,11 @@ LibertySimpleAttr::LibertySimpleAttr(std::string &&name,
 
 LibertyComplexAttr::LibertyComplexAttr(std::string &&name,
                                        LibertyAttrValueSeq values,
-                                       int line) :
+                                       int line,
+                                       const char *filename) :
   name_(std::move(name)),
   values_(std::move(values)),
+  filename_(filename),
   line_(line)
 {
 }

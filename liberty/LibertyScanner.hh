@@ -47,6 +47,7 @@ public:
   LibertyScanner(std::istream *stream,
                  std::string_view filename,
                  Report *report);
+  ~LibertyScanner() override;
   virtual int lex(LibertyParse::semantic_type *yylval,
                   LibertyParse::location_type *yylloc);
   // YY_DECL defined in LibertyLex.ll

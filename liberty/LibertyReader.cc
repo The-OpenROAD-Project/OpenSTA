@@ -374,6 +374,7 @@ LibertyReader::makePendingTiming(const LibertyGroup *timing_group)
                     [&timing_attrs](float v) { timing_attrs.setOcvArcDepth(v); });
   makeTimingModels(cell_, timing_group, timing_attrs);
 
+  pending.filename = timing_group->filename();
   pending.line = timing_group->line();
   pending.related_pins = findAttributStrings(timing_group, "related_pin");
   const LibertySimpleAttr *when_attr = timing_group->findSimpleAttr("when");
@@ -386,11 +387,13 @@ LibertyReader::makePendingTiming(const LibertyGroup *timing_group)
     PendingTimingRare &rare = *pending.rare;
     if (when_attr) {
       rare.when = when_attr->stringValue();
+      rare.when_filename = when_attr->filename();
       rare.when_line = when_attr->line();
     }
     if (output_attr) {
       rare.has_related_output_pin = true;
       rare.related_output_pin = output_attr->stringValue();
+      rare.related_output_pin_filename = output_attr->filename();
       rare.related_output_pin_line = output_attr->line();
     }
     rare.related_bus_pins = std::move(related_bus_pins);
@@ -1107,7 +1110,8 @@ LibertyReader::readModeDefs(LibertyCell *cell,
           if (!when.empty()) {
             // line
             FuncExpr *when_expr = parseFunc(when, "when", cell,
-                                            value_group->line());
+                                            value_group->line(),
+                                            value_group->filename());
             mode_value->setCond(when_expr);
           }
         }
@@ -1370,7 +1374,8 @@ LibertyReader::makeBusPinPorts(LibertyCell *cell,
         const std::string pin_name = param->stringValue();
         debugPrint(debug_, "liberty", 1, " bus pin port {}", pin_name);
         // Expand foo[3:0] port names.
-        PortNameBitIterator name_iter(cell, pin_name, this, pin_group->line());
+        PortNameBitIterator name_iter(cell, pin_name, this, pin_group->line(),
+                                      nodeFilename(pin_group->filename()));
         while (name_iter.hasNext()) {
           LibertyPort *pin_port = name_iter.next();
           if (pin_port) {
@@ -1868,11 +1873,12 @@ LibertyReader::makePortFuncs(LibertyCell *cell,
   if (func_attr) {
     const std::string &func = func_attr->stringValue();
     if (!func.empty()) {
-      FuncExpr *func_expr = parseFunc(func, "function", cell, func_attr->line());
+      FuncExpr *func_expr = parseFunc(func, "function", cell, func_attr->line(),
+                                      func_attr->filename());
       for (LibertyPort *port : ports) {
         port->setFunction(func_expr);
         if (func_expr && func_expr->checkSize(port)) {
-          warn(1195, func_attr->line(),
+          warn(1195, func_attr,
                   "port {} function size does not match port size.",
                   port->name());
         }
@@ -1886,7 +1892,8 @@ LibertyReader::makePortFuncs(LibertyCell *cell,
     if (!tri_disable.empty()) {
       FuncExpr *tri_disable_expr = parseFunc(tri_disable,
                                              "three_state", cell,
-                                             tri_attr->line());
+                                             tri_attr->line(),
+                                             tri_attr->filename());
       if (tri_disable_expr) {
         FuncExpr *tri_enable_expr = tri_disable_expr->invert();
         for (LibertyPort *port : ports) {
@@ -1963,7 +1970,8 @@ LibertyReader::makeSeqFunc(LibertyCell *cell,
   FuncExpr *expr = nullptr;
   const std::string &attr = seq_group->findAttrString(attr_name);
   if (!attr.empty()) {
-    expr = parseFunc(attr, attr_name, cell, seq_group->line());
+    expr = parseFunc(attr, attr_name, cell, seq_group->line(),
+                     seq_group->filename());
     if (expr && expr->checkSize(size)) {
       warn(1196, seq_group, "{} {} bus width mismatch.",
               seq_group->type(), attr_name);
@@ -2174,18 +2182,21 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
       if (rare) {
         if (!rare->when.empty()) {
           FuncExpr *when_expr = parseFunc(rare->when, "when", cell,
-                                          rare->when_line);
+                                          rare->when_line,
+                                          rare->when_filename);
           pending.attrs->setCond(when_expr);
         }
         if (rare->has_related_output_pin) {
           related_output_port = findLibertyPort(cell, rare->related_output_pin,
-                                                rare->related_output_pin_line);
+                                                rare->related_output_pin_line,
+                                                rare->related_output_pin_filename);
         }
       }
       makeTimingArcs(cell, ports, pending.attrs, related_output_port,
                      pending.related_pins,
                      rare ? rare->related_bus_pins : no_names,
-                     pending.line);
+                     pending.line,
+                     pending.filename);
       pending = PendingTiming();
     }
   }
@@ -2199,7 +2210,8 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
     StringSeq related_port_names = findAttributStrings(timing_group, "related_pin");
     StringSeq related_bus_names=findAttributStrings(timing_group,"related_bus_pins");
     makeTimingArcs(cell, ports, timing_attrs, related_output_port,
-                   related_port_names, related_bus_names, timing_group->line());
+                   related_port_names, related_bus_names, timing_group->line(),
+                   timing_group->filename());
   }
 }
 
@@ -2210,26 +2222,28 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
                               LibertyPort *related_output_port,
                               const StringSeq &related_port_names,
                               const StringSeq &related_bus_names,
-                              int line)
+                              int line,
+                              const char *filename)
 {
   TimingType timing_type = timing_attrs->timingType();
+  std::string_view timing_filename = nodeFilename(filename);
   for (LibertyPort *to_port : ports) {
     if (timing_type == TimingType::combinational &&
         to_port->direction()->isInput())
-      warn(1209, line, "combinational timing to an input port.");
+      warn(1209, timing_filename, line, "combinational timing to an input port.");
 
     if (!related_port_names.empty() || !related_bus_names.empty()) {
       for (const std::string &from_port_name : related_port_names) {
         debugPrint(debug_, "liberty", 2, "  timing {} -> {}",
                    from_port_name, to_port->name());
         makeTimingArcs(cell, from_port_name, to_port, related_output_port, true,
-                       timing_attrs, line);
+                       timing_attrs, line, filename);
       }
       for (const std::string &from_port_name : related_bus_names) {
         debugPrint(debug_, "liberty", 2, "  timing {} -> {}",
                    from_port_name, to_port->name());
         makeTimingArcs(cell, from_port_name, to_port, related_output_port, false,
-                       timing_attrs, line);
+                       timing_attrs, line, filename);
       }
     }
     // No related_pin/port required.
@@ -2239,7 +2253,8 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
              || timing_type == TimingType::max_clock_tree_path)
       makeTimingArcs(cell, to_port, related_output_port, timing_attrs);
     else
-      warn(1243, line, "timing group missing related_pin/related_bus_pin.");
+      warn(1243, timing_filename, line,
+           "timing group missing related_pin/related_bus_pin.");
   }
 }
 
@@ -2313,7 +2328,8 @@ LibertyReader::readTimingWhen(const LibertyCell *cell,
   if (when_attr) {
     const std::string &when = when_attr->stringValue();
     if (!when.empty()) {
-      FuncExpr *when_expr = parseFunc(when, "when", cell, when_attr->line());
+      FuncExpr *when_expr = parseFunc(when, "when", cell, when_attr->line(),
+                                      when_attr->filename());
       timing_attrs.setCond(when_expr);
     }
   }
@@ -2925,15 +2941,18 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
                               LibertyPort *related_out_port,
                               bool one_to_one,
                               const TimingArcAttrsPtr &timing_attrs,
-                              int timing_line)
+                              int timing_line,
+                              const char *timing_filename)
 {
-  PortNameBitIterator from_port_iter(cell, from_port_name, this, timing_line);
+  std::string_view filename = nodeFilename(timing_filename);
+  PortNameBitIterator from_port_iter(cell, from_port_name, this, timing_line,
+                                     filename);
   if (from_port_iter.size() == 1 && !to_port->hasMembers()) {
     // one -> one
     if (from_port_iter.hasNext()) {
       LibertyPort *from_port = from_port_iter.next();
       if (from_port->direction()->isOutput())
-        warn(1212, timing_line, "timing group from output port.");
+        warn(1212, filename, timing_line, "timing group from output port.");
       builder_.makeTimingArcs(cell, from_port, to_port, related_out_port,
                               timing_attrs);
     }
@@ -2943,7 +2962,7 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
     while (from_port_iter.hasNext()) {
       LibertyPort *from_port = from_port_iter.next();
       if (from_port->direction()->isOutput())
-        warn(1213, timing_line, "timing group from output port.");
+        warn(1213, filename, timing_line, "timing group from output port.");
       builder_.makeTimingArcs(cell, from_port, to_port, related_out_port,
                               timing_attrs);
     }
@@ -2953,7 +2972,7 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
     if (from_port_iter.hasNext()) {
       LibertyPort *from_port = from_port_iter.next();
       if (from_port->direction()->isOutput())
-        warn(1214, timing_line, "timing group from output port.");
+        warn(1214, filename, timing_line, "timing group from output port.");
       LibertyPortMemberIterator bit_iter(to_port);
       while (bit_iter.hasNext()) {
         LibertyPort *to_port_bit = bit_iter.next();
@@ -2971,7 +2990,7 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
       if (to_port_iter.hasNext()) {
         // warn about different sizes
         if (from_size != to_size)
-          warn(1216, timing_line,
+          warn(1216, filename, timing_line,
                "timing port {} and related port {} are different sizes.",
                from_port_name,
                to_port->name());
@@ -2989,7 +3008,7 @@ LibertyReader::makeTimingArcs(LibertyCell *cell,
           LibertyPort *from_port_bit = from_port_iter.next();
           LibertyPort *to_port_bit = to_port_iter.next();
           if (from_port_bit->direction()->isOutput())
-            warn(1215, timing_line, "timing group from output port.");
+            warn(1215, filename, timing_line, "timing group from output port.");
           builder_.makeTimingArcs(cell, from_port_bit, to_port_bit,
                                   related_out_port, timing_attrs);
         }
@@ -3182,7 +3201,7 @@ LibertyReader::readFuncExpr(LibertyCell *cell,
 {
   const std::string &attr = group->findAttrString(attr_name);
   if (!attr.empty())
-    return parseFunc(attr, attr_name, cell, group->line());
+    return parseFunc(attr, attr_name, cell, group->line(), group->filename());
   else
     return nullptr;
 }
@@ -3195,18 +3214,20 @@ LibertyReader::findLibertyPort(LibertyCell *cell,
   const LibertySimpleAttr *attr = group->findSimpleAttr(port_name_attr);
   LibertyPort *port = nullptr;
   if (attr)
-    port = findLibertyPort(cell, attr->stringValue(), attr->line());
+    port = findLibertyPort(cell, attr->stringValue(), attr->line(),
+                           attr->filename());
   return port;
 }
 
 LibertyPort *
 LibertyReader::findLibertyPort(LibertyCell *cell,
                                const std::string &port_name,
-                               int line)
+                               int line,
+                               const char *filename)
 {
   LibertyPort *port = cell->findLibertyPort(port_name);
   if (port == nullptr)
-    warn(1290, line, "port {} not found.", port_name);
+    warn(1290, nodeFilename(filename), line, "port {} not found.", port_name);
   return port;
 }
 
@@ -3617,7 +3638,8 @@ LibertyReader::makeFloatTable(const LibertyComplexAttr *values_attr,
     }
     // ---- OpenROAD fork: binary liberty support (end) ----
     else if (value->isString())
-      row = parseFloatList(value->stringValue(), scale, values_attr->line());
+      row = parseFloatList(value->stringValue(), scale, values_attr->line(),
+                           values_attr->filename());
     else if (value->isFloat()) {
       auto [entry, valid] = value->floatValue();
       row.push_back(entry * scale);
@@ -3700,7 +3722,7 @@ LibertyReader::getAttrFloat(const LibertyComplexAttr *attr,
       value = value1;
       valid = valid1;
       if (!valid1)
-        warn(1183, attr->line(), "{} value {} is not a float.", attr->name(), str);
+        warn(1183, attr, "{} value {} is not a float.", attr->name(), str);
     }
   }
 }
@@ -3711,15 +3733,17 @@ LibertyReader::getAttrFloat(const LibertyComplexAttr *attr,
 FloatSeq
 LibertyReader::parseFloatList(const std::string &float_list,
                               float scale,
-                              int line)
+                              int line,
+                              const char *filename)
 {
   StringSeq tokens = parseTokens(float_list, " ,{}");
   FloatSeq values;
   values.reserve(tokens.size());
+  std::string_view list_filename = nodeFilename(filename);
   for (const std::string &token : tokens) {
     auto [value, valid] = stringFloat(token);
     if (!valid)
-      warn(1310, line, "{} is not a float.", token);
+      warn(1310, list_filename, line, "{} is not a float.", token);
     else
       values.push_back(value * scale);
   }
@@ -3741,7 +3765,8 @@ LibertyReader::readFloatSeq(const LibertyComplexAttr *attr,
     }
     // ---- OpenROAD fork: binary liberty support (end) ----
     else if (value->isString())
-      values = parseFloatList(value->stringValue(), scale, attr->line());
+      values = parseFloatList(value->stringValue(), scale, attr->line(),
+                              attr->filename());
     else {
       auto [entry, valid] = value->floatValue();
       if (valid)
@@ -3759,7 +3784,8 @@ LibertyReader::readFloatSeq(const LibertyComplexAttr *attr,
       }
       // ---- OpenROAD fork: binary liberty support (end) ----
       else if (value->isString()) {
-        FloatSeq parsed = parseFloatList(value->stringValue(), scale, attr->line());
+        FloatSeq parsed = parseFloatList(value->stringValue(), scale,
+                                         attr->line(), attr->filename());
         values.insert(values.end(), parsed.begin(), parsed.end());
       }
       else {
@@ -3840,10 +3866,11 @@ FuncExpr *
 LibertyReader::parseFunc(std::string_view func,
                          std::string_view attr_name,
                          const LibertyCell *cell,
-                         int line)
+                         int line,
+                         const char *filename)
 {
   std::string error_msg = sta::format("{} line {}, {}",
-                                      filename_,
+                                      nodeFilename(filename),
                                       line,
                                       attr_name);
   return parseFuncExpr(func, cell, error_msg, report_);
@@ -3976,9 +4003,11 @@ LibertyReader::readOcvDerateFactors(LibertyCell *cell,
 PortNameBitIterator::PortNameBitIterator(LibertyCell *cell,
                                          std::string_view port_name,
                                          LibertyReader *visitor,
-                                         int line) :
+                                         int line,
+                                         std::string_view filename) :
   cell_(cell),
   visitor_(visitor),
+  filename_(filename.empty() ? visitor->filename_ : filename),
   line_(line)
 {
   init(port_name);
@@ -4016,10 +4045,12 @@ PortNameBitIterator::init(std::string_view port_name)
             range_bit_ = from;
           }
           else
-            visitor_->warn(1292, line_, "port {} subscript out of range.", port_name);
+            visitor_->warn(1292, filename_, line_,
+                           "port {} subscript out of range.", port_name);
         }
         else
-          visitor_->warn(1293, line_, "port range {} of non-bus port {}.",
+          visitor_->warn(1293, filename_, line_,
+                         "port range {} of non-bus port {}.",
                          port_name,
                          bus_name);
       }
@@ -4033,7 +4064,7 @@ PortNameBitIterator::init(std::string_view port_name)
       size_ = std::abs(from - to) + 1;
     }
     else
-      visitor_->warn(1294, line_, "port {} not found.", port_name);
+      visitor_->warn(1294, filename_, line_, "port {} not found.", port_name);
   }
 }
 
@@ -4099,7 +4130,8 @@ PortNameBitIterator::findRangeBusNameNext()
         range_bit_++;
     }
     else
-      visitor_->warn(1295, line_, "port {} not found.", bus_bit_name);
+      visitor_->warn(1295, filename_, line_,
+                     "port {} not found.", bus_bit_name);
   }
   else
     range_name_next_ = nullptr;

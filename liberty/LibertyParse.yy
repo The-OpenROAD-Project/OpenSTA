@@ -96,19 +96,23 @@ file:
 
 group:
 	KEYWORD '(' ')' '{'
-	{ reader->groupBegin(std::move($1), nullptr, loc_line(@1)); }
+	{ reader->groupBegin(std::move($1), nullptr,
+	                     loc_line(@1), loc_filename(@1)); }
 	'}' semi_opt
 	{ $$ = reader->groupEnd(); }
 |	KEYWORD '(' ')' '{'
-	{ reader->groupBegin(std::move($1), nullptr, loc_line(@1)); }
+	{ reader->groupBegin(std::move($1), nullptr,
+	                     loc_line(@1), loc_filename(@1)); }
 	statements '}' semi_opt
 	{ $$ = reader->groupEnd(); }
 |	KEYWORD '(' attr_values ')' '{'
-	{ reader->groupBegin(std::move($1), $3, loc_line(@1)); }
+	{ reader->groupBegin(std::move($1), $3,
+	                     loc_line(@1), loc_filename(@1)); }
 	'}' semi_opt
 	{ $$ = reader->groupEnd(); }
 |	KEYWORD '(' attr_values ')' '{'
-	{ reader->groupBegin(std::move($1), $3, loc_line(@1)); }
+	{ reader->groupBegin(std::move($1), $3,
+	                     loc_line(@1), loc_filename(@1)); }
 	statements '}' semi_opt
 	{ $$ = reader->groupEnd(); }
 	;
@@ -127,7 +131,8 @@ statement:
 
 simple_attr:
 	KEYWORD ':' attr_value semi_opt
-	{ $$ = reader->makeSimpleAttr(std::move($1), $3, loc_line(@1)); }
+	{ $$ = reader->makeSimpleAttr(std::move($1), $3,
+	                              loc_line(@1), loc_filename(@1)); }
 	;
 
 complex_attr:
