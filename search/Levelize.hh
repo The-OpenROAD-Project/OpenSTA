@@ -25,6 +25,7 @@
 #pragma once
 
 #include <stack>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -101,6 +102,18 @@ protected:
   void setLevelIncr(Vertex  *vertex,
                     Level level);
   void clearLoopEdges();
+  void addLoop(GraphLoop *loop,
+               bool cut_changed,
+               const EdgeSet *deleted_edges,
+               Vertex *deleted_vertex);
+  void removeLoop(GraphLoop *loop);
+  void removeLoopsForEdges(const EdgeSet &deleted_edges,
+                           Vertex *deleted_vertex);
+  bool findLoopPath(Vertex *start,
+                    Vertex *target,
+                    const EdgeSet &deleted_edges,
+                    Vertex *deleted_vertex,
+                    EdgeSeq &path);
   // Invalidate arrivals/requireds across a loop edge when its cut changes.
   void loopEdgeChanged(Edge *edge);
   void deleteLoops();
@@ -114,7 +127,8 @@ protected:
   VertexSet relevelize_from_;
   bool back_edges_valid_{false};
   GraphLoopSeq loops_;
-  EdgeSet loop_edges_;
+  std::unordered_map<Edge*, GraphLoopSeq> edge_loops_;
+  std::unordered_map<Edge*, GraphLoopSeq> cut_loops_;
   EdgeSet disabled_loop_edges_;
   LevelizeObserver *observer_{nullptr};
 };
@@ -132,7 +146,12 @@ public:
   void report(const StaState *sta) const;
 
 private:
+  friend class Levelize;
+  GraphLoop(EdgeSeq *edges,
+            Edge *cut);
+  Edge *cut() const { return cut_; }
   EdgeSeq *edges_;
+  Edge *cut_;
 };
 
 } // namespace sta

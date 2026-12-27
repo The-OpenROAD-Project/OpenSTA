@@ -1,0 +1,23 @@
+--- initial loop ---
+max_delay/setup group unconstrained
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+out (output)                             INF   33.58     INF (MET)
+
+ g1/Y
+ b1/A
+ b1/Y
+ g1/B
+ g1/Y
+
+g1 B Y loop
+--- delete cut instance g1 ---
+max_delay/setup group unconstrained
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+out (output)                             INF   16.12     INF (MET)
+

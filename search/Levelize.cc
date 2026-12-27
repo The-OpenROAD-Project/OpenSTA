@@ -28,6 +28,8 @@
 #include <cmath>
 #include <deque>
 #include <limits>
+#include <unordered_map>
+#include <unordered_set>
 
 #include "ContainerHelpers.hh"
 #include "Debug.hh"
@@ -90,10 +92,14 @@ Levelize::clearLoopEdges()
     edge->setIsDisabledLoop(false);
   disabled_loop_edges_.clear();
 
-  for (auto loop : loops_)
+  for (GraphLoop *loop : loops_) {
+    for (Mode *mode : modes_)
+      mode->sdc()->deleteLoopExceptions(loop);
     delete loop;
+  }
   loops_.clear();
-  loop_edges_.clear();
+  edge_loops_.clear();
+  cut_loops_.clear();
   back_edges_valid_ = false;
 }
 
@@ -430,18 +436,82 @@ Levelize::recordLoop(Edge *edge,
   debugPrint(debug_, "levelize", 2, "Loop edge {} ({})",
              edge->to_string(this), edge->role()->to_string());
   EdgeSeq *loop_edges = loopEdges(path, edge);
-  GraphLoop *loop = new GraphLoop(loop_edges);
-  loops_.push_back(loop);
-  if (variables_->dynamicLoopBreaking()) {
-    for (Mode *mode : modes_)
-      mode->sdc()->makeLoopExceptions(loop);
-  }
+  GraphLoop *loop = new GraphLoop(loop_edges, edge);
+  addLoop(loop, true, nullptr, nullptr);
+}
 
-  // Record disabled loop edges so they can be cleared without
-  // traversing the entire graph to find them.
-  disabled_loop_edges_.insert(edge);
-  edge->setIsDisabledLoop(true);
-  loopEdgeChanged(edge);
+void
+Levelize::addLoop(GraphLoop *loop,
+                  bool cut_changed,
+                  const EdgeSet *deleted_edges,
+                  Vertex *deleted_vertex)
+{
+  loops_.push_back(loop);
+  for (Edge *edge : *loop->edges()) {
+    auto itr = edge_loops_.find(edge);
+    if (itr == edge_loops_.end())
+      edge_loops_.emplace(edge, GraphLoopSeq{loop});
+    else
+      itr->second.push_back(loop);
+  }
+  Edge *cut = loop->cut();
+  if (cut) {
+    auto itr = cut_loops_.find(cut);
+    if (itr == cut_loops_.end())
+      cut_loops_.emplace(cut, GraphLoopSeq{loop});
+    else
+      itr->second.push_back(loop);
+    // Record disabled loop edges so they can be cleared without
+    // traversing the entire graph to find them.
+    disabled_loop_edges_.insert(cut);
+    cut->setIsDisabledLoop(true);
+    if (isRoot(cut->to(graph_)))
+      roots_.insert(cut->to(graph_));
+  }
+  for (Edge *edge : *loop->edges()) {
+    Vertex *to_vertex = edge->to(graph_);
+    if (roots_.contains(to_vertex) && !isRoot(to_vertex))
+      roots_.erase(to_vertex);
+  }
+  if (variables_->dynamicLoopBreaking()) {
+    for (Mode *mode : modes_) {
+      mode->sdc()->makeLoopExceptions(loop, deleted_edges, deleted_vertex);
+    }
+  }
+  if (cut && cut_changed)
+    loopEdgeChanged(cut);
+}
+
+void
+Levelize::removeLoop(GraphLoop *loop)
+{
+  auto loop_itr = std::find(loops_.begin(), loops_.end(), loop);
+  if (loop_itr != loops_.end())
+    loops_.erase(loop_itr);
+  for (Edge *edge : *loop->edges()) {
+    auto itr = edge_loops_.find(edge);
+    if (itr != edge_loops_.end()) {
+      GraphLoopSeq &edge_loops = itr->second;
+      edge_loops.erase(std::remove(edge_loops.begin(), edge_loops.end(), loop),
+                       edge_loops.end());
+      if (edge_loops.empty())
+        edge_loops_.erase(itr);
+    }
+  }
+  Edge *cut = loop->cut();
+  if (cut) {
+    auto itr = cut_loops_.find(cut);
+    if (itr != cut_loops_.end()) {
+      GraphLoopSeq &cut_loops = itr->second;
+      cut_loops.erase(std::remove(cut_loops.begin(), cut_loops.end(), loop),
+                      cut_loops.end());
+      if (cut_loops.empty())
+        cut_loops_.erase(itr);
+    }
+  }
+  for (Mode *mode : modes_)
+    mode->sdc()->deleteLoopExceptions(loop);
+  delete loop;
 }
 
 void
@@ -469,12 +539,10 @@ Levelize::loopEdges(EdgeSeq &path,
     if (copy) {
       debugPrint(debug_, "loop", 2, " {}", edge->to_string(this));
       loop_edges->push_back(edge);
-      loop_edges_.insert(edge);
     }
   }
   debugPrint(debug_, "loop", 2, " {}", closing_edge->to_string(this));
   loop_edges->push_back(closing_edge);
-  loop_edges_.insert(closing_edge);
   return loop_edges;
 }
 
@@ -546,9 +614,17 @@ Levelize::invalid()
 void
 Levelize::deleteVertexBefore(Vertex *vertex)
 {
-  if (levelized_) {
-    roots_.erase(vertex);
-    relevelize_from_.erase(vertex);
+  roots_.erase(vertex);
+  relevelize_from_.erase(vertex);
+  if (!edge_loops_.empty() || !disabled_loop_edges_.empty()) {
+    EdgeSet incident_edges;
+    VertexInEdgeIterator in_edge_iter(vertex, graph_);
+    while (in_edge_iter.hasNext())
+      incident_edges.insert(in_edge_iter.next());
+    VertexOutEdgeIterator out_edge_iter(vertex, graph_);
+    while (out_edge_iter.hasNext())
+      incident_edges.insert(out_edge_iter.next());
+    removeLoopsForEdges(incident_edges, vertex);
   }
 }
 
@@ -566,17 +642,139 @@ Levelize::relevelizeFrom(Vertex *vertex)
 void
 Levelize::deleteEdgeBefore(Edge *edge)
 {
-  // Erase even if levels are already invalid so findLevels does not
-  // touch a deleted edge.
-  disabled_loop_edges_.erase(edge);
-  if (levelized_ && loop_edges_.contains(edge)) {
-    debugPrint(debug_, "levelize", 2, "delete loop edge {}",
-               edge->to_string(this));
-    // Relevelize if a loop edge is removed. Incremental levelization
-    // fails because the DFS path will be missing.
-    levelized_ = false;
-    levels_valid_ = false;
+  if (edge_loops_.contains(edge) || disabled_loop_edges_.contains(edge)) {
+    EdgeSet deleted_edges;
+    deleted_edges.insert(edge);
+    removeLoopsForEdges(deleted_edges, nullptr);
   }
+}
+
+void
+Levelize::removeLoopsForEdges(const EdgeSet &deleted_edges,
+                              Vertex *deleted_vertex)
+{
+  if (levelized_) {
+    for (Edge *edge : deleted_edges) {
+      if (edge_loops_.contains(edge))
+        debugPrint(debug_, "levelize", 2, "delete loop edge {}",
+                   edge->to_string(this));
+    }
+  }
+
+  GraphLoopSeq affected;
+  for (Edge *edge : deleted_edges) {
+    auto itr = edge_loops_.find(edge);
+    if (itr != edge_loops_.end()) {
+      for (GraphLoop *loop : itr->second) {
+        if (std::find(affected.begin(), affected.end(), loop) == affected.end())
+          affected.push_back(loop);
+      }
+    }
+  }
+  if (!affected.empty()) {
+    GraphLoopSeq ordered;
+    for (GraphLoop *loop : loops_) {
+      if (std::find(affected.begin(), affected.end(), loop) != affected.end())
+        ordered.push_back(loop);
+    }
+    affected.swap(ordered);
+  }
+
+  EdgeSet candidate_cuts;
+  EdgeSeq candidate_cut_order;
+  for (GraphLoop *loop : affected) {
+    Edge *cut = loop->cut();
+    removeLoop(loop);
+    if (cut && !deleted_edges.contains(cut)) {
+      if (candidate_cuts.insert(cut).second)
+        candidate_cut_order.push_back(cut);
+    }
+  }
+
+  if (!levelized_) {
+    for (Edge *cut : candidate_cut_order) {
+      disabled_loop_edges_.erase(cut);
+      cut->setIsDisabledLoop(false);
+    }
+  }
+  else {
+    for (Edge *cut : candidate_cut_order) {
+      if (!cut_loops_.contains(cut)) {
+        EdgeSeq path;
+        if (findLoopPath(cut->to(graph_), cut->from(graph_), deleted_edges,
+                         deleted_vertex, path)) {
+          path.push_back(cut);
+          EdgeSeq *loop_edges = new EdgeSeq(path);
+          GraphLoop *loop = new GraphLoop(loop_edges, cut);
+          addLoop(loop, false, &deleted_edges, deleted_vertex);
+        }
+        else {
+          disabled_loop_edges_.erase(cut);
+          cut->setIsDisabledLoop(false);
+          Vertex *to_vertex = cut->to(graph_);
+          if (roots_.contains(to_vertex) && !isRoot(to_vertex))
+            roots_.erase(to_vertex);
+          loopEdgeChanged(cut);
+          relevelizeFrom(cut->from(graph_));
+        }
+      }
+    }
+  }
+
+  for (Edge *edge : deleted_edges) {
+    disabled_loop_edges_.erase(edge);
+    edge->setIsDisabledLoop(false);
+  }
+}
+
+bool
+Levelize::findLoopPath(Vertex *start,
+                       Vertex *target,
+                       const EdgeSet &deleted_edges,
+                       Vertex *deleted_vertex,
+                       EdgeSeq &path)
+{
+  bool found = false;
+  path.clear();
+  if (start == target)
+    found = start != deleted_vertex;
+  else if (start != deleted_vertex && target != deleted_vertex) {
+    std::deque<Vertex*> queue;
+    std::unordered_set<Vertex*> visited;
+    std::unordered_map<Vertex*, Edge*> parent;
+    visited.insert(start);
+    queue.push_back(start);
+    while (!queue.empty() && !found) {
+      Vertex *vertex = queue.front();
+      queue.pop_front();
+      VertexOutEdgeIterator edge_iter(vertex, graph_);
+      while (edge_iter.hasNext() && !found) {
+        Edge *edge = edge_iter.next();
+        Vertex *to_vertex = edge->to(graph_);
+        if (!deleted_edges.contains(edge)
+            && to_vertex != deleted_vertex
+            && searchThru(edge)
+            && !visited.contains(to_vertex)) {
+          visited.insert(to_vertex);
+          parent.emplace(to_vertex, edge);
+          if (to_vertex == target) {
+            found = true;
+            Vertex *v = target;
+            while (v != start) {
+              auto itr = parent.find(v);
+              Edge *path_edge = itr->second;
+              path.push_back(path_edge);
+              v = path_edge->from(graph_);
+            }
+            std::reverse(path.begin(), path.end());
+          }
+          else
+            queue.push_back(to_vertex);
+        }
+      }
+    }
+  }
+  return found;
 }
 
 // Incremental relevelization.
@@ -597,6 +795,8 @@ Levelize::relevelize()
                vertex->to_string(this));
     if (isRoot(vertex))
       roots_.insert(vertex);
+    else if (roots_.contains(vertex))
+      roots_.erase(vertex);
     VertexSet path_vertices(graph_);
     EdgeSeq path;
     visit(vertex, nullptr, vertex->level(), 1, path_vertices, path);
@@ -694,7 +894,15 @@ Levelize::checkLevels()
 ////////////////////////////////////////////////////////////////
 
 GraphLoop::GraphLoop(EdgeSeq *edges) :
-  edges_(edges)
+  edges_(edges),
+  cut_(nullptr)
+{
+}
+
+GraphLoop::GraphLoop(EdgeSeq *edges,
+                     Edge *cut) :
+  edges_(edges),
+  cut_(cut)
 {
 }
 

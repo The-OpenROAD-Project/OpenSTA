@@ -5516,6 +5516,12 @@ Sta::replaceCellAfter(const Instance *inst)
         for (auto [name, parasitics] : parasitics_name_map_)
           parasitics->loadPinCapacitanceChanged(pin);
       }
+      Vertex *vertex, *bidir_drvr_vertex;
+      graph_->pinVertices(pin, vertex, bidir_drvr_vertex);
+      if (vertex)
+        levelize_->relevelizeFrom(vertex);
+      if (bidir_drvr_vertex)
+        levelize_->relevelizeFrom(bidir_drvr_vertex);
     }
     delete pin_iter;
   }
