@@ -3784,12 +3784,14 @@ RequiredVisitor::visit(Vertex *vertex)
   // Back propagate requireds from fanout.
   visitFanoutPaths(vertex);
   // Check for constraints at endpoints that set required times.
-  if (search_->isEndpoint(vertex)) {
+  bool is_endpoint = search_->isEndpoint(vertex);
+  if (is_endpoint) {
     FindEndRequiredVisitor seeder(required_cmp_, this);
     visit_path_ends_->visitPathEnds(vertex, &seeder);
   }
   bool changed = required_cmp_.requiredsSave(vertex, this);
-  search_->tnsInvalid(vertex);
+  if (is_endpoint)
+    search_->tnsInvalid(vertex);
 
   if (changed)
     search_->requiredIterator()->enqueueFanin(vertex, workerId());
