@@ -11,6 +11,12 @@ checks. Existing flows with slew violations on constant pins (such as tie cells
 or `set_case_analysis` nets) will report fewer violations and may report a
 different worst slew.
 
+Calling `set_clock_transition` or `unset_clock_transition` on a non-virtual
+clock after delay calculation now invalidates cached delays so downstream arcs
+and timing checks reflect the updated clock slew instead of keeping stale
+values. Existing flows that call these commands after delay calculation may
+observe different reported delays, slacks, and timing checks.
+
 ## 2026/12/18
 
 The read_saif command now annotates activities from `(PORT ...)` sections
