@@ -50,8 +50,18 @@ class PropertyRegistry
 {
 public:
   using PropertyHandler = std::function<PropertyValue (TYPE object, Sta *sta)>;
+  // OpenROAD fork: handler removal and hasProperty lookup.
   void defineProperty(std::string_view property,
-                      PropertyHandler handler);
+                      PropertyHandler handler)
+  {
+    if (handler)
+      registry_[std::string(property)] = std::move(handler);
+    else {
+      auto itr = registry_.find(property);
+      if (itr != registry_.end())
+        registry_.erase(itr);
+    }
+  }
   bool hasProperty(std::string_view property) const
   {
     return registry_.find(property) != registry_.end();
@@ -320,6 +330,7 @@ protected:
   PropertyValue::Type propertyType(std::string_view type);
   PropertyValue coercePropertyValue(PropertyValue::Type type,
                                     std::string_view value);
+  // OpenROAD fork: disallow clearing user-defined properties.
   template<class TYPE>
   void defineProperty(
     PropertyRegistry<TYPE> &registry,

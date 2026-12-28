@@ -736,6 +736,7 @@ Properties::getProperty(const LibertyCell *cell,
     return PropertyValue(cell->isInverter());
   else if (property == "is_memory")
     return PropertyValue(cell->isMemory());
+  // ---- OpenROAD fork: LibertyCell dont_use property override (begin) ----
   else if (property == "dont_use") {
     PropertyValue value;
     if (registry_liberty_cell_.hasProperty(property))
@@ -746,6 +747,7 @@ Properties::getProperty(const LibertyCell *cell,
     else
       return PropertyValue(cell->dontUse());
   }
+  // ---- OpenROAD fork: LibertyCell dont_use property override (end) ----
   else if (property == "area")
     return PropertyValue(cell->area(), sta_->units()->scalarUnit());
   else {
@@ -1338,6 +1340,7 @@ Properties::capacitancePropertyValue(float cap)
 
 ////////////////////////////////////////////////////////////////
 
+// ---- OpenROAD fork: disallow clearing user-defined properties (begin) ----
 template<class TYPE>
 void
 Properties::defineProperty(
@@ -1352,6 +1355,7 @@ Properties::defineProperty(
   else
     registry.defineProperty(property, handler);
 }
+// ---- OpenROAD fork: disallow clearing user-defined properties (end) ----
 
 void
 Properties::defineProperty(std::string_view property,
@@ -1655,20 +1659,6 @@ PropertyRegistry<TYPE>::getProperty(TYPE object,
     return itr->second(object, sta);
   else
     throw PropertyUnknown(type_name, property);
-}
-
-template<class TYPE>
-void
-PropertyRegistry<TYPE>::defineProperty(std::string_view property,
-                                       PropertyHandler handler)
-{
-  if (handler)
-    registry_[std::string(property)] = std::move(handler);
-  else {
-    auto itr = registry_.find(property);
-    if (itr != registry_.end())
-      registry_.erase(itr);
-  }
 }
 
 } // namespace sta

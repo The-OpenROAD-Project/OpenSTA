@@ -259,6 +259,21 @@ TEST_F(PropertyDontUseTest, HasPropertyWorksForOtherRegistryTypes)
       "flag",
       PropertyRegistry<const Pin *>::PropertyHandler{});
   EXPECT_FALSE(pin_registry.hasProperty("flag"));
+
+  // Verify defineProperty and hasProperty instantiate cleanly for types
+  // not instantiated inside Property.cc (including in -c opt builds).
+  PropertyRegistry<int> int_registry;
+  EXPECT_FALSE(int_registry.hasProperty("count"));
+  int_registry.defineProperty(
+      "count",
+      [](int, Sta *) -> PropertyValue {
+        return PropertyValue(true);
+      });
+  EXPECT_TRUE(int_registry.hasProperty("count"));
+  int_registry.defineProperty(
+      "count",
+      PropertyRegistry<int>::PropertyHandler{});
+  EXPECT_FALSE(int_registry.hasProperty("count"));
 }
 
 TEST_F(PropertyDontUseTest, EmptyHandlerRejectsClearingUserProperty)
