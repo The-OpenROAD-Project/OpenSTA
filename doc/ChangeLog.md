@@ -3,6 +3,14 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/27
+
+Slew checks (`report_check_types -max_slew` / `-min_slew`, `maxSlewCheck`, and
+`maxSlewViolationCount`) now skip constant pins, matching capacitance and fanout
+checks. Existing flows with slew violations on constant pins (such as tie cells
+or `set_case_analysis` nets) will report fewer violations and may report a
+different worst slew.
+
 ## 2026/12/18
 
 The read_saif command now annotates activities from `(PORT ...)` sections

@@ -44,6 +44,7 @@
 #include "Scene.hh"
 #include "Sdc.hh"
 #include "SdcClass.hh"
+#include "Sim.hh"
 #include "StaState.hh"
 #include "Transition.hh"
 
@@ -178,7 +179,8 @@ CheckSlews::check2(const Vertex *vertex,
   const Sdc *sdc = mode->sdc();
   const ClkNetwork *clk_network = mode->clkNetwork();
   const Pin *pin = vertex->pin();
-  if (!sdc->isDisabledConstraint(pin)
+  if (!mode->sim()->isConstant(pin)
+      && !sdc->isDisabledConstraint(pin)
       && !clk_network->isIdealClock(pin)) {
     ConstClockSet clks;
     if (check_clks)
