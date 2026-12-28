@@ -1,0 +1,322 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Synthetic scalar timing models for the OTD regressions. */
+
+library (otd_fixture) {
+  delay_model : table_lookup;
+  time_unit : "1ns";
+  voltage_unit : "1V";
+  pulling_resistance_unit : "1kohm";
+  capacitive_load_unit (1, ff);
+
+  nom_process : 1;
+  nom_voltage : 1;
+  nom_temperature : 25;
+  operating_conditions (typical) {
+    process : 1;
+    voltage : 1;
+    temperature : 25;
+  }
+  default_operating_conditions : typical;
+
+  input_threshold_pct_rise : 50;
+  input_threshold_pct_fall : 50;
+  output_threshold_pct_rise : 50;
+  output_threshold_pct_fall : 50;
+  slew_lower_threshold_pct_rise : 30;
+  slew_lower_threshold_pct_fall : 30;
+  slew_upper_threshold_pct_rise : 70;
+  slew_upper_threshold_pct_fall : 70;
+  slew_derate_from_library : 1;
+
+  cell (OTD_BUF) {
+    pin (A) {
+      direction : input;
+      capacitance : 1;
+    }
+    pin (Z) {
+      direction : output;
+      function : "A";
+      timing () {
+        related_pin : "A";
+        timing_sense : positive_unate;
+        timing_type : combinational;
+        cell_rise (scalar) { values ("0.041"); }
+        cell_fall (scalar) { values ("0.053"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+    }
+  }
+
+  cell (OTD_INV) {
+    pin (A) {
+      direction : input;
+      capacitance : 1;
+    }
+    pin (ZN) {
+      direction : output;
+      function : "!A";
+      timing () {
+        related_pin : "A";
+        timing_sense : negative_unate;
+        timing_type : combinational;
+        cell_rise (scalar) { values ("0.037"); }
+        cell_fall (scalar) { values ("0.029"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+    }
+  }
+
+  cell (OTD_OR4) {
+    pin (A1) {
+      direction : input;
+      capacitance : 1;
+    }
+    pin (A2) {
+      direction : input;
+      capacitance : 1;
+    }
+    pin (A3) {
+      direction : input;
+      capacitance : 1;
+    }
+    pin (A4) {
+      direction : input;
+      capacitance : 1;
+    }
+    pin (ZN) {
+      direction : output;
+      function : "A1 | A2 | A3 | A4";
+      timing () {
+        related_pin : "A1";
+        timing_sense : positive_unate;
+        timing_type : combinational;
+        cell_rise (scalar) { values ("0.041"); }
+        cell_fall (scalar) { values ("0.053"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+      timing () {
+        related_pin : "A2";
+        timing_sense : positive_unate;
+        timing_type : combinational;
+        cell_rise (scalar) { values ("0.041"); }
+        cell_fall (scalar) { values ("0.053"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+      timing () {
+        related_pin : "A3";
+        timing_sense : positive_unate;
+        timing_type : combinational;
+        cell_rise (scalar) { values ("0.041"); }
+        cell_fall (scalar) { values ("0.053"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+      timing () {
+        related_pin : "A4";
+        timing_sense : positive_unate;
+        timing_type : combinational;
+        cell_rise (scalar) { values ("0.041"); }
+        cell_fall (scalar) { values ("0.053"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+    }
+  }
+
+  cell (OTD_TRI) {
+    pin (A) {
+      direction : input;
+      capacitance : 1;
+    }
+    pin (EN) {
+      direction : input;
+      capacitance : 1;
+    }
+    pin (Z) {
+      direction : output;
+      function : "A";
+      three_state : "!EN";
+      timing () {
+        related_pin : "A";
+        timing_sense : positive_unate;
+        timing_type : combinational;
+        cell_rise (scalar) { values ("0.041"); }
+        cell_fall (scalar) { values ("0.053"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+      timing () {
+        related_pin : "EN";
+        timing_sense : non_unate;
+        timing_type : three_state_enable;
+        cell_rise (scalar) { values ("0.041"); }
+        cell_fall (scalar) { values ("0.053"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+      timing () {
+        related_pin : "EN";
+        timing_sense : non_unate;
+        timing_type : three_state_disable;
+        cell_rise (scalar) { values ("0.041"); }
+        cell_fall (scalar) { values ("0.053"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+    }
+  }
+
+  cell (OTD_MUX) {
+    pin (A) {
+      direction : input;
+      capacitance : 1;
+    }
+    pin (B) {
+      direction : input;
+      capacitance : 1;
+    }
+    pin (S) {
+      direction : input;
+      capacitance : 1;
+    }
+    pin (Z) {
+      direction : output;
+      function : "(A & !S) | (B & S)";
+      timing () {
+        related_pin : "A";
+        timing_sense : positive_unate;
+        timing_type : combinational;
+        cell_rise (scalar) { values ("0.041"); }
+        cell_fall (scalar) { values ("0.053"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+      timing () {
+        related_pin : "B";
+        timing_sense : positive_unate;
+        timing_type : combinational;
+        cell_rise (scalar) { values ("0.041"); }
+        cell_fall (scalar) { values ("0.053"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+      timing () {
+        related_pin : "S";
+        timing_sense : non_unate;
+        timing_type : combinational;
+        cell_rise (scalar) { values ("0.041"); }
+        cell_fall (scalar) { values ("0.053"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+    }
+  }
+
+  cell (OTD_FF) {
+    ff (IQ, IQN) {
+      clocked_on : "CK";
+      next_state : "D";
+    }
+    pin (CK) {
+      direction : input;
+      capacitance : 1;
+      clock : true;
+    }
+    pin (D) {
+      direction : input;
+      capacitance : 1;
+      timing () {
+        related_pin : "CK";
+        timing_type : setup_rising;
+        rise_constraint (scalar) { values ("0.030"); }
+        fall_constraint (scalar) { values ("0.030"); }
+      }
+      timing () {
+        related_pin : "CK";
+        timing_type : hold_rising;
+        rise_constraint (scalar) { values ("0.012"); }
+        fall_constraint (scalar) { values ("0.012"); }
+      }
+    }
+    pin (Q) {
+      direction : output;
+      function : "IQ";
+      timing () {
+        related_pin : "CK";
+        timing_sense : non_unate;
+        timing_type : rising_edge;
+        cell_rise (scalar) { values ("0.066"); }
+        cell_fall (scalar) { values ("0.073"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+    }
+    pin (QN) {
+      direction : output;
+      function : "IQN";
+      timing () {
+        related_pin : "CK";
+        timing_sense : non_unate;
+        timing_type : rising_edge;
+        cell_rise (scalar) { values ("0.074"); }
+        cell_fall (scalar) { values ("0.062"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+    }
+  }
+
+  cell (OTD_LATCH) {
+    latch (IQ, IQN) {
+      enable : "G";
+      data_in : "D";
+    }
+    pin (G) {
+      direction : input;
+      capacitance : 1;
+      clock : true;
+    }
+    pin (D) {
+      direction : input;
+      capacitance : 1;
+      timing () {
+        related_pin : "G";
+        timing_type : setup_falling;
+        rise_constraint (scalar) { values ("0.030"); }
+        fall_constraint (scalar) { values ("0.030"); }
+      }
+      timing () {
+        related_pin : "G";
+        timing_type : hold_falling;
+        rise_constraint (scalar) { values ("0.012"); }
+        fall_constraint (scalar) { values ("0.012"); }
+      }
+    }
+    pin (Q) {
+      direction : output;
+      function : "IQ";
+      timing () {
+        related_pin : "G";
+        timing_sense : non_unate;
+        timing_type : rising_edge;
+        cell_rise (scalar) { values ("0.067"); }
+        cell_fall (scalar) { values ("0.063"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+      timing () {
+        related_pin : "D";
+        timing_sense : positive_unate;
+        timing_type : combinational;
+        cell_rise (scalar) { values ("0.031"); }
+        cell_fall (scalar) { values ("0.039"); }
+        rise_transition (scalar) { values ("0.019"); }
+        fall_transition (scalar) { values ("0.023"); }
+      }
+    }
+  }
+}

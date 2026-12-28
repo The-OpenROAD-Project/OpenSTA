@@ -1,0 +1,13 @@
+n data_in d driver_instance=- driver_pin=data_in
+w 1 r d - 1 - - - 0 - -
+n q d driver_instance=latch1 driver_pin=Q
+w 0 r d 0.067 1.031 0.063 0.063 0.019 0.019 0.023 0.023
+a r D r 0.031 tags=min_delay output_arrival=1.031
+a r G r 0.067 tags=max_delay output_arrival=0.067
+a f G r 0.063 tags=min_delay,max_delay output_arrival=0.063
+n y d driver_instance=latch2 driver_pin=Q
+w 0 r d 0.067 1.062 0.063 0.102 0.019 0.019 0.023 0.023
+a r D r 0.031 tags=min_delay output_arrival=1.062
+a r G r 0.067 tags=max_delay output_arrival=0.067
+a f D f 0.039 tags=min_delay output_arrival=0.102
+a f G r 0.063 tags=max_delay output_arrival=0.063

@@ -59,6 +59,12 @@ namespace sta {
 
 static const Slew default_slew = 0.0;
 
+float
+GraphDelayCalc::defaultInputSlew()
+{
+  return delayAsFloat(default_slew);
+}
+
 static bool
 isLeafDriver(const Pin *pin,
              const Network *network);
