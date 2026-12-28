@@ -335,6 +335,9 @@ LibertyWriter::writeCell(const LibertyCell *cell)
   const std::string &user_function_class = cell->userFunctionClass();
   if (!user_function_class.empty())
     sta::print(stream_, "    user_function_class : \"{}\";\n", user_function_class);
+  const std::string &retention_cell = cell->retentionCell();
+  if (!retention_cell.empty())
+    sta::print(stream_, "    retention_cell : \"{}\";\n", retention_cell);
 
   LibertyCellPortIterator port_iter(cell);
   while (port_iter.hasNext()) {

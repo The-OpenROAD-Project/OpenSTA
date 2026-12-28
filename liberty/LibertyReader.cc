@@ -2042,6 +2042,8 @@ LibertyReader::readCellAttributes(LibertyCell *cell,
   readCellAttrBool("is_level_shifter", &LibertyCell::setIsLevelShifter, cell, cell_group);
   readCellAttrBool("is_clock_cell", &LibertyCell::setIsClockCell, cell, cell_group);
   readCellAttrBool("is_isolation_cell", &LibertyCell::setIsIsolationCell,cell,cell_group);
+  readCellAttrString("retention_cell", &LibertyCell::setRetentionCell,
+                     cell, cell_group);
   readCellAttrBool("always_on", &LibertyCell::setAlwaysOn,cell,cell_group);
   readCellAttrBool("interface_timing", &LibertyCell::setInterfaceTiming,cell,cell_group);
   readCellAttrFloat("cell_leakage_power", &LibertyCell::setLeakagePower, cell,

@@ -3309,6 +3309,21 @@ TEST(TestCellTest, SetUserFunctionClass) {
   EXPECT_EQ(cell.userFunctionClass(), "inverter");
 }
 
+TEST(TestCellTest, RetentionCellDefault) {
+  LibertyLibrary lib("test_lib", "test.lib");
+  TestCell cell(&lib, "CELL1", "test.lib");
+  EXPECT_FALSE(cell.isRetentionCell());
+  EXPECT_TRUE(cell.retentionCell().empty());
+}
+
+TEST(TestCellTest, SetRetentionCell) {
+  LibertyLibrary lib("test_lib", "test.lib");
+  TestCell cell(&lib, "CELL1", "test.lib");
+  cell.setRetentionCell("RET_STYLE_1");
+  EXPECT_TRUE(cell.isRetentionCell());
+  EXPECT_EQ(cell.retentionCell(), "RET_STYLE_1");
+}
+
 TEST(TestCellTest, SwitchCellTypeGetter) {
   LibertyLibrary lib("test_lib", "test.lib");
   TestCell cell(&lib, "CELL1", "test.lib");

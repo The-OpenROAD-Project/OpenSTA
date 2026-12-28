@@ -506,6 +506,9 @@ public:
   void setLevelShifterType(LevelShifterType level_shifter_type);
   bool isIsolationCell() const { return is_isolation_cell_; }
   void setIsIsolationCell(bool is_isolation_cell);
+  bool isRetentionCell() const;
+  const std::string &retentionCell() const { return retention_cell_; }
+  void setRetentionCell(std::string_view retention_cell);
   bool alwaysOn() const { return always_on_; }
   void setAlwaysOn(bool always_on);
   SwitchCellType switchCellType() const { return switch_cell_type_; }
@@ -723,6 +726,7 @@ protected:
   std::mutex waveform_lock_;
   std::string footprint_;
   std::string user_function_class_;
+  std::string retention_cell_;
 
 private:
   friend class LibertyLibrary;
