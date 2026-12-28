@@ -157,6 +157,7 @@ ports:
 
 port:
         '(' ID state_durations ')'
+        { reader->setNetDurations(std::move($2), $3); }
 ;
 
 state_durations:

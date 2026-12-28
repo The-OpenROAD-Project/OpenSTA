@@ -116,7 +116,7 @@ define_cmd_args "liberty_binary_info" {filename} \
 
 Returns a dict with the format `version`, the recorded source filename (`source_file`) and the FNV-1a 64-bit hash of that file's bytes as stored on disk, as 16 hex digits (`source_hash`).
 
-New files store only the source basename, without directory components, for reproducible output across checkouts. Older files may contain an absolute source path.} \
+New files store only the source basename, without directory components, for reproducible output across checkouts. Older files may contain an absolute source path. A file written by `write_timing_model` records `write_timing_model` as its source, with the hash of the Liberty text it converted; the text is not kept.} \
   -arg_help {
     filename {The binary liberty file name.}
   }

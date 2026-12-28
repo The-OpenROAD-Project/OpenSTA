@@ -25,6 +25,8 @@ sta_cpp_test(TestSearchStaDesignB)
 sta_cpp_test(TestSearchIncremental)
 # OpenROAD fork: lazy-indexed invalid vertex queue.
 sta_cpp_test(TestInvalidVertexQueue)
+# OpenROAD fork: BFS per-worker enqueue buffering.
+sta_cpp_test(TestBfsParallelEnqueue)
 # OpenROAD fork: LibertyCell dont_use property override and handler removal.
 sta_cpp_test(TestProperty)
 
@@ -38,5 +40,6 @@ add_custom_target(TestSearch
     TestSearchStaDesignB
     TestSearchIncremental
     TestInvalidVertexQueue
+    TestBfsParallelEnqueue
     TestProperty
 )

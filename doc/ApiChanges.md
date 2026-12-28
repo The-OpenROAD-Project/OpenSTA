@@ -2,6 +2,10 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/18
+
+`Sdc::makeSceneBefore()` has been removed.
+
 ## 2026/12/17
 
 Added `PropertyRegistry::hasProperty(std::string_view)`. Passing an empty
@@ -12,6 +16,14 @@ handler for that property; clearing user-defined properties via
 `Properties::getProperty(const LibertyCell *, "dont_use")` consults a
 registered `LibertyCell` property handler before falling back to
 `LibertyCell::dontUse()`.
+
+## 2026/12/15
+
+Added `VertexVisitor::workerId()` and `VertexVisitor::setWorkerId(int)`.
+
+Added `BfsIterator::enqueue(Vertex *, int)` and optional `int worker_id = -1`
+parameters on `BfsFwdIterator::enqueueFanout` and `BfsBkwdIterator::enqueueFanin`
+for per-worker buffered parallel BFS enqueues.
 
 ## 2026/12/14
 
@@ -27,6 +39,13 @@ search.
 `InputDelaysPinMap` and `OutputDelaysPinMap` (returned by
 `Sdc::inputDelayPinMap()` and `Sdc::outputDelaysPinMap()`) now use
 `std::unordered_map` instead of `std::map`.
+
+## 2026/12/09
+
+`GateTableModel` holds its slew models through a `std::shared_ptr`, so
+that timing arcs can share them, and has a constructor that takes a
+`std::shared_ptr<TableModels> slew_models`. The existing constructors
+are unchanged. `sizeof(GateTableModel)` grows by one pointer.
 
 ## 2026/12/04
 

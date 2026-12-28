@@ -25,3 +25,16 @@ puts "max dcalc parent slew fallback"
 report_dcalc -from u2/A -to u2/Y -max -digits 4
 puts "min dcalc parent slew fallback"
 report_dcalc -from u2/A -to u2/Y -min -digits 4
+
+# write_liberty keeps an explicit retain slew equal to the transition and
+# leaves out the fallback.
+source helpers.tcl
+set lib_file [make_result_file liberty_retain_write.lib]
+sta::write_liberty liberty_retain $lib_file
+set stream [open $lib_file r]
+while { [gets $stream line] >= 0 } {
+  if { [regexp {cell|retain|_transition|values} $line] } {
+    puts [string trim $line]
+  }
+}
+close $stream

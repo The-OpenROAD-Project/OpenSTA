@@ -163,6 +163,10 @@ public:
   static const Transition *find(std::string_view tr_name);
   static size_t maxIndex() { return max_index_; }
 
+  static const size_t index_count = 13;
+  static const size_t index_max = (index_count - 1);
+  static const size_t index_bit_count = 4;
+
 private:
   Transition(std::string_view name,
              std::string_view init_final,
@@ -187,9 +191,6 @@ private:
   static const Transition tr_XZ_;
   static const Transition tr_ZX_;
   static const Transition rise_fall_;
-  static const size_t index_count = 13;
-  static const size_t index_max = (index_count - 1);
-  static const size_t index_bit_count = 4;
 
   static TransitionMap transition_map_;
   static size_t max_index_;

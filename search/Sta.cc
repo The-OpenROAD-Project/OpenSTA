@@ -69,6 +69,7 @@
 #include "LibertyClass.hh"
 #include "LibertyGenClk.hh"
 #include "LibertyWriter.hh"
+#include "liberty/LibertyBinaryWriter.hh"
 #include "Machine.hh"
 #include "MakeConcreteNetwork.hh"
 #include "MakeTimingModel.hh"
@@ -2809,7 +2810,6 @@ Sta::makeScene(const std::string &name,
       report_->error(1559, "Spef file {} not found.", spef_max_file);
   }
 
-  mode->sdc()->makeSceneBefore();
   Scene *scene = makeScene(name, mode, parasitics_min, parasitics_max);
   updateComponentsState();
   if (graph_)
@@ -5637,6 +5637,8 @@ Sta::disconnectPinBefore(const Pin *pin)
     if (!is_hierarchical)
       mode->clkNetwork()->disconnectPinBefore(pin);
   }
+  // OpenROAD fork: clear net-inherited SAIF/VCD activity on disconnected loads.
+  power_->disconnectPinBefore(pin);
 
   if (graph_) {
     if (network_->isDriver(pin)) {
@@ -6890,7 +6892,10 @@ Sta::writeTimingModel(std::string_view lib_name,
   ensureGraph();
   LibertyLibrary *library = makeTimingModel(lib_name, cell_name,
                                             filename, scene, this);
-  writeLiberty(library, std::string(filename).c_str(), this);
+  if (filename.ends_with(".blib"))
+    writeLibertyBinary(library, std::string(filename).c_str(), this);
+  else
+    writeLiberty(library, std::string(filename).c_str(), this);
 }
 
 ////////////////////////////////////////////////////////////////
