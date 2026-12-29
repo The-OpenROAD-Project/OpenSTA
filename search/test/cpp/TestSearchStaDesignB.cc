@@ -2491,6 +2491,104 @@ TEST_F(StaDesignTest, ClkInfoIdealCrprIgnoresFilterTag) {
   EXPECT_EQ(after_cleanup, interned_ideal);
 }
 
+TEST_F(StaDesignTest, TagMatchKeyEquivalence) {
+  Scene *scene = sta_->cmdScene();
+  Vertex *v1 = findVertex("r1/CK");
+  Vertex *v2 = findVertex("r2/CK");
+  ASSERT_NE(v1, nullptr);
+  ASSERT_NE(v2, nullptr);
+  Path *p1 = sta_->vertexWorstArrivalPath(v1, MinMax::max());
+  Path *p2 = sta_->vertexWorstArrivalPath(v2, MinMax::max());
+  ASSERT_NE(p1, nullptr);
+  ASSERT_NE(p2, nullptr);
+  const Clock *clk = p1->tag(sta_)->clkInfo()->clock();
+  ASSERT_NE(clk, nullptr);
+  const ClockEdge *rise_edge = clk->edge(RiseFall::rise());
+  const ClockEdge *fall_edge = clk->edge(RiseFall::fall());
+  ASSERT_NE(rise_edge, nullptr);
+  ASSERT_NE(fall_edge, nullptr);
+
+  const ClkInfo ci_null_edge(scene, nullptr, nullptr, false, nullptr, false,
+                             nullptr, 0.0, 0.0, nullptr, MinMax::max(),
+                             nullptr, sta_);
+  const ClkInfo ci_rise(scene, rise_edge, v1->pin(), true, nullptr, false,
+                        nullptr, 0.0, 0.0, nullptr, MinMax::max(), p1, sta_);
+  const ClkInfo ci_rise_v2(scene, rise_edge, v1->pin(), true, nullptr, false,
+                           nullptr, 0.0, 0.0, nullptr, MinMax::max(), p2, sta_);
+  const ClkInfo ci_fall(scene, fall_edge, v1->pin(), true, nullptr, false,
+                        nullptr, 0.0, 0.0, nullptr, MinMax::max(), p1, sta_);
+  const ClkInfo ci_genclk(scene, rise_edge, v1->pin(), true, v1->pin(), true,
+                          nullptr, 0.0, 0.0, nullptr, MinMax::max(), p1, sta_);
+
+  // Base tag: rise, min, rise_edge, is_clk=false, genclk_src=false, seg=false.
+  const Tag t_base(scene, 0, RiseFall::rise(), MinMax::min(), &ci_rise,
+                   false, nullptr, false, nullptr, false);
+  const Tag t_same(scene, 1, RiseFall::rise(), MinMax::min(), &ci_rise,
+                   false, nullptr, false, nullptr, false);
+  const Tag t_rf_fall(scene, 2, RiseFall::fall(), MinMax::min(), &ci_rise,
+                      false, nullptr, false, nullptr, false);
+  const Tag t_max(scene, 3, RiseFall::rise(), MinMax::max(), &ci_rise,
+                  false, nullptr, false, nullptr, false);
+  const Tag t_null_edge(scene, 4, RiseFall::rise(), MinMax::min(),
+                        &ci_null_edge, false, nullptr, false, nullptr, false);
+  const Tag t_fall_edge(scene, 5, RiseFall::rise(), MinMax::min(), &ci_fall,
+                        false, nullptr, false, nullptr, false);
+  const Tag t_is_clk(scene, 6, RiseFall::rise(), MinMax::min(), &ci_rise,
+                     true, nullptr, false, nullptr, false);
+  const Tag t_genclk(scene, 7, RiseFall::rise(), MinMax::min(), &ci_genclk,
+                     false, nullptr, false, nullptr, false);
+  const Tag t_seg(scene, 8, RiseFall::rise(), MinMax::min(), &ci_rise,
+                  false, nullptr, true, nullptr, false);
+  const Tag t_crpr_v2(scene, 9, RiseFall::rise(), MinMax::min(), &ci_rise_v2,
+                      false, nullptr, false, nullptr, false);
+
+  auto expectOrder = [&](const Tag &lo, const Tag &hi) {
+    EXPECT_LT(Tag::matchCmp(&lo, &hi, false, sta_), 0);
+    EXPECT_GT(Tag::matchCmp(&hi, &lo, false, sta_), 0);
+  };
+
+  EXPECT_EQ(Tag::matchCmp(&t_base, &t_same, true, sta_), 0);
+  expectOrder(t_base, t_rf_fall);
+  expectOrder(t_base, t_max);
+  expectOrder(t_null_edge, t_base);
+  expectOrder(t_base, t_fall_edge);
+  expectOrder(t_base, t_is_clk);
+  expectOrder(t_base, t_genclk);
+  expectOrder(t_base, t_seg);
+
+  // CRPR vertex id differentiates only when match_crpr_clk_pin is true.
+  EXPECT_EQ(Tag::matchCmp(&t_base, &t_crpr_v2, false, sta_), 0);
+  if (ci_rise.crprClkVertexId(sta_) != ci_rise_v2.crprClkVertexId(sta_)) {
+    int cmp_crpr = Tag::matchCmp(&t_base, &t_crpr_v2, true, sta_);
+    EXPECT_NE(cmp_crpr, 0);
+    EXPECT_EQ(Tag::matchCmp(&t_crpr_v2, &t_base, true, sta_), -cmp_crpr);
+  }
+
+  // matchNoCrpr ignores only is_segment_start (and CRPR vertex id).
+  EXPECT_TRUE(Tag::matchNoCrpr(&t_base, &t_seg));
+  EXPECT_TRUE(Tag::matchNoCrpr(&t_base, &t_crpr_v2));
+  EXPECT_FALSE(Tag::matchNoCrpr(&t_base, &t_rf_fall));
+  EXPECT_FALSE(Tag::matchNoCrpr(&t_base, &t_max));
+  EXPECT_FALSE(Tag::matchNoCrpr(&t_base, &t_null_edge));
+  EXPECT_FALSE(Tag::matchNoCrpr(&t_base, &t_fall_edge));
+  EXPECT_FALSE(Tag::matchNoCrpr(&t_base, &t_is_clk));
+  EXPECT_FALSE(Tag::matchNoCrpr(&t_base, &t_genclk));
+
+  // matchNoPathAp and matchCrpr ignore only min_max.
+  EXPECT_TRUE(Tag::matchNoPathAp(&t_base, &t_max));
+  EXPECT_TRUE(Tag::matchCrpr(&t_base, &t_max));
+  EXPECT_FALSE(Tag::matchNoPathAp(&t_base, &t_seg));
+  EXPECT_FALSE(Tag::matchCrpr(&t_base, &t_seg));
+  EXPECT_FALSE(Tag::matchNoPathAp(&t_base, &t_rf_fall));
+  EXPECT_FALSE(Tag::matchCrpr(&t_base, &t_rf_fall));
+  EXPECT_FALSE(Tag::matchNoPathAp(&t_base, &t_fall_edge));
+  EXPECT_FALSE(Tag::matchCrpr(&t_base, &t_fall_edge));
+  EXPECT_FALSE(Tag::matchNoPathAp(&t_base, &t_is_clk));
+  EXPECT_FALSE(Tag::matchCrpr(&t_base, &t_is_clk));
+  EXPECT_FALSE(Tag::matchNoPathAp(&t_base, &t_genclk));
+  EXPECT_FALSE(Tag::matchCrpr(&t_base, &t_genclk));
+}
+
 // --- Report MPW checks ---
 
 TEST_F(StaDesignTest, ReportMpwChecksAll) {
