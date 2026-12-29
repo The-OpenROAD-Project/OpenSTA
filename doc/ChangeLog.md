@@ -3,6 +3,12 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/29
+
+Fixed `replace_cell` with non-equivalent timing arcs dropping constant-based
+arc disabling annotations in `Sim` until reset (#440), and cleared stale
+`Sim` edge caches when graph edges are deleted.
+
 ## 2026/12/27
 
 Calling `set_clock_transition` or `unset_clock_transition` on a non-virtual
