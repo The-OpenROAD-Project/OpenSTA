@@ -1,0 +1,13 @@
+--- buffered set_clock_transition ---
+delay_calc: delays invalid
+PASS: buffered set matches fresh
+                                      Required    Actual
+Pin                                      Width     Width     Slack
+------------------------------------------------------------------
+r4/CK (high)                            0.4794    4.9982    4.5188 (MET)
+
+PASS: buffered unset matches zero
+--- virtual unset_clock_transition ---
+PASS: propagated set unchanged
+PASS: genclk set matches fresh
+PASS: genclk unset matches zero
