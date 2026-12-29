@@ -3,6 +3,14 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/27
+
+Calling `set_clock_transition` or `unset_clock_transition` on a non-virtual
+clock after delay calculation now invalidates cached delays so downstream arcs
+and timing checks reflect the updated clock slew instead of keeping stale
+values. Existing flows that call these commands after delay calculation may
+observe different reported delays, slacks, and timing checks.
+
 ## 2026/12/26
 
 The `write_verilog` command now resets `_NC` unconnected bus-bit filler wire
