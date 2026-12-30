@@ -594,7 +594,7 @@ Sta::clearNonSdc()
 
   // scenes are NOT cleared because they are used to index liberty files.
   for (Mode *mode : modes_) {
-    mode->clkNetwork()->clkPinsInvalid();
+    mode->clkNetwork()->clear();
     mode->sim()->clear();
     // ref_pin edges are owned by the graph deleted below; force a rebuild.
     mode->sdc()->inputDelayRefPinEdgesInvalid();
@@ -1248,6 +1248,22 @@ Sta::maxLeakagePower(const Sdc *sdc) const
   return sdc->maxLeakagePower();
 }
 
+static bool
+replacesNonVirtualClk(const Sdc *sdc,
+                      std::string_view name,
+                      const PinSet &pins,
+                      bool add_to_pins)
+{
+  const Clock *prev_clk = sdc->findClock(name);
+  bool replaced = prev_clk && !prev_clk->isVirtual();
+  if (!add_to_pins && !replaced) {
+    replaced = std::ranges::any_of(pins, [sdc](const Pin *pin) {
+      return sdc->isClock(pin);
+    });
+  }
+  return replaced;
+}
+
 void
 Sta::makeClock(std::string_view name,
                const PinSet &pins,
@@ -1257,12 +1273,19 @@ Sta::makeClock(std::string_view name,
                std::string_view comment,
                const Mode *mode)
 {
-  Clock *clk = mode->sdc()->makeClock(name, pins, add_to_pins, period,
-                                      waveform, comment);
+  Sdc *sdc = mode->sdc();
+  bool replaced_non_virtual = replacesNonVirtualClk(sdc, name, pins, add_to_pins);
+  Clock *clk = sdc->makeClock(name, pins, add_to_pins, period,
+                              waveform, comment);
   update_genclks_ = true;
-  search_->arrivalsInvalid();
+  if (replaced_non_virtual)
+    delaysInvalid();
+  else
+    search_->arrivalsInvalid();
+  search_->endpointsInvalid();
   power_->activitiesInvalid();
-  mode->clkNetwork()->clkPinsInvalid();
+  clk_skews_->clear();
+  mode->clkNetwork()->clear();
   makeLibertyGeneratedClocks(clk, mode);
 }
 
@@ -1282,15 +1305,22 @@ Sta::makeGeneratedClock(std::string_view name,
                         std::string_view comment,
                         const Mode *mode)
 {
-  Clock *clk = mode->sdc()->makeGeneratedClock(name, pins, add_to_pins, src_pin,
-                                               master_clk, divide_by,
-                                               multiply_by, duty_cycle, invert,
-                                               combinational, edges,
-                                               edge_shifts, comment);
+  Sdc *sdc = mode->sdc();
+  bool replaced_non_virtual = replacesNonVirtualClk(sdc, name, pins, add_to_pins);
+  Clock *clk = sdc->makeGeneratedClock(name, pins, add_to_pins, src_pin,
+                                       master_clk, divide_by,
+                                       multiply_by, duty_cycle, invert,
+                                       combinational, edges,
+                                       edge_shifts, comment);
   update_genclks_ = true;
-  search_->arrivalsInvalid();
+  if (replaced_non_virtual)
+    delaysInvalid();
+  else
+    search_->arrivalsInvalid();
+  search_->endpointsInvalid();
   power_->activitiesInvalid();
-  mode->clkNetwork()->clkPinsInvalid();
+  clk_skews_->clear();
+  mode->clkNetwork()->clear();
   makeLibertyGeneratedClocks(clk, mode);
 }
 
@@ -1298,9 +1328,17 @@ void
 Sta::removeClock(Clock *clk,
                  Sdc *sdc)
 {
+  bool is_virtual = clk->isVirtual();
   sdc->removeClock(clk);
-  search_->arrivalsInvalid();
+  update_genclks_ = true;
+  if (!is_virtual)
+    delaysInvalid();
+  else
+    search_->arrivalsInvalid();
+  search_->endpointsInvalid();
   power_->activitiesInvalid();
+  clk_skews_->clear();
+  sdc->mode()->clkNetwork()->clear();
 }
 
 bool
@@ -3202,16 +3240,19 @@ Sta::ensureClkArrivals()
 VertexSet &
 Sta::endpoints()
 {
-  ensureGraph();
+  ensureLevelized();
+  for (Mode *mode : modes_) {
+    mode->sim()->ensureConstantsPropagated();
+    mode->clkNetwork()->ensureClkNetwork();
+  }
   return search_->endpoints();
 }
 
 PinSet
 Sta::endpointPins()
 {
-  ensureGraph();
   PinSet pins(network_);
-  for (Vertex *vertex : search_->endpoints())
+  for (Vertex *vertex : endpoints())
     pins.insert(vertex->pin());
   return pins;
 }
@@ -3220,7 +3261,7 @@ int
 Sta::endpointViolationCount(const MinMax *min_max)
 {
   int violations = 0;
-  for (Vertex *end : search_->endpoints()) {
+  for (Vertex *end : endpoints()) {
     if (delayLess(slack(end, min_max), 0.0, this))
       violations++;
   }
@@ -5890,13 +5931,17 @@ Sta::deletePinConstraintsBefore(const Pin *pin)
   bool exceptions_deleted = false;
   bool constant_deleted = false;
   bool clk_deleted = false;
+  bool non_virtual_clk_deleted = false;
   for (const Mode *mode : modes_) {
     port_delay_deleted |= mode->sdc()->hasPortDelays(pin);
     // Generated clocks sourced from the pin are removed.
-    clk_deleted |= std::ranges::any_of(mode->sdc()->clocks(),
-                                       [pin](const Clock *clk) {
-                                         return clk->srcPin() == pin;
-                                       });
+    for (const Clock *clk : mode->sdc()->clocks()) {
+      if (clk->srcPin() == pin) {
+        clk_deleted = true;
+        if (!clk->isVirtual())
+          non_virtual_clk_deleted = true;
+      }
+    }
     bool has_logic_value = mode->sdc()->hasLogicValue(pin);
     exceptions_deleted |= mode->sdc()->deletePinBefore(pin);
     // ---- OpenROAD fork: analysis_corner support (begin) ----
@@ -5920,7 +5965,11 @@ Sta::deletePinConstraintsBefore(const Pin *pin)
     search_->arrivalsInvalid();
   if (clk_deleted) {
     for (const Mode *mode : modes_)
-      mode->clkNetwork()->clkPinsInvalid();
+      mode->clkNetwork()->clear();
+    if (non_virtual_clk_deleted)
+      delaysInvalid();
+    search_->endpointsInvalid();
+    clk_skews_->clear();
     update_genclks_ = true;
     power_->activitiesInvalid();
   }
@@ -6339,6 +6388,7 @@ Sta::findFanoutPins(PinSeq *from,
   ensureGraph();
   ensureLevelized();
   mode->sim()->ensureConstantsPropagated();
+  mode->clkNetwork()->ensureClkNetwork();
   PinSet fanout(network_);
   FanInOutSrchPred pred(thru_disabled, thru_constants, this);
   for (const Pin *pin : *from) {

@@ -1520,10 +1520,13 @@ Sdc::removeClock(Clock *clk)
   clockGroupsDeleteClkRefs(clk);
   clearCycleAcctings();
 
+  deleteContents(clk_hpin_disables_);
+  clk_hpin_disables_valid_ = false;
   deleteClkPinMappings(clk);
   clocks_.erase(std::ranges::find(clocks_, clk));
   clock_name_map_.erase(clk->name());
   delete clk;
+  invalidateGeneratedClks();
 }
 
 // Delete references to clk as a master clock.
