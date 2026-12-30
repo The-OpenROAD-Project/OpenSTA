@@ -24,7 +24,6 @@
 
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <set>
 #include <string>
@@ -32,7 +31,7 @@
 
 #include "NetworkClass.hh"
 #include "StaState.hh"
-#include "Zlib.hh"
+#include "power/SaifReader.hh"
 
 // Header for SaifReader.cc to communicate with SaifLex.cc, SaifParse.cc
 
@@ -42,13 +41,8 @@ namespace sta {
 
 class Sta;
 class Power;
-class SaifScanner;
 
-enum class SaifState { T0, T1, TX, TZ, TB, TC, IG };
-
-using SaifStateDurations = std::array<uint64_t, static_cast<int>(SaifState::IG)+1>;
-
-class SaifReader : public StaState
+class SaifReader : public StaState, public SaifHandler
 {
 public:
   SaifReader(const char *filename,
@@ -56,14 +50,15 @@ public:
              StaState *sta);
   bool read();
 
-  void setDivider(char divider);
+  void setDivider(char divider) override;
   void setTimescale(uint64_t multiplier,
-                    std::string &&units);
-  void setDuration(uint64_t duration);
-  void instancePush(std::string &&instance_name);
-  void instancePop();
+                    std::string &&units) override;
+  void setDuration(uint64_t duration) override;
+  void instancePush(std::string &&instance_name,
+                    std::string &&module_name) override;
+  void instancePop() override;
   void setNetDurations(std::string &&net_name,
-                       const SaifStateDurations &durations);
+                       const SaifStateDurations &durations) override;
   const char *filename() { return filename_; }
 
 private:

@@ -24,13 +24,47 @@
 
 #pragma once
 
+#include <array>
+#include <cstdint>
+#include <string>
+
 namespace sta {
 
+class Report;
 class StaState;
+
+enum class SaifState { T0, T1, TX, TZ, TB, TC, IG };
+
+using SaifStateDurations = std::array<uint64_t, static_cast<int>(SaifState::IG)+1>;
 
 bool
 readSaif(const char *filename,
          const char *scope,
          StaState *sta);
+
+// Abstract class for parseSaif callbacks.
+class SaifHandler
+{
+public:
+  virtual ~SaifHandler() = default;
+  virtual void setDivider(char divider) = 0;
+  virtual void setTimescale(uint64_t multiplier,
+                            std::string &&units) = 0;
+  virtual void setDuration(uint64_t duration) = 0;
+  // module_name is empty when the INSTANCE has no module name.
+  virtual void instancePush(std::string &&instance_name,
+                            std::string &&module_name) = 0;
+  virtual void instancePop() = 0;
+  virtual void setNetDurations(std::string &&net_name,
+                               const SaifStateDurations &durations) = 0;
+};
+
+// Stream a SAIF file (gzip or plain) through handler.
+// Return false on a syntax error, which is already reported.
+// Throw FileNotReadable if the file cannot be opened.
+bool
+parseSaif(const char *filename,
+          SaifHandler *handler,
+          Report *report);
 
 } // namespace sta

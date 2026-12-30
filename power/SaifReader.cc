@@ -41,6 +41,7 @@
 #include "Sdc.hh"
 #include "Sta.hh"
 #include "Stats.hh"
+#include "Zlib.hh"
 #include "power/SaifReaderPvt.hh"
 #include "power/SaifScanner.hh"
 
@@ -56,6 +57,22 @@ readSaif(const char *filename,
   return success;
 }
 
+bool
+parseSaif(const char *filename,
+          SaifHandler *handler,
+          Report *report)
+{
+  gzstream::igzstream stream(filename);
+  if (stream.is_open()) {
+    SaifScanner scanner(&stream, filename, report);
+    SaifParse parser(&scanner, handler);
+    // yyparse returns 0 on success.
+    return parser.parse() == 0;
+  }
+  else
+    throw FileNotReadable(filename);
+}
+
 SaifReader::SaifReader(const char *filename,
                        const char *scope,
                        StaState *sta) :
@@ -68,20 +85,12 @@ SaifReader::SaifReader(const char *filename,
 bool
 SaifReader::read()
 {
-  gzstream::igzstream stream(filename_);
-  if (stream.is_open()) {
-    Stats stats(debug_, report_);
-    SaifScanner scanner(&stream, filename_, this, report_);
-    SaifParse parser(&scanner, this);
-    // yyparse returns 0 on success.
-    bool success = (parser.parse() == 0);
-    if (success && duration_ <= 0)
-      report_->warn(1863, "SAIF duration is zero or missing.");
-    report_->report("Annotated {} pin activities.", annotated_pins_.size());
-    return success;
-  }
-  else
-    throw FileNotReadable(filename_);
+  Stats stats(debug_, report_);
+  bool success = parseSaif(filename_, this, report_);
+  if (success && duration_ <= 0)
+    report_->warn(1863, "SAIF duration is zero or missing.");
+  report_->report("Annotated {} pin activities.", annotated_pins_.size());
+  return success;
 }
 
 void
@@ -117,8 +126,13 @@ SaifReader::setDuration(uint64_t duration)
 }
 
 void
-SaifReader::instancePush(std::string &&instance_name)
+SaifReader::instancePush(std::string &&instance_name,
+                         std::string &&module_name)
 {
+  // Use the module name when there is one, although the SAIF spec
+  // names the instance with instance_name.
+  if (!module_name.empty())
+    instance_name = std::move(module_name);
   if (in_scope_level_ == 0) {
     // Check for a match to the annotation scope.
     saif_scope_.push_back(std::move(instance_name));
@@ -215,11 +229,9 @@ SaifReader::unescaped(const std::string &token)
 
 SaifScanner::SaifScanner(std::istream *stream,
                          const std::string &filename,
-                         SaifReader *reader,
                          Report *report) :
   yyFlexLexer(stream),
   filename_(filename),
-  reader_(reader),
   report_(report)
 {
 }

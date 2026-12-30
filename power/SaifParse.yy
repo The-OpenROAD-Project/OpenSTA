@@ -29,7 +29,7 @@
 #include <utility>
 
 #include "Report.hh"
-#include "power/SaifReaderPvt.hh"
+#include "power/SaifReader.hh"
 #include "power/SaifScanner.hh"
 
 #undef yylex
@@ -44,7 +44,7 @@ void
 sta::SaifParse::error(const location_type &loc,
                       const std::string &msg)
 {
-  reader->report()->fileError(169, reader->filename(), loc.begin.line, "{}", msg);
+  scanner->report()->fileError(169, scanner->filename(), loc.begin.line, "{}", msg);
 }
 
 %}
@@ -57,12 +57,16 @@ sta::SaifParse::error(const location_type &loc,
 %define api.location.file "SaifLocation.hh"
 %define parse.assert
 %parse-param { SaifScanner *scanner }
-%parse-param { SaifReader *reader }
+%parse-param { SaifHandler *handler }
 %define api.parser.class {SaifParse}
 %define api.value.type variant
 
 %code requires {
-#include "power/SaifReaderPvt.hh"
+#include "power/SaifReader.hh"
+
+namespace sta {
+class SaifScanner;
+}
 }
 
 // expected shift/reduce conflicts
@@ -105,9 +109,9 @@ header_stmt:
 |	'(' VENDOR QSTRING ')'
 |	'(' PROGRAM_NAME QSTRING ')'
 |	'(' VERSION QSTRING ')'
-|	'(' DIVIDER hchar ')' { reader->setDivider($3); }
-|	'(' TIMESCALE UINT ID ')' { reader->setTimescale($3, std::move($4)); }
-|	'(' DURATION UINT ')' { reader->setDuration($3); }
+|	'(' DIVIDER hchar ')' { handler->setDivider($3); }
+|	'(' TIMESCALE UINT ID ')' { handler->setTimescale($3, std::move($4)); }
+|	'(' DURATION UINT ')' { handler->setDuration($3); }
 ;
 
 hchar:
@@ -119,13 +123,13 @@ hchar:
 
 instance:
 	'(' INSTANCE ID
-	{ reader->instancePush(std::move($3)); }
+	{ handler->instancePush(std::move($3), ""); }
         instance_contents ')'
-	{ reader->instancePop(); }
+	{ handler->instancePop(); }
 |	'(' INSTANCE QSTRING ID
-	{ reader->instancePush(std::move($3)); }
+	{ handler->instancePush(std::move($4), std::move($3)); }
         instance_contents ')'
-	{ reader->instancePop(); }
+	{ handler->instancePop(); }
 ;
 
 instance_contents:
@@ -147,7 +151,7 @@ nets:
 
 net:
         '(' ID state_durations ')'
-        { reader->setNetDurations(std::move($2), $3); }
+        { handler->setNetDurations(std::move($2), $3); }
 ;
 
 ports:
@@ -157,7 +161,7 @@ ports:
 
 port:
         '(' ID state_durations ')'
-        { reader->setNetDurations(std::move($2), $3); }
+        { handler->setNetDurations(std::move($2), $3); }
 ;
 
 state_durations:
