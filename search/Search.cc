@@ -1301,7 +1301,8 @@ ArrivalVisitor::visit(Vertex *vertex,
                                else if (clks_only_ && vertex->isRegClk())
                                  search_->arrivalInvalid(fanout);
                                else
-                                 search_->arrivalIterator()->enqueue(fanout);
+                                 search_->arrivalIterator()->enqueue(
+                                     fanout, workerId());
                              });
   }
   if (arrivals_changed) {
@@ -3847,7 +3848,7 @@ RequiredVisitor::visit(Vertex *vertex)
   search_->tnsInvalid(vertex);
 
   if (changed)
-    search_->requiredIterator()->enqueueFanin(vertex);
+    search_->requiredIterator()->enqueueFanin(vertex, workerId());
 }
 
 bool

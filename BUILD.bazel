@@ -470,6 +470,24 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "TestSaifReader",
+    size = "small",
+    srcs = ["power/test/cpp/TestSaifReader.cc"],
+    features = ["-use_header_modules"],
+    includes = [
+        ".",
+        "include/sta",
+    ],
+    deps = [
+        ":config",
+        ":opensta_lib",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@tcl_lang//:tcl",
+    ],
+)
+
 filegroup(
     name = "tcl_util",
     srcs = [

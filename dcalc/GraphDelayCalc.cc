@@ -336,7 +336,7 @@ FindVertexDelays::copy() const
 void
 FindVertexDelays::visit(Vertex *vertex)
 {
-  graph_delay_calc_->findVertexDelay(vertex, arc_delay_calc_);
+  graph_delay_calc_->findVertexDelay(vertex, arc_delay_calc_, workerId());
 }
 
 void
@@ -436,9 +436,10 @@ GraphDelayCalc::seedInvalidDelays(Level min_level,
 // incremental delays exist so deferred lower-level fanin updates re-trigger
 // multi-driver net evaluation.
 void
-GraphDelayCalc::enqueueDelayVertex(Vertex *vertex)
+GraphDelayCalc::enqueueDelayVertex(Vertex *vertex,
+                                   int worker_id)
 {
-  iter_->enqueue(vertex);
+  iter_->enqueue(vertex, worker_id);
   if (delays_exist_
       && network_->isLeaf(vertex->pin())
       && vertex->isDriver(network_)) {
@@ -446,7 +447,7 @@ GraphDelayCalc::enqueueDelayVertex(Vertex *vertex)
     if (multi_drvr) {
       Vertex *dcalc_drvr = multi_drvr->dcalcDrvr();
       if (dcalc_drvr != vertex)
-        iter_->enqueue(dcalc_drvr);
+        iter_->enqueue(dcalc_drvr, worker_id);
     }
   }
 }
@@ -460,15 +461,16 @@ GraphDelayCalc::seedRootSlews()
 
 void
 GraphDelayCalc::seedRootSlew(Vertex *vertex,
-                             ArcDelayCalc *arc_delay_calc)
+                             ArcDelayCalc *arc_delay_calc,
+                             int worker_id)
 {
   if (vertex->isDriver(network_))
     seedDrvrSlew(vertex, arc_delay_calc);
   else
     seedLoadSlew(vertex);
   graph_->visitFanouts(vertex, search_non_latch_pred_,
-                       [this] (Vertex *fanout) {
-                         enqueueDelayVertex(fanout);
+                       [this, worker_id](Vertex *fanout) {
+                         enqueueDelayVertex(fanout, worker_id);
                        });
 }
 
@@ -749,7 +751,8 @@ GraphDelayCalc::findDelays(Vertex *drvr_vertex)
 
 void
 GraphDelayCalc::findVertexDelay(Vertex *vertex,
-                                ArcDelayCalc *arc_delay_calc)
+                                ArcDelayCalc *arc_delay_calc,
+                                int worker_id)
 {
   const Pin *pin = vertex->pin();
   debugPrint(debug_, "delay_calc", 2, "find delays {} ({})",
@@ -760,7 +763,7 @@ GraphDelayCalc::findVertexDelay(Vertex *vertex,
       // annotateLoadDelays.
       || (vertex->isBidirectDriver()
           && network_->isTopLevelPort(pin)))
-    seedRootSlew(vertex, arc_delay_calc);
+    seedRootSlew(vertex, arc_delay_calc, worker_id);
   else if (network_->isLeaf(pin)
            && vertex->isDriver(network_)) {
     LoadPinIndexMap load_pin_index_map = makeLoadPinIndexMap(vertex);
@@ -771,15 +774,15 @@ GraphDelayCalc::findVertexDelay(Vertex *vertex,
     if (network_->direction(pin)->isInternal())
       enqueueCheckEdges(vertex);
     graph_->visitFanouts(vertex, search_non_latch_pred_,
-                         [this, &load_slew_prev, &load_pin_index_map]
-                         (Vertex *fanout) {
+                         [this, &load_slew_prev, &load_pin_index_map,
+                          worker_id](Vertex *fanout) {
                            // Enqueue adjacent vertices even if the load slew
                            // did not change when non-incremental to stride
                            // past annotations.
                            if (!delays_exist_
                                || loadSlewChanged(fanout, load_slew_prev,
                                                   load_pin_index_map)) {
-                             enqueueDelayVertex(fanout);
+                             enqueueDelayVertex(fanout, worker_id);
                            }
                          });
   }
@@ -788,8 +791,8 @@ GraphDelayCalc::findVertexDelay(Vertex *vertex,
     // Includes top level bidirect load vertex with wire edge to bidirect driver.
     enqueueCheckEdges(vertex);
     graph_->visitFanouts(vertex, search_non_latch_pred_,
-                         [this] (Vertex *fanout) {
-                           enqueueDelayVertex(fanout);
+                         [this, worker_id](Vertex *fanout) {
+                           enqueueDelayVertex(fanout, worker_id);
                          });
   }
 }

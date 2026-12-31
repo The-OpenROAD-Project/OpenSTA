@@ -156,10 +156,12 @@ protected:
                          Level max_level);
   // OpenROAD fork: enqueue vertex and its multi-driver dcalc driver when
   // incremental delays exist.
-  void enqueueDelayVertex(Vertex *vertex);
+  void enqueueDelayVertex(Vertex *vertex,
+                          int worker_id = -1);
   void initSlew(Vertex *vertex);
   void seedRootSlew(Vertex *vertex,
-                    ArcDelayCalc *arc_delay_calc);
+                    ArcDelayCalc *arc_delay_calc,
+                    int worker_id = -1);
   void seedRootSlews();
   void seedDrvrSlew(Vertex *vertex,
                     ArcDelayCalc *arc_delay_calc);
@@ -248,7 +250,8 @@ protected:
   void zeroUnsetLoadSlews(const LoadPinIndexMap &load_pin_index_map,
                           RiseFallExists &load_slew_set);
   void findVertexDelay(Vertex *vertex,
-                       ArcDelayCalc *arc_delay_calc);
+                       ArcDelayCalc *arc_delay_calc,
+                       int worker_id = -1);
   DrvrLoadSlews loadSlews(const LoadPinIndexMap &load_pin_index_map);
   void enqueueCheckEdges(Vertex *vertex);
   bool loadSlewChanged(Vertex *load_vertex,

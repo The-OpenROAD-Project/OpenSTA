@@ -1368,9 +1368,8 @@ Sta::removeClockSlew(Clock *clk,
 void
 Sta::clockSlewChanged(Clock *clk)
 {
-  for (const Pin *pin : clk->pins())
-    graph_delay_calc_->delayInvalid(pin);
-  search_->arrivalsInvalid();
+  if (!clk->isVirtual())
+    delaysInvalid();
 }
 
 static bool
@@ -2810,7 +2809,6 @@ Sta::makeScene(const std::string &name,
       report_->error(1559, "Spef file {} not found.", spef_max_file);
   }
 
-  mode->sdc()->makeSceneBefore();
   Scene *scene = makeScene(name, mode, parasitics_min, parasitics_max);
   updateComponentsState();
   if (graph_)
@@ -5648,6 +5646,8 @@ Sta::disconnectPinBefore(const Pin *pin)
     if (!is_hierarchical)
       mode->clkNetwork()->disconnectPinBefore(pin);
   }
+  // OpenROAD fork: clear net-inherited SAIF/VCD activity on disconnected loads.
+  power_->disconnectPinBefore(pin);
 
   if (graph_) {
     if (network_->isDriver(pin)) {

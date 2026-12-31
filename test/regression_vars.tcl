@@ -147,6 +147,7 @@ record_public_tests {
   dcalc_incr_annotated_load_slew
   dcalc_incr_out_to_out_arc
   define_scene_conflicting_args
+  define_scene_loads
   disable_clock_gating_check_cell
   disable_clock_gating_check_deprecated
   disable_clock_gating_check_inst

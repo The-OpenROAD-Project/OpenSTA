@@ -2,6 +2,10 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/18
+
+`Sdc::makeSceneBefore()` has been removed.
+
 ## 2026/12/17
 
 Added `Sta::findDelays(Level min_level, Level level)`,
@@ -10,6 +14,14 @@ Added `Sta::findDelays(Level min_level, Level level)`,
 `Search::findArrivals(Level min_level, Level level)` to compute incremental
 delays and arrivals within `[min_level, level]` without draining lower-level
 invalid queues.
+
+## 2026/12/15
+
+Added `VertexVisitor::workerId()` and `VertexVisitor::setWorkerId(int)`.
+
+Added `BfsIterator::enqueue(Vertex *, int)` and optional `int worker_id = -1`
+parameters on `BfsFwdIterator::enqueueFanout` and `BfsBkwdIterator::enqueueFanin`
+for per-worker buffered parallel BFS enqueues.
 
 ## 2026/12/14
 
