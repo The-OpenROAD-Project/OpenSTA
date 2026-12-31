@@ -24,6 +24,8 @@
 
 #include "Tag.hh"
 
+#include <limits>
+
 #include "ClkInfo.hh"
 #include "Clock.hh"
 #include "ExceptionPath.hh"
@@ -36,6 +38,28 @@
 #include "Search.hh"
 
 namespace sta {
+
+// ---- OpenROAD fork: packed Tag match key (begin) ----
+// Pack immutable matchCmp fields in lexicographic order:
+// [63:48] scene, [47] rf, [46] min_max, [45:3] clk_edge + 1,
+// [2] is_clk, [1] is_genclk_src, [0] is_segment_start.
+static constexpr int match_key_segment_start_bit = 0;
+static constexpr int match_key_genclk_src_bit = 1;
+static constexpr int match_key_is_clk_bit = 2;
+static constexpr int match_key_clk_edge_bit = 3;
+static constexpr int match_key_min_max_bit = 46;
+static constexpr int match_key_rf_bit = 47;
+static constexpr int match_key_scene_bit = 48;
+static constexpr uint64_t match_key_segment_start_mask =
+  uint64_t{1} << match_key_segment_start_bit;
+static constexpr uint64_t match_key_min_max_mask =
+  uint64_t{1} << match_key_min_max_bit;
+static_assert(scene_count_max <= (1 << (64 - match_key_scene_bit)));
+static_assert(RiseFall::index_bit_count == 1);
+static_assert(MinMax::index_bit_count == 1);
+static_assert(std::numeric_limits<int>::digits + 1
+              <= match_key_min_max_bit - match_key_clk_edge_bit);
+// ---- OpenROAD fork: packed Tag match key (end) ----
 
 Tag::Tag(Scene *scene,
          TagIndex index,
@@ -59,6 +83,18 @@ Tag::Tag(Scene *scene,
   min_max_index_(min_max->index())
 {
   findHash();
+  // ---- OpenROAD fork: packed Tag match key (begin) ----
+  const ClockEdge *clk_edge = clk_info_->clkEdge();
+  uint64_t edge_key = clk_edge ? static_cast<uint64_t>(clk_edge->index()) + 1 : 0;
+  match_key_ = (static_cast<uint64_t>(scene_->index()) << match_key_scene_bit)
+    | (static_cast<uint64_t>(rf_index_) << match_key_rf_bit)
+    | (static_cast<uint64_t>(min_max_index_) << match_key_min_max_bit)
+    | (edge_key << match_key_clk_edge_bit)
+    | (static_cast<uint64_t>(is_clk_) << match_key_is_clk_bit)
+    | (static_cast<uint64_t>(clk_info_->isGenClkSrcPath())
+       << match_key_genclk_src_bit)
+    | (static_cast<uint64_t>(is_segment_start_) << match_key_segment_start_bit);
+  // ---- OpenROAD fork: packed Tag match key (end) ----
   if (states_) {
     FilterPath *filter = scene_->sdc()->filter();
     for (ExceptionState *state : *states_) {
@@ -412,93 +448,37 @@ Tag::match(const Tag *tag1,
   return Tag::matchCmp(tag1, tag2, match_crpr_clk_pin, sta) == 0;
 }
 
+// ---- OpenROAD fork: packed Tag match key (begin) ----
 int
 Tag::matchCmp(const Tag *tag1,
               const Tag *tag2,
               bool match_crpr_clk_pin,
               const StaState *sta)
 {
-  if (tag1 == tag2)
-    return 0;
-
-  size_t scene_index1 = tag1->scene()->index();
-  size_t scene_index2 = tag2->scene()->index();
-  if (scene_index1 < scene_index2)
-    return -1;
-  else if (scene_index1 > scene_index2)
-    return 1;
-
-  int rf_index1 = tag1->rfIndex();
-  int rf_index2 = tag2->rfIndex();
-  if (rf_index1 < rf_index2)
-    return -1;
-  if (rf_index1 > rf_index2)
-    return 1;
-
-  int mm_index1 = tag1->minMaxIndex();
-  int mm_index2 = tag2->minMaxIndex();
-  if (mm_index1 < mm_index2)
-    return -1;
-  if (mm_index1 > mm_index2)
-    return 1;
-
-  const ClkInfo *clk_info1 = tag1->clkInfo();
-  const ClkInfo *clk_info2 = tag2->clkInfo();
-  const ClockEdge *clk_edge1 = clk_info1->clkEdge();
-  const ClockEdge *clk_edge2 = clk_info2->clkEdge();
-  int edge_index1 = clk_edge1 ? clk_edge1->index() : -1;
-  int edge_index2 = clk_edge2 ? clk_edge2->index() : -1;
-  if (edge_index1 < edge_index2)
-    return -1;
-  if (edge_index1 > edge_index2)
-    return 1;
-
-  bool is_clk1 = tag1->isClock();
-  bool is_clk2 = tag2->isClock();
-  if (!is_clk1 && is_clk2)
-    return -1;
-  if (is_clk1 && !is_clk2)
-    return 1;
-
-  bool is_genclk_src1 = clk_info1->isGenClkSrcPath();
-  bool is_genclk_src2 = clk_info2->isGenClkSrcPath();
-  if (!is_genclk_src1 && is_genclk_src2)
-    return -1;
-  if (is_genclk_src1 && !is_genclk_src2)
-    return 1;
-
-  bool is_segment_start1 = tag1->isSegmentStart();
-  bool is_segment_start2 = tag2->isSegmentStart();
-  if (!is_segment_start1 && is_segment_start2)
-    return -1;
-  if (is_segment_start1 && !is_segment_start2)
-    return 1;
-
-  if (match_crpr_clk_pin) {
-    VertexId crpr_vertex1 = clk_info1->crprClkVertexId(sta);
-    VertexId crpr_vertex2 = clk_info2->crprClkVertexId(sta);
-    if (crpr_vertex1 < crpr_vertex2)
-      return -1;
-    if (crpr_vertex1 > crpr_vertex2)
-      return 1;
+  int result = 0;
+  if (tag1 != tag2) {
+    if (tag1->match_key_ != tag2->match_key_)
+      result = tag1->match_key_ < tag2->match_key_ ? -1 : 1;
+    else {
+      if (match_crpr_clk_pin) {
+        VertexId crpr_vertex1 = tag1->clk_info_->crprClkVertexId(sta);
+        VertexId crpr_vertex2 = tag2->clk_info_->crprClkVertexId(sta);
+        if (crpr_vertex1 != crpr_vertex2)
+          result = crpr_vertex1 < crpr_vertex2 ? -1 : 1;
+      }
+      if (result == 0)
+        result = stateCmp(tag1, tag2);
+    }
   }
-
-  return stateCmp(tag1, tag2);
+  return result;
 }
 
 bool
 Tag::matchNoCrpr(const Tag *tag1,
                  const Tag *tag2)
 {
-  const ClkInfo *clk_info1 = tag1->clkInfo();
-  const ClkInfo *clk_info2 = tag2->clkInfo();
   return tag1 == tag2
-    || (tag1->scene() == tag2->scene()
-        && clk_info1->clkEdge() == clk_info2->clkEdge()
-        && tag1->rfIndex() == tag2->rfIndex()
-        && tag1->minMaxIndex() == tag2->minMaxIndex()
-        && tag1->isClock() == tag2->isClock()
-        && clk_info1->isGenClkSrcPath() == clk_info2->isGenClkSrcPath()
+    || (((tag1->match_key_ ^ tag2->match_key_) & ~match_key_segment_start_mask) == 0
         && Tag::stateEqual(tag1, tag2));
 }
 
@@ -506,16 +486,8 @@ bool
 Tag::matchNoPathAp(const Tag *tag1,
                    const Tag *tag2)
 {
-  const ClkInfo *clk_info1 = tag1->clkInfo();
-  const ClkInfo *clk_info2 = tag2->clkInfo();
   return tag1 == tag2
-    || (tag1->scene() == tag2->scene()
-        && clk_info1->clkEdge() == clk_info2->clkEdge()
-        && tag1->rfIndex() == tag2->rfIndex()
-        // min_max not matched
-        && tag1->isClock() == tag2->isClock()
-        && tag1->isSegmentStart() == tag2->isSegmentStart()
-        && clk_info1->isGenClkSrcPath() == clk_info2->isGenClkSrcPath()
+    || (((tag1->match_key_ ^ tag2->match_key_) & ~match_key_min_max_mask) == 0
         && Tag::stateEqual(tag1, tag2));
 }
 
@@ -523,18 +495,11 @@ bool
 Tag::matchCrpr(const Tag *tag1,
                const Tag *tag2)
 {
-  const ClkInfo *clk_info1 = tag1->clkInfo();
-  const ClkInfo *clk_info2 = tag2->clkInfo();
   return tag1 == tag2
-    || (tag1->scene() == tag2->scene()
-        && clk_info1->clkEdge() == clk_info2->clkEdge()
-        && tag1->rfIndex() == tag2->rfIndex()
-        // min_max not matched
-        && tag1->isClock() == tag2->isClock()
-        && tag1->isSegmentStart() == tag2->isSegmentStart()
-        && clk_info1->isGenClkSrcPath() == clk_info2->isGenClkSrcPath()
+    || (((tag1->match_key_ ^ tag2->match_key_) & ~match_key_min_max_mask) == 0
         && stateEqualCrpr(tag1, tag2));
 }
+// ---- OpenROAD fork: packed Tag match key (end) ----
 
 ////////////////////////////////////////////////////////////////
 
