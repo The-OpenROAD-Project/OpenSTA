@@ -1,3 +1,7 @@
+#include <array>
+#include <filesystem>
+#include <fstream>
+#include <string>
 #include <gtest/gtest.h>
 #include "MinMax.hh"
 #include "Transition.hh"
@@ -682,28 +686,23 @@ protected:
     bool infer_latches = false;
 
     LibertyLibrary *lib_seq = sta_->readLiberty(
-      "test/asap7/asap7sc7p5t_SEQ_RVT_FF_nldm_220123.lib",
-      corner, min_max, infer_latches);
+      "test/asap7/asap7sc7p5t_SEQ_RVT_FF_nldm_220123.lib", infer_latches);
     if (!lib_seq) { design_loaded_ = false; return; }
 
     LibertyLibrary *lib_inv = sta_->readLiberty(
-      "test/asap7/asap7sc7p5t_INVBUF_RVT_FF_nldm_220122.lib.gz",
-      corner, min_max, infer_latches);
+      "test/asap7/asap7sc7p5t_INVBUF_RVT_FF_nldm_220122.lib.gz", infer_latches);
     if (!lib_inv) { design_loaded_ = false; return; }
 
     LibertyLibrary *lib_simple = sta_->readLiberty(
-      "test/asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz",
-      corner, min_max, infer_latches);
+      "test/asap7/asap7sc7p5t_SIMPLE_RVT_FF_nldm_211120.lib.gz", infer_latches);
     if (!lib_simple) { design_loaded_ = false; return; }
 
     LibertyLibrary *lib_oa = sta_->readLiberty(
-      "test/asap7/asap7sc7p5t_OA_RVT_FF_nldm_211120.lib.gz",
-      corner, min_max, infer_latches);
+      "test/asap7/asap7sc7p5t_OA_RVT_FF_nldm_211120.lib.gz", infer_latches);
     if (!lib_oa) { design_loaded_ = false; return; }
 
     LibertyLibrary *lib_ao = sta_->readLiberty(
-      "test/asap7/asap7sc7p5t_AO_RVT_FF_nldm_211120.lib.gz",
-      corner, min_max, infer_latches);
+      "test/asap7/asap7sc7p5t_AO_RVT_FF_nldm_211120.lib.gz", infer_latches);
     if (!lib_ao) { design_loaded_ = false; return; }
 
     bool verilog_ok = sta_->readVerilog("test/reg1_asap7.v");
@@ -742,7 +741,7 @@ TEST_F(PowerDesignTest, PowerCalculation) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   // Power calculation exercises many uncovered functions
   PowerResult total, sequential, combinational, clk, macro, pad;
@@ -760,7 +759,7 @@ TEST_F(PowerDesignTest, PowerPerInstance) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Network *network = sta_->network();
   Instance *top = network->topInstance();
@@ -811,7 +810,7 @@ TEST_F(PowerDesignTest, SetGlobalActivity) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   // Set global activity
   Power *pwr = sta_->power();
@@ -835,7 +834,7 @@ TEST_F(PowerDesignTest, SetPinActivity) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Network *network = sta_->network();
   Instance *top = network->topInstance();
@@ -849,7 +848,7 @@ TEST_F(PowerDesignTest, SetPinActivity) {
   InstancePinIterator *pin_iter = network->pinIterator(top);
   while (pin_iter->hasNext()) {
     const Pin *pin = pin_iter->next();
-    PortDirection *dir = network->direction(pin);
+    const PortDirection *dir = network->direction(pin);
     if (dir->isInput()) {
       pwr->setUserActivity(pin, 0.5f, 0.5f, PwrActivityOrigin::user);
     }
@@ -868,7 +867,7 @@ TEST_F(PowerDesignTest, SetPinActivity) {
   pin_iter = network->pinIterator(top);
   while (pin_iter->hasNext()) {
     const Pin *pin = pin_iter->next();
-    PortDirection *dir = network->direction(pin);
+    const PortDirection *dir = network->direction(pin);
     if (dir->isInput()) {
       pwr->unsetUserActivity(pin);
     }
@@ -885,7 +884,7 @@ TEST_F(PowerDesignTest, PowerBreakdown) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   PowerResult total, sequential, combinational, clk, macro, pad;
   sta_->power(corner, total, sequential, combinational, clk, macro, pad);
@@ -904,7 +903,7 @@ TEST_F(PowerDesignTest, PowerPerInstanceBreakdown) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Network *network = sta_->network();
   Instance *top = network->topInstance();
@@ -934,7 +933,7 @@ TEST_F(PowerDesignTest, PowerWithClockConstraint) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   // Create clock constraints via Tcl
   Tcl_Eval(interp_, "create_clock -name clk1 -period 1.0 [get_ports clk1]");
@@ -958,7 +957,7 @@ TEST_F(PowerDesignTest, SequentialVsCombinational) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Tcl_Eval(interp_, "create_clock -name clk1 -period 1.0 [get_ports clk1]");
   Tcl_Eval(interp_, "create_clock -name clk2 -period 1.0 [get_ports clk2]");
@@ -986,7 +985,7 @@ TEST_F(PowerDesignTest, PowerWithActivity) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Tcl_Eval(interp_, "create_clock -name clk1 -period 1.0 [get_ports clk1]");
   Tcl_Eval(interp_, "create_clock -name clk2 -period 1.0 [get_ports clk2]");
@@ -1021,7 +1020,7 @@ TEST_F(PowerDesignTest, AllInstancesPower) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Network *network = sta_->network();
   Instance *top = network->topInstance();
@@ -1050,7 +1049,7 @@ TEST_F(PowerDesignTest, PowerAfterTimingUpdate) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Tcl_Eval(interp_, "create_clock -name clk1 -period 1.0 [get_ports clk1]");
   Tcl_Eval(interp_, "create_clock -name clk2 -period 1.0 [get_ports clk2]");
@@ -1077,7 +1076,7 @@ TEST_F(PowerDesignTest, ClockPowerContribution) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Tcl_Eval(interp_, "create_clock -name clk1 -period 1.0 [get_ports clk1]");
   Tcl_Eval(interp_, "create_clock -name clk2 -period 1.0 [get_ports clk2]");
@@ -1099,7 +1098,7 @@ TEST_F(PowerDesignTest, LeakagePowerNonNegative) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Network *network = sta_->network();
   Instance *top = network->topInstance();
@@ -1123,7 +1122,7 @@ TEST_F(PowerDesignTest, InternalPowerNonNegative) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Network *network = sta_->network();
   Instance *top = network->topInstance();
@@ -1147,7 +1146,7 @@ TEST_F(PowerDesignTest, SwitchingPowerNonNegative) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Network *network = sta_->network();
   Instance *top = network->topInstance();
@@ -1171,7 +1170,7 @@ TEST_F(PowerDesignTest, SetInputActivity) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Power *pwr = sta_->power();
   pwr->setInputActivity(0.2f, 0.5f);
@@ -1193,7 +1192,7 @@ TEST_F(PowerDesignTest, SetInputPortActivity) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Network *network = sta_->network();
   Instance *top = network->topInstance();
@@ -1203,7 +1202,7 @@ TEST_F(PowerDesignTest, SetInputPortActivity) {
   InstancePinIterator *pin_iter = network->pinIterator(top);
   while (pin_iter->hasNext()) {
     const Pin *pin = pin_iter->next();
-    PortDirection *dir = network->direction(pin);
+    const PortDirection *dir = network->direction(pin);
     if (dir->isInput()) {
       input_port = network->port(pin);
       break;
@@ -1233,7 +1232,7 @@ TEST_F(PowerDesignTest, HighestPowerInstances) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Power *pwr = sta_->power();
   InstPowers top_inst_powers = pwr->highestInstPowers(3, corner);
@@ -1259,7 +1258,7 @@ TEST_F(PowerDesignTest, HighestPowerInstancesAllInstances) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Power *pwr = sta_->power();
   // Request exactly the total instance count (5 in reg1_asap7)
@@ -1277,7 +1276,7 @@ TEST_F(PowerDesignTest, PinActivityOnInstancePins) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Tcl_Eval(interp_, "create_clock -name clk1 -period 1.0 [get_ports clk1]");
   Tcl_Eval(interp_, "create_clock -name clk2 -period 1.0 [get_ports clk2]");
@@ -1348,7 +1347,7 @@ TEST_F(PowerDesignTest, PowerClear) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   // Compute power first
   PowerResult total, sequential, combinational, clk, macro, pad;
@@ -1374,7 +1373,7 @@ TEST_F(PowerDesignTest, PowerInvalid) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   // Compute power
   PowerResult total1, seq1, comb1, clk1, macro1, pad1;
@@ -1400,7 +1399,7 @@ TEST_F(PowerDesignTest, MacroPadPowerZero) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   PowerResult total, sequential, combinational, clk, macro, pad;
   sta_->power(corner, total, sequential, combinational, clk, macro, pad);
@@ -1419,7 +1418,7 @@ TEST_F(PowerDesignTest, InstancePowerSumsToTotal) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   // Design-level power
   PowerResult total, sequential, combinational, clk, macro, pad;
@@ -1451,7 +1450,7 @@ TEST_F(PowerDesignTest, PowerWithDifferentClockPeriods) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   // Fast clock (1ns period)
   Tcl_Eval(interp_, "create_clock -name clk1 -period 1.0 [get_ports clk1]");
@@ -1475,7 +1474,7 @@ TEST_F(PowerDesignTest, ReportActivityAnnotation) {
   Scene *corner = sta_->cmdScene();
   sta_->readSpef("test/reg1_asap7.spef", "test/reg1_asap7.spef",
                   sta_->network()->topInstance(), corner,
-                  MinMaxAll::all(), false, false, 1.0f, true);
+                  MinMaxAll::all(), false, false, 1.0f, true, false);
 
   Tcl_Eval(interp_, "create_clock -name clk1 -period 1.0 [get_ports clk1]");
   Tcl_Eval(interp_, "create_clock -name clk2 -period 1.0 [get_ports clk2]");
@@ -1491,6 +1490,131 @@ TEST_F(PowerDesignTest, ReportActivityAnnotation) {
   pwr->reportActivityAnnotation(true, false);
   pwr->reportActivityAnnotation(false, true);
   pwr->reportActivityAnnotation(false, false);
+}
+
+class PowerParallelTest : public ::testing::Test {
+protected:
+  void SetUp() override {
+    interp_ = Tcl_CreateInterp();
+    initSta();
+    sta_ = new Sta;
+    Sta::setSta(sta_);
+    sta_->makeComponents();
+    if (ReportTcl *report = dynamic_cast<ReportTcl*>(sta_->report()))
+      report->setTclInterp(interp_);
+  }
+  void TearDown() override {
+    deleteAllMemory();
+    if (interp_)
+      Tcl_DeleteInterp(interp_);
+  }
+  std::array<PowerResult, 6> measurePower(int threads, bool invalidate_act) {
+    sta_->setThreadCount(threads);
+    if (invalidate_act)
+      sta_->power()->activitiesInvalid();
+    else
+      sta_->power()->powerInvalid();
+    std::array<PowerResult, 6> p;
+    sta_->power(sta_->cmdScene(), p[0], p[1], p[2], p[3], p[4], p[5]);
+    return p;
+  }
+  Pin *makePrimaryClock(const char *port_name, float period) {
+    Network *net = sta_->network();
+    Pin *pin = net->findPin(net->topInstance(), port_name);
+    if (!pin)
+      return nullptr;
+    PinSet pins(net);
+    pins.insert(pin);
+    FloatSeq wave{0.0f, period * 0.5f};
+    sta_->makeClock("clk", pins, false, period, wave, "", sta_->cmdMode());
+    return pin;
+  }
+  void expectPowerEqual(const std::array<PowerResult, 6> &ref,
+                        const std::array<PowerResult, 6> &cur,
+                        int threads,
+                        int iter = 0) {
+    for (int i = 0; i < 6; ++i) {
+      EXPECT_EQ(cur[i].internal(), ref[i].internal())
+          << "threads=" << threads << " iter=" << iter << " grp=" << i;
+      EXPECT_EQ(cur[i].switching(), ref[i].switching())
+          << "threads=" << threads << " iter=" << iter << " grp=" << i;
+      EXPECT_EQ(cur[i].leakage(), ref[i].leakage())
+          << "threads=" << threads << " iter=" << iter << " grp=" << i;
+      EXPECT_EQ(cur[i].total(), ref[i].total())
+          << "threads=" << threads << " iter=" << iter << " grp=" << i;
+    }
+  }
+  Sta *sta_ = nullptr;
+  Tcl_Interp *interp_ = nullptr;
+};
+
+// Verify parallel findInstPowers matches 1-thread results for 1..4 threads.
+TEST_F(PowerParallelTest, Threads1To4Identical) {
+  ASSERT_NE(sta_->readLiberty("test/nangate45/Nangate45_typ.lib", false),
+            nullptr);
+  ASSERT_TRUE(sta_->readVerilog("power/test/power_mult16.v"));
+  ASSERT_TRUE(sta_->linkDesign("mult", true));
+  sta_->ensureGraph();
+  ASSERT_NE(makePrimaryClock("clk", 3.0e-9f), nullptr);
+  sta_->power()->setInputActivity(0.1f, 0.5f);
+  const auto ref = measurePower(1, true);
+  ASSERT_GT(ref[0].total(), 0.0f);
+  ASSERT_GT(ref[0].internal(), 0.0f);
+  ASSERT_GT(ref[0].switching(), 0.0f);
+  ASSERT_GT(ref[0].leakage(), 0.0f);
+  for (int threads : {2, 3, 4})
+    expectPowerEqual(ref, measurePower(threads, true), threads);
+}
+
+// Verify 1 vs 8 threads over repeated runs on a design with registers (IQ/IQN),
+// when-dependent leakage, case analysis, tristates, clock gating, and a
+// generated clock (>2048 instances so all 8 workers run concurrently).
+TEST_F(PowerParallelTest, RegistersWhenLeakage8ThreadsRepeated) {
+  ASSERT_NE(sta_->readLiberty("test/nangate45/Nangate45_typ.lib", false),
+            nullptr);
+  const auto path = std::filesystem::path(::testing::TempDir())
+      / "sta_power_parallel_8t.v";
+  {
+    std::ofstream out(path);
+    out << "module top (clk, d, en, se, q);\n"
+        << "  input clk, d, en, se; output q; wire gclk, cclk;\n"
+        << "  CLKBUF_X1 cbuf (.A(clk), .Z(cclk));\n"
+        << "  CLKGATETST_X1 icg (.CK(clk), .E(en), .SE(se), .GCK(gclk));\n";
+    for (int i = 0; i < 525; ++i) {
+      const std::string s = std::to_string(i);
+      out << "  wire qc" << s << ", qnc" << s << ", qg" << s
+          << ", wa" << s << ", wt" << s << ";\n"
+          << "  DFF_X1 rc" << s << " (.CK(cclk), .D(d), .Q(qc" << s
+          << "), .QN(qnc" << s << "));\n"
+          << "  DFF_X1 rg" << s << " (.CK(gclk), .D(qc" << s << "), .Q(qg"
+          << s << "));\n"
+          << "  AND2_X1 a" << s << " (.A1(qg" << s << "), .A2(se), .ZN(wa"
+          << s << "));\n"
+          << "  TBUF_X1 t" << s << " (.A(wa" << s << "), .EN(en), .Z(wt"
+          << s << "));\n";
+    }
+    out << "  AND2_X1 out_g (.A1(wt524), .A2(qnc524), .ZN(q));\nendmodule\n";
+  }
+  ASSERT_TRUE(sta_->readVerilog(path.c_str()));
+  std::filesystem::remove(path);
+  ASSERT_TRUE(sta_->linkDesign("top", true));
+  sta_->ensureGraph();
+  Network *net = sta_->network();
+  Pin *clk_pin = makePrimaryClock("clk", 3.0e-9f);
+  Pin *se_pin = net->findPin(net->topInstance(), "se");
+  Pin *gen_pin = net->findPin("cbuf/Z");
+  ASSERT_TRUE(clk_pin && se_pin && gen_pin);
+  PinSet gen_pins(net);
+  gen_pins.insert(gen_pin);
+  sta_->makeGeneratedClock("gen_clk", gen_pins, false, clk_pin, nullptr, 1, 0,
+                           0.0f, false, true, {}, {}, "", sta_->cmdMode());
+  sta_->setCaseAnalysis(se_pin, LogicValue::zero, sta_->cmdMode());
+  sta_->power()->setInputActivity(0.1f, 0.5f);
+  const auto ref = measurePower(1, true);
+  ASSERT_GT(ref[1].total(), 0.0f);
+  ASSERT_GT(ref[0].leakage(), 0.0f);
+  for (int iter = 0; iter < 8; ++iter)
+    expectPowerEqual(ref, measurePower(8, false), 8, iter);
 }
 
 } // namespace sta

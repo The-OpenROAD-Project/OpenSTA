@@ -156,7 +156,7 @@ ClkSkews::findWorstClkSkew(const SceneSeq &scenes,
                            bool include_internal_latency)
 {
   ConstClockSeq clks;
-  for (const Scene *scene : scenes_) {
+  for (const Scene *scene : scenes) {
     for (const Clock *clk : scene->sdc()->clocks())
       clks.push_back(clk);
   }
@@ -214,12 +214,12 @@ ClkSkews::findClkSkew(ConstClockSeq &clks,
                              std::make_tuple());
           itr = result.first;
           // Copy array elements
-          for (int setup_hold_idx : SetupHold::rangeIndex())
+          for (size_t setup_hold_idx : SetupHold::rangeIndex())
             itr->second[setup_hold_idx] = partial_skew[setup_hold_idx];
         }
         else {
           // Update existing entry
-          for (int setup_hold_idx : SetupHold::rangeIndex()) {
+          for (size_t setup_hold_idx : SetupHold::rangeIndex()) {
             ClkSkew &final_skew = itr->second[setup_hold_idx];
             ClkSkew &partial_skew_val = partial_skew[setup_hold_idx];
             Delay partial_skew1 = partial_skew_val.skew();
@@ -351,7 +351,7 @@ ClkSkews::findClkSkew(Vertex *src_vertex,
 VertexSet
 ClkSkews::findFanout(Vertex *from)
 {
-  VertexSet endpoints = makeVertexSet(this);
+  VertexSet endpoints(graph_);
   std::unordered_set<Vertex *> visited;
   findFanout1(from, visited, endpoints);
   return endpoints;

@@ -27,26 +27,16 @@
 namespace eval sta {
 
 define_cmd_args "report_instance" \
-  {[-connections] [-verbose] instance_path [> filename] [>> filename]} \
+  {instance_path [> filename] [>> filename]} \
   -help {Report information about an instance.} \
   -arg_help {
-    -connections {Deprecated; connections are always reported.}
-    -verbose {Deprecated; verbose output is always used.}
     instance_path {Hierarchical path to an instance.}
   }
 
 proc_redirect report_instance {
-  parse_key_args "report_instance" args keys {} flags {-connections -verbose}
+  parse_key_args "report_instance" args keys {} flags {}
   check_argc_eq1 "report_instance" $args
 
-  if { [info exists flags(-connections)] } {
-    # deprecated 2024-01-17
-    sta_warn 233 "report_instance -connections is deprecated."
-  }
-  if { [info exists flags(-verbose)] } {
-    # deprecated 2024-01-17
-    sta_warn 234 "report_instance -verbose is deprecated."
-  }
   set instance_path [lindex $args 0]
   if { [is_object $instance_path] } {
     set instance $instance_path
@@ -159,7 +149,7 @@ define_cmd_args "report_net" {[-scene scene] [-digits digits]\
 proc_redirect report_net {
   global sta_report_default_digits
 
-  parse_key_args "report_net" args keys {-corner -scene -digits} flags {}
+  parse_key_args "report_net" args keys {-scene -digits} flags {}
   check_argc_eq1 "report_net" $args
 
   set scene [parse_scene_or_default keys]

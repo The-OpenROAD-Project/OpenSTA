@@ -3,9 +3,86 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
-## 2026/10/15
+## 2026/12/27
 
-Delay calculation noise analysis support.
+Calling `set_clock_transition` or `unset_clock_transition` on a non-virtual
+clock after delay calculation now invalidates cached delays so downstream arcs
+and timing checks reflect the updated clock slew instead of keeping stale
+values. Existing flows that call these commands after delay calculation may
+observe different reported delays, slacks, and timing checks.
+
+## 2026/12/18
+
+The read_saif command now annotates activities from `(PORT ...)` sections
+(including hierarchical and leaf instance ports) in addition to `(NET ...)`,
+and warns (message 1863) instead of dividing by zero when `DURATION` is zero
+or missing. Disconnecting a pure load pin now clears net-inherited `saif` or
+`vcd` activity annotations while preserving driver and explicit `user`
+annotations, and full-mode power activity simulation (`PowerSim`) ignores
+annotated activity (`saif`, `vcd`, or `user`) on clock loads to match formula
+mode. Existing flows with SAIF `(PORT ...)` blocks or netlist edits after
+`read_saif`/`read_vcd` may observe different annotated activities and
+`report_power` results.
+
+The define_scene command now preserves port and net loads (set_load
+and set_port_fanout_number) read into a mode via read_sdc -mode
+before define_scene is called.
+
+## 2026/12/14
+
+write_timing_model writes binary liberty when the filename ends in `.blib`:
+the file write_liberty_binary makes of the Liberty text, which read_liberty
+loads faster. Any other filename writes Liberty text as before.
+
+```tcl
+write_timing_model block.blib
+```
+
+## 2026/12/08
+
+The read_spef command now grounds coupling capacitors on hierarchical
+nets crossing module boundaries when -keep_capacitive_coupling is not
+specified. This raises wire capacitance, delay, and switching power
+on hierarchical designs.
+
+## 2026/11/21
+
+The cmake build no longer enables tclreadline by default because
+version 2.3.8 is not compatible with tcl9.
+
+## 2026/11/16
+
+The read_liberty command no longer supports -min/-max flags. Use define_scene instead.
+
+```tcl
+read_liberty nangate45_slow.lib.gz
+read_liberty nangate45_fast.lib.gz
+
+is rewritten as
+
+read_liberty nangate45_slow.lib.gz
+read_liberty nangate45_fast.lib.gz
+define_scene default \
+  -liberty_min nangate45_fast.lib.gz \
+  -liberty_max nangate45_slow.lib.gz
+```
+
+The read_spef -corner keyword has been renamed -scene.
+
+The cmd_corner command has been removed. Use cmd_scene instead.
+
+set_assigned_transition, set_assigned_delay, and set_assigned_check no longer support a -scene keyword. They apply to the current mode like SDC commands.
+
+## 2026/11/12
+
+Building from source using Bazel is now supported. See README.md for instructions. There is no plan to remove support for building with CMake with ridiculously little notice.
+
+## Release 3.2.0 2026/10/15
+
+Noise delay calculation analysis support.
+See the Examples.md section on Noise Delay for details.
+Noise delays are experimental and still under development.
+**NOTE WELL:** Noise delays are NOT updated or supported for netlist edits.
 
 ```tcl
 annotate_noise_delays
@@ -26,9 +103,6 @@ Annotate wire delays on victim nets that have coupling capacitances to aggressor
 Noise delays can be reported in timing reports with the -noise field.
 
 Use the read_spef -keep_capacitive_coupling option to retain coupling capacitors for noise analysis.
-
-The read_spef -keep_capacitive_coupling option must be used to retain
-coupling capacitors for noise analysis.
 
 ```tcl
 report_noise_delays

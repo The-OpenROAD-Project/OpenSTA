@@ -1,7 +1,5 @@
 --- Nangate write options ---
 cells: 5
-Warning 1338: verilog_multimodule_write.tcl line 1, The -sort flag is ignored.
-Warning 1338: verilog_multimodule_write.tcl line 1, The -sort flag is ignored.
 --- Nangate default roundtrip ---
 re-read default cells: 5
 Startpoint: r2 (rising edge-triggered flip-flop clocked by clk)

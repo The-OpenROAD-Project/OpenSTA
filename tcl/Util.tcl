@@ -42,7 +42,7 @@ proc parse_key_args { cmd arg_var key_var keys {flag_var ""} {flags {}} \
   upvar 1 $key_var key_value
   upvar 1 $flag_var flag_present
   set args_rtn {}
-  while { $args != "" } {
+  while { [llength $args] > 0 } {
     set arg [lindex $args 0]
     if { [is_keyword_arg $arg] } {
       set key_index [lsearch -exact $keys $arg]
@@ -95,7 +95,7 @@ proc parse_key_args { cmd arg_var key_var keys {flag_var ""} {flags {}} \
 proc check_for_key_args { cmd arg_var } {
   upvar 1 $arg_var args
   set args_rtn {}
-  while { $args != "" } {
+  while { [llength $args] > 0 } {
     set arg [lindex $args 0]
     if { [is_keyword_arg $arg] } {
       sta_error 563 "$cmd $arg is not a known keyword or flag."
@@ -139,13 +139,13 @@ proc parse_redirect_args { arg_var } {
     set last_arg [lindex $args [expr $argc - 1]]
     # arg >>filename
     if { [string range $last_arg 0 1] == ">>" } {
-      set redirect_file [file nativename [string range $last_arg 2 end]]
+      set redirect_file [file_tilde_expand [string range $last_arg 2 end]]
       set args [lrange $args 0 [expr $argc - 2]]
       redirect_file_append_begin $redirect_file
       return 1
     # arg >filename
     } elseif { [string range $last_arg 0 0] == ">" } {
-      set redirect_file [file nativename [string range $last_arg 1 end]]
+      set redirect_file [file_tilde_expand [string range $last_arg 1 end]]
       set args [lrange $args 0 [expr $argc - 2]]
       redirect_file_begin $redirect_file
       return 1
@@ -155,13 +155,13 @@ proc parse_redirect_args { arg_var } {
     set next_last_arg [lindex $args [expr $argc - 2]]
     # arg > filename
     if { $next_last_arg == ">" } {
-      set redirect_file [file nativename [lindex $args end]]
+      set redirect_file [file_tilde_expand [lindex $args end]]
       set args [lrange $args 0 [expr $argc - 3]]
       redirect_file_begin $redirect_file
       return 1
     # arg >> filename
     } elseif { $next_last_arg == ">>" } {
-      set redirect_file [file nativename [lindex $args end]]
+      set redirect_file [file_tilde_expand [lindex $args end]]
       set args [lrange $args 0 [expr $argc - 3]]
       redirect_file_append_begin $redirect_file
       return 1
@@ -458,7 +458,7 @@ define_cmd_args "log_begin" { filename } \
   }
 
 proc log_begin { filename } {
-  log_begin_cmd [file nativename $filename]
+  log_begin_cmd [file_tilde_expand $filename]
 }
 
 # Defined by StaTcl.i
@@ -471,7 +471,7 @@ define_cmd_args "log_end" {} \
 ################################################################
 
 proc check_argc_eq0 { cmd arglist } {
-  if { $arglist != {} } {
+  if { [llength $arglist] != 0 } {
     sta_error 564 "$cmd positional arguments not supported."
   }
 }
@@ -577,7 +577,7 @@ proc_redirect include  {
   }
   set echo [expr [info exists flags(-echo)] || [info exists flags(-e)]]
   set verbose [expr [info exists flags(-verbose)] || [info exists flags(-v)]]
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   # Re-raise with the included command's traceback so $errorInfo is not
   # dominated by include_file's own stack frames. Use error (not
   # return -code error) so proc_redirect's catch sees code 1.
@@ -630,26 +630,30 @@ proc include_file { filename echo verbose } {
         zlib push gunzip $stream
       }
       set cmd ""
+      set cmd_empty 1
       set error {}
       set error_traceback {}
       while {![eof $stream]} {
         gets $stream line
-        if { $line != "" } {
-          if {$echo} {
-            report_line $line
-          }
+        if { $echo && $line ne "" } {
+          report_line $line
         }
-        if { $cmd == "" } {
+        if { $cmd_empty } {
           set cmd_start_line $include_line
+          set check_complete 1
+          set cmd_empty 0
         }
         append cmd $line "\n"
-        if { [string index $line end] != "\\" \
-               && [info complete $cmd] } {
+        if { [string index $line end] eq "\\" } {
+          set check_complete 1
+        } elseif { ($check_complete || [regexp {[\]\})"]} $line]) \
+                     && [info complete $cmd] } {
           set error {}
           set error_traceback {}
           set error_code [catch {uplevel \#0 $cmd} result error_options]
           # cmd consumed
           set cmd ""
+          set cmd_empty 1
           # Flush results printed outside tcl to stdout/stderr.
           fflush
           switch $error_code {
@@ -677,11 +681,13 @@ proc include_file { filename echo verbose } {
               break
             }
           }
+        } else {
+          set check_complete 0
         }
         incr include_line
       }
       close $stream
-      if { $cmd != {} } {
+      if { !$cmd_empty } {
         sta_error 341 "incomplete command at end of file, starting on line $cmd_start_line."
       }
       if { $error != {} } {
@@ -746,6 +752,26 @@ define_common_arg_help {
   -min_coupling_ratio {The minimum ratio of aggressor coupling capaictance to victim net capacitance. Nets with less than this capacitance ratio are not annotated. The default value is sta::min_coupling_ratio_default, or .1.}
 }
 
+proc file_tilde_expand { path } {
+  if {[llength [info commands ::tcl::file::tildeexpand]]} {
+    # tcl9
+    return [file tildeexpand $path]
+  } else {
+    # tcl8 does not have  'file tildeexpand'.
+    if { ![string match "~*" $path] } {
+      return $path
+    }
+    # Preserve trailing slash if present, since [file normalize] strips it
+    # on non-root paths
+    set has_slash [string match "*/" $path]
+    set expanded [file normalize $path]
+    if { $has_slash && ![string match "*/" $expanded] } {
+      append expanded "/"
+    }
+    return $expanded
+  }
+}
+
 # sta namespace end
 }
 
@@ -782,7 +808,7 @@ proc sta_unknown { args } {
         "Ambiguous command name \"$name\": [lsort $cmds]."
     }
   }
-  return [uplevel 1 [::unknown {*}$args]]
+  return [uplevel 1 [list ::unknown {*}$args]]
 }
 
 proc is_bus_subscript { subscript } {

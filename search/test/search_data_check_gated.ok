@@ -325,7 +325,6 @@ Path Type: min
 
 
 --- find_timing_paths with gated clk ---
-Warning 502: search_data_check_gated.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Found 16 max paths
   is_gated: 0 is_check: 1 pin=reg1/RN role=recovery slack=9.553728474998024e-9
   is_gated: 0 is_check: 1 pin=reg2/RN role=recovery slack=9.553728474998024e-9
@@ -1058,7 +1057,6 @@ Path Type: min
 
 
 --- find_timing_paths with recovery/removal ---
-Warning 502: search_data_check_gated.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Found 14 paths with recovery/removal
   role=recovery is_check=1 pin=reg1/RN slack=9.553728474998024e-9
   role=recovery is_check=1 pin=reg2/RN slack=9.553728474998024e-9
@@ -1413,7 +1411,6 @@ Path Type: min
 
 
 --- find_timing_paths with data check ---
-Warning 502: search_data_check_gated.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Found 10 paths with data check
   is_data_check: 1 pin=reg2/D role=data check setup
   is_data_check: 1 pin=reg2/D role=data check setup

@@ -97,10 +97,10 @@ WriteGateGnuplot::WriteGateGnuplot(ArcDcalcArgSeq &gates,
 void
 WriteGateGnuplot::writeFiles()
 {
-  arc_dcalc_ = dynamic_cast<ArcDcalcWaveforms*>(arc_delay_calc_);
   prima_dcalc_ = dynamic_cast<PrimaDelayCalc*>(arc_delay_calc_);
   if (prima_dcalc_ == nullptr)
     report_->error(1820, "Delay calculator is not Prima.");
+  arc_dcalc_ = prima_dcalc_;
 
   arc_delay_calc_->setDcalcArgParasiticSlew(gates_, scene_, min_max_);
   ArcDcalcArg &drvr_gate = gates_[0];
@@ -113,16 +113,7 @@ WriteGateGnuplot::writeFiles()
   for (const Pin *plot_pin : plot_pins_)
     arc_dcalc_->watchPin(plot_pin);
 
-  size_t prima_order_save = 0;
-  if (prima_dcalc_ && delay_noise_) {
-    prima_order_save = prima_dcalc_->primaReduceOrder();
-    prima_dcalc_->setPrimaReduceOrder(gates_.size()*delay_noise_->primaOrderPerGate());
-  }
-
   arc_delay_calc_->gateDelays(gates_, load_pin_index_map, scene_, min_max_);
-
-  if (prima_dcalc_)
-    prima_dcalc_->setPrimaReduceOrder(prima_order_save);
 
   Gnuplot plot;
   plotWaveforms(plot);

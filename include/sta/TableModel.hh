@@ -73,6 +73,12 @@ public:
   GateTableModel(LibertyCell *cell,
                  TableModels *delay_models,
                  TableModels *slew_models);
+  // Slew models shared by the arcs to one output.
+  GateTableModel(LibertyCell *cell,
+                 TableModels *delay_models,
+                 std::shared_ptr<TableModels> slew_models,
+                 ReceiverModelPtr receiver_model,
+                 OutputWaveforms *output_waveforms);
   void gateDelay(const Pvt *pvt,
                  float in_slew,
                  float load_cap,
@@ -139,7 +145,7 @@ protected:
   static bool checkAxis(const TableAxis *axis);
 
   std::unique_ptr<TableModels> delay_models_;
-  std::unique_ptr<TableModels> slew_models_;
+  std::shared_ptr<TableModels> slew_models_;
   ReceiverModelPtr receiver_model_;
   std::unique_ptr<OutputWaveforms> output_waveforms_;
 };
@@ -475,6 +481,19 @@ public:
   float voltageCurrent(float slew,
                        float cap,
                        float volt);
+  // voltageCurrent at volt, v_lo, and v_hi when each corner table is
+  // linear on those three voltages.
+  struct LinearCurrent {
+    float current = 0.0;
+    float current_lo = 0.0;
+    float current_hi = 0.0;
+    bool linear = false;
+  };
+  LinearCurrent voltageCurrentLinear(float slew,
+                                    float cap,
+                                    float volt,
+                                    float v_lo,
+                                    float v_hi);
   float referenceTime(float slew);
   float beginTime(float slew,
                   float cap);

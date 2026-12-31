@@ -73,8 +73,11 @@ public:
   // Edge is disabled by constants in condition (when) function.
   bool isDisabledCond(const Edge *edge) const;
 
+  // When bdd_mgr is non-null, evaluate using that caller-owned BDD manager
+  // without taking bdd_lock_.
   LogicValue evalExpr(const FuncExpr *expr,
-                      const Instance *inst);
+                      const Instance *inst,
+                      Bdd *bdd_mgr = nullptr);
   // Timing sense for the function between from_pin and to_pin
   // after simplifying the function based constants on the pins.
   TimingSense functionSense(const Instance *inst,
@@ -164,12 +167,19 @@ protected:
                          Vertex *vertex);
   
   void removePropagatedValue(const Pin *pin);
+  // Clock gates count a test pin only when it has a driver or a constant
+  // (clockGateOutValue), so removing a driver can change the gated clock
+  // without changing the test pin value. Clear the values of the clock gate
+  // test pins on drvr_pin's net so they are found again from the remaining
+  // drivers. Adding a driver is handled by propagateFromInvalidDrvrsToLoads.
+  void invalidateClockGateTestLoads(const Pin *drvr_pin);
   void propagateFromInvalidDrvrsToLoads();
   void propagateToInvalidLoads();
   void propagateDrvrToLoad(const Pin *drvr_pin,
                            const Pin *load_pin);
   DdNode *funcBddSim(const FuncExpr *expr,
-                     const Instance *inst);
+                     const Instance *inst,
+                     Bdd &bdd_mgr) const;
 
   Mode *mode_{nullptr};
   SimObserver *observer_{nullptr};

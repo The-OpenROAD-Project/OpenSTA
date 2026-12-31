@@ -137,20 +137,20 @@ puts "--- find_timing_paths with constraints ---"
 set paths_from [find_timing_paths -from [get_ports in1] -path_delay max]
 puts "Found [llength $paths_from] paths from in1"
 
-puts "--- find_timing_paths -endpoint_count ---"
-set paths_epc [find_timing_paths -endpoint_count 3]
+puts "--- find_timing_paths -endpoint_path_count ---"
+set paths_epc [find_timing_paths -endpoint_path_count 3]
 puts "Found [llength $paths_epc] paths with endpoint_count 3"
 
 puts "--- find_timing_paths -group_path_count ---"
-set paths_gpc [find_timing_paths -group_path_count 5 -endpoint_count 5]
+set paths_gpc [find_timing_paths -group_path_count 5 -endpoint_path_count 5]
 puts "Found [llength $paths_gpc] paths with group_path_count 5"
 
 puts "--- find_timing_paths -sort_by_slack ---"
-set paths_sorted [find_timing_paths -sort_by_slack -endpoint_count 3 -group_path_count 3]
+set paths_sorted [find_timing_paths -sort_by_slack -endpoint_path_count 3 -group_path_count 3]
 puts "Found [llength $paths_sorted] sorted paths"
 
 puts "--- find_timing_paths -unique_paths_to_endpoint ---"
-set paths_unique [find_timing_paths -unique_paths_to_endpoint -endpoint_count 3 -group_path_count 3]
+set paths_unique [find_timing_paths -unique_paths_to_endpoint -endpoint_path_count 3 -group_path_count 3]
 puts "Found [llength $paths_unique] unique paths"
 
 puts "--- find_timing_paths -slack_max ---"

@@ -206,18 +206,18 @@ private:
                  std::string_view port_name);
 
   std::string_view filename_;
-  SdfScanner *scanner_;
+  SdfScanner *scanner_{nullptr};
   std::string_view path_;
   // Which values to pull out of the sdf triples.
   int triple_min_index_{0};
   int triple_max_index_{2};
   // Which arc delay value to deposit the sdf values into.
-  int arc_delay_min_index_;
-  int arc_delay_max_index_;
+  int arc_delay_min_index_{0};
+  int arc_delay_max_index_{0};
   AnalysisType analysis_type_;
-  bool unescaped_dividers_;
-  bool is_incremental_only_;
-  MinMaxAll *cond_use_;
+  bool unescaped_dividers_{false};
+  bool is_incremental_only_{false};
+  MinMaxAll *cond_use_{nullptr};
 
   char divider_{'/'};
   char escape_{'\\'};

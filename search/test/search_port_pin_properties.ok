@@ -106,7 +106,6 @@ arc_set name: AND2_X1 A1 -> ZN combinational
 arc_set full_name: AND2_X1 A2 -> ZN combinational
 arc_set name: AND2_X1 A2 -> ZN combinational
 --- PathEnd properties ---
-Warning 502: search_port_pin_properties.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 pathend startpoint: reg1/Q
 pathend endpoint: out1
 pathend startpoint_clock: clk

@@ -57,9 +57,11 @@ ClkInfo::ClkInfo(Scene *scene,
   uncertainties_(uncertainties),
   insertion_(insertion),
   latency_(latency),
+  crpr_clk_vertex_id_(crpr_clk_path_.vertexId(sta)),
   is_propagated_(is_propagated),
   is_gen_clk_src_path_(is_gen_clk_src_path),
-  crpr_path_refs_filter_(crpr_clk_path ? crpr_clk_path->tag(sta)->isFilter() : false),
+  crpr_path_refs_filter_(!crpr_clk_path_.isNull()
+                         && crpr_clk_path_.tag(sta)->isFilter()),
   is_pulse_clk_(pulse_clk_sense != nullptr),
   pulse_clk_sense_(pulse_clk_sense ? pulse_clk_sense->index() : 0),
   min_max_index_(min_max->index())
@@ -79,12 +81,9 @@ ClkInfo::findHash(const StaState *sta)
     hashIncr(hash_, network->vertexId(clk_src_));
   if (gen_clk_src_)
     hashIncr(hash_, network->vertexId(gen_clk_src_));
-  if (crpr_clk_path_.isNull())
-    hashIncr(hash_, vertex_id_null);
-  else {
-    hashIncr(hash_, crpr_clk_path_.vertexId(sta));
+  hashIncr(hash_, crpr_clk_vertex_id_);
+  if (!crpr_clk_path_.isNull())
     hashIncr(hash_, crpr_clk_path_.tag(sta)->hash(false, sta));
-  }
 
   std::hash<float> hash_float;
   if (uncertainties_) {
@@ -110,12 +109,6 @@ const MinMax *
 ClkInfo::minMax() const
 {
   return MinMax::find(min_max_index_);
-}
-
-VertexId
-ClkInfo::crprClkVertexId(const StaState *sta) const
-{
-  return crpr_clk_path_.vertexId(sta);
 }
 
 const MinMax *
@@ -159,9 +152,9 @@ ClkInfo::to_string(const StaState *sta) const
 
   const MinMax *min_max = minMax();
   result += scene_->name();
-  result += "/";
+  result += '/';
   result += min_max->to_string();
-  result += " ";
+  result += ' ';
 
   if (clk_edge_)
     result += clk_edge_->name();
@@ -177,16 +170,16 @@ ClkInfo::to_string(const StaState *sta) const
     const Pin *crpr_clk_pin = crpr_clk_path_.vertex(sta)->pin();
     result += " crpr ";
     result += network->pathName(crpr_clk_pin);
-    result += " ";
+    result += ' ';
     result += std::to_string(crpr_clk_path_.tag(sta)->index());
-    result += "/";
+    result += '/';
     result += crpr_clk_path_.minMax(sta)->to_string();
   }
 
   if (is_gen_clk_src_path_)
     result += " genclk";
   if (gen_clk_src_) {
-    result += " ";
+    result += ' ';
     result += network->pathName(gen_clk_src_);
   }
 
@@ -204,7 +197,7 @@ ClkInfo::to_string(const StaState *sta) const
       result += sta->units()->timeUnit()->asString(uncertainty);
     uncertainties_->value(MinMax::max(), uncertainty, exists);
     if (exists) {
-      result += ":";
+      result += ':';
       result += sta->units()->timeUnit()->asString(uncertainty);
     }
   }
@@ -273,6 +266,14 @@ ClkInfoLess::operator()(const ClkInfo *clk_info1,
   return ClkInfo::cmp(clk_info1, clk_info2, sta_) < 0;
 }
 
+// Pin id, or -1 for no pin.
+static int64_t
+pinIdOrNull(const Pin *pin,
+            const Network *network)
+{
+  return pin ? static_cast<int64_t>(network->id(pin)) : -1;
+}
+
 int
 ClkInfo::cmp(const ClkInfo *clk_info1,
              const ClkInfo *clk_info2,
@@ -304,8 +305,8 @@ ClkInfo::cmp(const ClkInfo *clk_info1,
   const Network *network = sta->network();
   const Pin *clk_src1 = clk_info1->clkSrc();
   const Pin *clk_src2 = clk_info2->clkSrc();
-  int clk_src_id1 = clk_src1 ? network->id(clk_src1) : -1;
-  int clk_src_id2 = clk_src2 ? network->id(clk_src2) : -1;
+  int64_t clk_src_id1 = pinIdOrNull(clk_src1, network);
+  int64_t clk_src_id2 = pinIdOrNull(clk_src2, network);
   if (clk_src_id1 < clk_src_id2)
     return -1;
   if (clk_src_id1 > clk_src_id2)
@@ -313,8 +314,8 @@ ClkInfo::cmp(const ClkInfo *clk_info1,
 
   const Pin *gen_clk_src1 = clk_info1->genClkSrc();
   const Pin *gen_clk_src2 = clk_info2->genClkSrc();
-  int gen_clk_src_id1 = gen_clk_src1 ? network->id(gen_clk_src1) : -1;
-  int gen_clk_src_id2 = gen_clk_src2 ? network->id(gen_clk_src2) : -1;
+  int64_t gen_clk_src_id1 = pinIdOrNull(gen_clk_src1, network);
+  int64_t gen_clk_src_id2 = pinIdOrNull(gen_clk_src2, network);
   if (gen_clk_src_id1 < gen_clk_src_id2)
     return -1;
   if (gen_clk_src_id1 > gen_clk_src_id2)

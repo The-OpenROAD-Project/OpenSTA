@@ -24,11 +24,11 @@
 
 #pragma once
 
+#include <functional>
 #include <map>
 #include <mutex>
 #include <string_view>
 #include <unordered_map>
-#include <vector>
 
 #include "Clock.hh"
 #include "CycleAccting.hh"
@@ -39,6 +39,7 @@
 #include "MinMax.hh"
 #include "NetworkClass.hh"
 #include "PinPair.hh"
+#include "RiseFallMinMax.hh"
 #include "RiseFallValues.hh"
 #include "SdcClass.hh"
 #include "StaState.hh"
@@ -134,9 +135,9 @@ private:
 using ClockNameMap = std::map<std::string ,Clock*, std::less<>>;
 using ClockPinMap = std::unordered_map<const Pin*, ClockSet*, PinIdHash>;
 using InputDelaySet = std::set<InputDelay*>;
-using InputDelaysPinMap = std::map<const Pin*, InputDelaySet*, PinIdLess>;
+using InputDelaysPinMap = std::unordered_map<const Pin*, InputDelaySet*>;
 using OutputDelaySet = std::set<OutputDelay*>;
-using OutputDelaysPinMap = std::map<const Pin*, OutputDelaySet*, PinIdLess>;
+using OutputDelaysPinMap = std::unordered_map<const Pin*, OutputDelaySet*>;
 using PinExceptionsMap = std::unordered_map<const Pin*, ExceptionPathSet>;
 using ClockExceptionsMap = std::unordered_map<const Clock*, ExceptionPathSet>;
 using InstanceExceptionsMap = std::unordered_map<const Instance*,ExceptionPathSet>;
@@ -181,11 +182,42 @@ using ClockGroupsSet = std::set<ClockGroups*>;
 using ClockGroupsClkMap = std::map<const Clock*, ClockGroupsSet*>;
 using ClockGroupsNameMap = std::map<std::string, ClockGroups*, std::less<>>;
 using ClockSenseMap = std::map<PinClockPair, ClockSense, PinClockPairLess>;
+using ExceptionPtEdit = std::function<void (ExceptionPt *pt)>;
 using ClkHpinDisables = std::set<ClkHpinDisable*, ClkHpinDisableLess>;
 using GroupPathSet = std::set<GroupPath*, ExceptionPathLess>;
 using GroupPathMap = std::map<std::string, GroupPathSet*, std::less<>>;
 using ClockPairSet = std::set<ClockPair, ClockPairLess>;
 using NetVoltageMap = std::map<const Net*, MinMaxFloatValues>;
+// set_assigned_delay / set_assigned_check key.
+// Rise/fall in the value is the timing arc to-transition.
+struct ArcAnnotationKey {
+  const Pin *from;
+  const Pin *to;
+  const TimingArc *arc;
+};
+
+class ArcAnnotationHash
+{
+public:
+  ArcAnnotationHash(const Network *network);
+  size_t operator()(const ArcAnnotationKey &key) const;
+
+private:
+  const Network *network_;
+};
+
+class ArcAnnotationEqual
+{
+public:
+  bool operator()(const ArcAnnotationKey &key1,
+                  const ArcAnnotationKey &key2) const;
+};
+
+using PinSlewAnnotationMap =
+  std::unordered_map<const Pin*, RiseFallMinMax, PinIdHash>;
+using ArcDelayAnnotationMap =
+  std::unordered_map<ArcAnnotationKey, RiseFallMinMax,
+                     ArcAnnotationHash, ArcAnnotationEqual>;
 
 void
 findLeafLoadPins(const Pin *pin,
@@ -205,7 +237,6 @@ public:
   Mode *mode() const { return mode_; }
   // Note that Search may reference a Filter exception removed by clear().
   void clear();
-  void makeSceneBefore();
   // Return true if pin is referenced by any constraint.
   bool isConstrained(const Pin *pin) const;
   // Return true if inst is referenced by any constraint.
@@ -216,8 +247,10 @@ public:
   bool isConstrained(const Net *net) const;
   // Build data structures for search.
   void searchPreamble();
-  void deleteNetBefore(const Net *net);
-  void deleteInstanceBefore(const Instance *inst);
+  // Return true if exceptions were deleted.
+  bool deleteNetBefore(const Net *net);
+  // Return true if exceptions were deleted.
+  bool deleteInstanceBefore(const Instance *inst);
 
   // SWIG sdc interface.
   PortSeq allInputs(bool no_clks) const;
@@ -377,6 +410,7 @@ public:
                       float fanout);
   void setMaxArea(float area);
   float maxArea() const;
+  void createLibertyGeneratedClocks(Clock *clk);
   void setMaxDynamicPower(float power);
   float maxDynamicPower() const;
   void setMaxLeakagePower(float power);
@@ -937,6 +971,11 @@ public:
   // Output delays on leaf_pin.
   OutputDelaySet *outputDelaysLeafPin(const Pin *leaf_pin) const;
   [[nodiscard]] bool hasOutputDelay(const Pin *leaf_pin) const;
+  // OpenROAD fork: used by incremental leaf reg clock latency invalidation.
+  [[nodiscard]] bool haveInputDelayRefPins() const
+  { return have_input_delay_ref_pins_; }
+  [[nodiscard]] bool haveOutputDelayRefPins() const
+  { return have_output_delay_ref_pins_; }
 
   // set_input_delay or set_output_delay defined on pin.
   bool hasPortDelays(const Pin *pin);
@@ -1050,6 +1089,12 @@ public:
                     const Pin *pin,
                     const RiseFall *rf,
                     const MinMax *min_max) const;
+  // False when pin cannot complete the exception's -to: neither the pin
+  // nor its instance is one of the -to's objects. Hashed, so a search
+  // step that is not at a -to object does not look into the -to's
+  // ordered sets.
+  bool mayCompleteTo(const ExceptionPath *exception,
+                     const Pin *pin) const;
   bool isPathDelayInternalFrom(const Pin *pin) const;
   bool isPathDelayInternalFromBreak(const Pin *pin) const;
   const PinSet &pathDelayInternalFrom() const;
@@ -1065,9 +1110,59 @@ public:
   void recordException(ExceptionPath *exception);
   void unrecordException(ExceptionPath *exception);
 
+  // set_assigned_transition slew annotations.
+  void setAnnotatedSlew(const Pin *pin,
+                        const RiseFallBoth *rf,
+                        const MinMaxAll *min_max,
+                        float slew);
+  void removeAnnotatedSlew(const Pin *pin,
+                           const RiseFallBoth *rf,
+                           const MinMaxAll *min_max);
+  void annotatedSlew(const Pin *pin,
+                     const RiseFall *rf,
+                     const MinMax *min_max,
+                     float &slew,
+                     bool &exists) const;
+  bool hasAnnotatedSlew(const Pin *pin) const;
+  // set_assigned_delay and set_assigned_check arc delay annotations.
+  void setAnnotatedDelay(const Pin *from_pin,
+                         const Pin *to_pin,
+                         const TimingArc *arc,
+                         const MinMaxAll *min_max,
+                         float delay);
+  // Return true if an annotated value was removed.
+  bool removeAnnotatedDelay(const Pin *from_pin,
+                            const Pin *to_pin,
+                            const TimingArc *arc,
+                            const MinMaxAll *min_max);
+  void annotatedDelay(const Pin *from_pin,
+                      const Pin *to_pin,
+                      const TimingArc *arc,
+                      const MinMax *min_max,
+                      float &delay,
+                      bool &exists) const;
+  bool hasAnnotatedDelay(const Pin *from_pin,
+                         const Pin *to_pin,
+                         const TimingArcSet *arc_set) const;
+  bool hasAnnotatedDelay(const Pin *pin) const;
+  void removeDelaySlewAnnotations();
+
   // Network edit before/after methods.
-  void deletePinBefore(const Pin *pin);
+  // Return true if exceptions or clocks were deleted.
+  bool deletePinBefore(const Pin *pin);
   void connectPinAfter(const Pin *pin);
+  // Move the constraints on a pin, instance or net being replaced to
+  // the one that replaces it. A moved constraint overrides the same
+  // constraint on to and other constraints on to are kept, except
+  // that moved input/output delays replace all of the delays on to.
+  // Return true if any constraint moved.
+  bool moveConstraints(const Pin *from,
+                       const Pin *to);
+  // Ports of from are matched to the ports of to by name.
+  bool moveConstraints(const Instance *from,
+                       const Instance *to);
+  bool moveConstraints(const Net *from,
+                       const Net *to);
   void clkHpinDisablesChanged(const Pin *pin);
   void makeClkHpinDisable(const Clock *clk,
                           const Pin *drvr,
@@ -1165,6 +1260,8 @@ protected:
   void recordMergeHashes(ExceptionPath *exception);
   void unrecordExceptionFirstPts(ExceptionPath *exception);
   void unrecordExceptionPins(ExceptionPath *exception);
+  void recordExceptionTo(ExceptionPath *exception);
+  void unrecordExceptionTo(ExceptionPath *exception);
   void unrecordExceptionClks(ExceptionPath *exception,
                              ClockSet *clks,
                              ClockExceptionsMap &exception_map);
@@ -1243,6 +1340,34 @@ protected:
   void deleteInputDelaysReferencing(const Clock *clk);
   void deleteInputDelay(InputDelay *input_delay);
   void deletePortDelayReferences(const Pin *pin);
+  void deleteClockPinConstraints(const Pin *pin);
+  DataCheckSet pinDataChecks(const Pin *pin) const;
+  bool moveNetWireCaps(const Net *from,
+                       const Net *to);
+  bool moveDisabledInstPorts(const Instance *from,
+                             const Instance *to);
+  void deleteDataChecks(const Pin *pin);
+  void deleteDataCheck(DataCheck *check);
+  bool editExceptions(const ExceptionPathSeq &exceptions,
+                      const ExceptionPtEdit &edit);
+  bool editException(ExceptionPath *exception,
+                     const ExceptionPtEdit &edit);
+  bool editExceptionPts(ExceptionPath *exception,
+                        const ExceptionPtEdit &edit);
+  bool deleteFromExceptions(const ExceptionPathSeq &exceptions,
+                            const ExceptionPtEdit &edit);
+  bool deletePinExceptions(const Pin *pin);
+  bool deleteSrcPinClocks(const Pin *pin);
+  bool moveClockConstraints(const Pin *from,
+                            const Pin *to);
+  bool moveClockLatencies(const Pin *from,
+                          const Pin *to);
+  bool moveInputDelays(const Pin *from,
+                       const Pin *to);
+  bool moveOutputDelays(const Pin *from,
+                        const Pin *to);
+  bool moveDataChecks(const Pin *from,
+                      const Pin *to);
 
   OutputDelay *findOutputDelay(const Pin *pin,
                                const ClockEdge *clk_edge);
@@ -1253,6 +1378,10 @@ protected:
   void deleteOutputDelaysReferencing(const Clock *clk);
   void deleteOutputDelay(OutputDelay *output_delay);
 
+  ClockLatency *findOrMakeClockLatency(const Clock *clk,
+                                      const Pin *pin);
+  ClockInsertion *findOrMakeClockInsertion(const Clock *clk,
+                                           const Pin *pin);
   void deleteClockInsertion(ClockInsertion *insertion);
   void deleteClockInsertionsReferencing(Clock *clk);
   void deleteInterClockUncertainty(InterClockUncertainty *uncertainties);
@@ -1413,6 +1542,10 @@ protected:
   ClockExceptionsMap first_to_clk_exceptions_;
   InstanceExceptionsMap first_to_inst_exceptions_;
   PinExceptionsMap pin_exceptions_;
+  // -to pin/instance to the exceptions with it in their -to, for
+  // mayCompleteTo.
+  PinExceptionsMap to_pin_exceptions_;
+  InstanceExceptionsMap to_inst_exceptions_;
   // Edges that traverse hierarchical exception pins.
   EdgeExceptionsMap first_thru_edge_exceptions_;
   // Exception hash with one missing from/thru/to point, used for merging.
@@ -1450,6 +1583,8 @@ protected:
   float max_area_;
   float max_dynamic_power_;
   float max_leakage_power_;
+  PinSlewAnnotationMap annotated_slews_;
+  ArcDelayAnnotationMap annotated_delays_;
   Wireload *wireload_[MinMax::index_count];
   WireloadMode wireload_mode_;
   const WireloadSelection *wireload_selection_[MinMax::index_count];

@@ -25,7 +25,7 @@
 #pragma once
 
 #include <cstddef>
-#include <queue>
+#include <cstdint>
 #include <vector>
 
 #include "Delay.hh"
@@ -38,23 +38,24 @@
 namespace sta {
 
 class Diversion;
+class PathEnum;
 class PathEnumFaninVisitor;
 class DiversionGreater;
 
 using DiversionSeq = std::vector<Diversion*>;
-using DiversionQueue = std::priority_queue<Diversion*,DiversionSeq,
-                                             DiversionGreater>;
 
 class DiversionGreater
 {
 public:
   DiversionGreater();
-  DiversionGreater(const StaState *sta);
+  DiversionGreater(const StaState *sta,
+                   PathEnum *path_enum = nullptr);
   bool operator()(Diversion *div1,
                   Diversion *div2) const;
 
 private:
   const StaState *sta_;
+  PathEnum *path_enum_;
 };
 
 // Iterator to enumerate sucessively slower paths.
@@ -91,22 +92,35 @@ private:
                    Path *after_div,
                    const Edge *div_edge,
                    const TimingArc *div_arc);
+  void reportNextPath(Vertex *vertex,
+                      Diversion *div);
   void reportDiversionPath(Diversion *div);
   void pruneDiversionQueue();
   void findNext();
+  PathEnd *saveParentEnd(PathEnd *path_end);
+  [[nodiscard]] const std::vector<ArcDelay> &headArcDelays() const
+  {
+    return head_arc_delays_;
+  }
 
   bool cmp_slack_;
   size_t group_path_count_;
   size_t endpoint_path_count_;
   bool unique_pins_;
   bool unique_edges_;
-  DiversionQueue div_queue_;
+  DiversionGreater div_greater_;
+  DiversionSeq div_queue_;
+  std::vector<PathEnd*> owned_parent_ends_;
+  std::vector<ArcDelay> head_arc_delays_;
+  std::vector<uint32_t> prune_counts_;
+  std::vector<VertexId> prune_touched_;
   int div_count_{0};
   // Number of paths returned for each endpoint (limit to endpoint_path_count).
   VertexPathCountMap path_counts_;
   bool inserts_pruned_{false};
   PathEnd *next_{nullptr};
 
+  friend class Diversion;
   friend class PathEnumFaninVisitor;
 };
 

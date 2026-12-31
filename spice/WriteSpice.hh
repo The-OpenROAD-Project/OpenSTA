@@ -52,7 +52,7 @@ class WriteSpice : public StaState
 public:
   WriteSpice(std::string_view spice_filename,
              std::string_view subckt_filename,
-             StringSeq lib_subckt_filenames,
+             const StringSeq &lib_subckt_filenames,
              std::string_view model_filename,
              std::string_view power_name,
              std::string_view gnd_name,
@@ -182,19 +182,19 @@ protected:
 
   const std::string spice_filename_;
   const std::string subckt_filename_;
-  const StringSeq lib_subckt_filenames_;
+  const StringSeq &lib_subckt_filenames_;
   const std::string model_filename_;
   const std::string power_name_;
   const std::string gnd_name_;
   CircuitSim ckt_sim_;
-  const Scene *scene_;
-  const MinMax *min_max_;
+  const Scene *scene_{nullptr};
+  const MinMax *min_max_{nullptr};
 
   std::ofstream spice_stream_;
-  LibertyLibrary *threshold_library_;
-  float power_voltage_;
-  float gnd_voltage_;
-  float max_time_;
+  LibertyLibrary *threshold_library_{nullptr};
+  float power_voltage_{0.0};
+  float gnd_voltage_{0.0};
+  float max_time_{0.0};
   // Resistance to use to simulate a short circuit between spice nodes.
   float short_ckt_resistance_{0.0001F};
   // Input clock waveform cycles.
@@ -204,7 +204,7 @@ protected:
   int volt_index_{1};
   CellSpicePortNames cell_spice_port_names_;
   Bdd bdd_;
-  Parasitics *parasitics_;
+  Parasitics *parasitics_{nullptr};
 };
 
 }  // namespace sta

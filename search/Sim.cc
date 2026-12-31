@@ -24,6 +24,8 @@
 
 #include "Sim.hh"
 
+#include <mutex>
+
 // https://davidkebo.com/cudd
 #include "cudd.h"
 
@@ -92,7 +94,7 @@ Sim::functionSense(const FuncExpr *expr,
   bool increasing, decreasing;
   {
     LockGuard lock(bdd_lock_);
-    DdNode *bdd = funcBddSim(expr, inst);
+    DdNode *bdd = funcBddSim(expr, inst, bdd_);
     DdManager *cudd_mgr = bdd_.cuddMgr();
     LibertyPort *input_port = network_->libertyPort(input_pin);
     DdNode *input_node = bdd_.ensureNode(input_port);
@@ -119,20 +121,25 @@ Sim::functionSense(const FuncExpr *expr,
 
 LogicValue
 Sim::evalExpr(const FuncExpr *expr,
-              const Instance *inst)
+              const Instance *inst,
+              Bdd *bdd_mgr)
 {
-  LockGuard lock(bdd_lock_);
-  DdNode *bdd = funcBddSim(expr, inst);
+  std::unique_lock<std::mutex> lock(bdd_lock_, std::defer_lock);
+  if (!bdd_mgr) {
+    lock.lock();
+  }
+  Bdd &mgr = bdd_mgr ? *bdd_mgr : bdd_;
+  DdNode *bdd = funcBddSim(expr, inst, mgr);
   LogicValue value = LogicValue::unknown;
-  DdManager *cudd_mgr = bdd_.cuddMgr();
+  DdManager *cudd_mgr = mgr.cuddMgr();
   if (bdd == Cudd_ReadLogicZero(cudd_mgr))
     value = LogicValue::zero;
   else if (bdd == Cudd_ReadOne(cudd_mgr))
     value = LogicValue::one;
 
   if (bdd) {
-    Cudd_RecursiveDeref(bdd_.cuddMgr(), bdd);
-    bdd_.clearVarMap();
+    Cudd_RecursiveDeref(cudd_mgr, bdd);
+    mgr.clearVarMap();
   }
   return value;
 }
@@ -140,16 +147,15 @@ Sim::evalExpr(const FuncExpr *expr,
 // BDD with instance pin values substituted.
 DdNode *
 Sim::funcBddSim(const FuncExpr *expr,
-                const Instance *inst)
+                const Instance *inst,
+                Bdd &bdd_mgr) const
 {
-  DdNode *bdd = bdd_.funcBdd(expr);
-  DdManager *cudd_mgr = bdd_.cuddMgr();
-  InstancePinIterator *pin_iter = network_->pinIterator(inst);
-  while (pin_iter->hasNext()) {
-    const Pin *pin = pin_iter->next();
-    const LibertyPort *port = network_->libertyPort(pin);
-    DdNode *port_node = bdd_.findNode(port);
-    if (port_node) {
+  DdNode *bdd = bdd_mgr.funcBdd(expr);
+  DdManager *cudd_mgr = bdd_mgr.cuddMgr();
+  for (const LibertyPort *port : expr->ports()) {
+    DdNode *port_node = bdd_mgr.findNode(port);
+    const Pin *pin = port_node ? network_->findPin(inst, port) : nullptr;
+    if (pin) {
       LogicValue value = simValue(pin);
       int var_index = Cudd_NodeReadIndex(port_node);
       switch (value) {
@@ -167,7 +173,6 @@ Sim::funcBddSim(const FuncExpr *expr,
       }
     }
   }
-  delete pin_iter;
   return bdd;
 }
 
@@ -358,14 +363,21 @@ void
 Sim::propagateFromInvalidDrvrsToLoads()
 {
   for (const Pin *drvr_pin : invalid_drvr_pins_) {
-    LogicValue value = const_func_pins_.contains(drvr_pin)
-        ? pinConstFuncValue(drvr_pin)
-        : simValue(drvr_pin);
+    if (const_func_pins_.contains(drvr_pin))
+      setPinValue(drvr_pin, pinConstFuncValue(drvr_pin));
+    LogicValue value = simValue(drvr_pin);
     PinConnectedPinIterator *load_iter = network_->connectedPinIterator(drvr_pin);
     while (load_iter->hasNext()) {
       const Pin *load_pin = load_iter->next();
-      if (load_pin != drvr_pin && network_->isLoad(load_pin))
+      if (load_pin != drvr_pin && network_->isLoad(load_pin)) {
         setPinValue(load_pin, value);
+        // A clock gate counts a test pin only when it has a driver
+        // (clockGateOutValue), so the gate is evaluated again even when the
+        // test pin value is unchanged.
+        const LibertyPort *port = network_->libertyPort(load_pin);
+        if (port && port->isClockGateTest())
+          eval_queue_.push(network_->instance(load_pin));
+      }
     }
     delete load_iter;
   }
@@ -442,6 +454,8 @@ Sim::deletePinBefore(const Pin *pin)
   invalid_load_pins_.erase(pin);
   invalid_drvr_pins_.erase(pin);
   invalid_insts_.insert(network_->instance(pin));
+  if (incremental_ && network_->isDriver(pin))
+    invalidateClockGateTestLoads(pin);
 }
 
 void
@@ -449,8 +463,14 @@ Sim::connectPinAfter(const Pin *pin)
 {
   if (incremental_) {
     recordConstPinFunc(pin);
-    if (network_->isLoad(pin))
+    if (network_->isLoad(pin)) {
       invalid_load_pins_.insert(pin);
+      // The test pin value can stay unknown while the gated clock changes,
+      // so evaluate the instance again.
+      const LibertyPort *port = network_->libertyPort(pin);
+      if (port && port->isClockGateTest())
+        invalid_insts_.insert(network_->instance(pin));
+    }
     if (network_->isDriver(pin))
       invalid_drvr_pins_.insert(pin);
     valid_ = false;
@@ -465,9 +485,26 @@ Sim::disconnectPinBefore(const Pin *pin)
       invalid_load_pins_.insert(pin);
       removePropagatedValue(pin);
     }
-    if (network_->isDriver(pin))
+    if (network_->isDriver(pin)) {
       invalid_drvr_pins_.insert(pin);
+      invalidateClockGateTestLoads(pin);
+    }
   }
+}
+
+void
+Sim::invalidateClockGateTestLoads(const Pin *drvr_pin)
+{
+  PinConnectedPinIterator *pin_iter = network_->connectedPinIterator(drvr_pin);
+  while (pin_iter->hasNext()) {
+    const Pin *pin = pin_iter->next();
+    const LibertyPort *port = network_->libertyPort(pin);
+    if (port && port->isClockGateTest()) {
+      invalid_load_pins_.insert(pin);
+      removePropagatedValue(pin);
+    }
+  }
+  delete pin_iter;
 }
 
 void
@@ -647,7 +684,7 @@ Sim::evalInstance(const Instance *inst,
     Pin *pin = pin_iter->next();
     LibertyPort *port = network_->libertyPort(pin);
     if (port) {
-      PortDirection *dir = port->direction();
+      const PortDirection *dir = port->direction();
       if (dir->isAnyOutput()) {
         LogicValue value = LogicValue::unknown;
         FuncExpr *expr = port->function();
@@ -697,16 +734,35 @@ LogicValue
 Sim::clockGateOutValue(const Instance *inst)
 {
   LibertyCell *cell = network_->libertyCell(inst);
+  // The gated clock is 0 when the clock is 0, or when an enable is 0 and the
+  // driven test enables (if any) are all 0.
+  bool enable_zero = false;
+  bool test_zero = true;
   LibertyCellPortIterator port_iter(cell);
   while (port_iter.hasNext()) {
     LibertyPort *port = port_iter.next();
-    if (port->isClockGateClock() || port->isClockGateEnable()) {
-      Pin *gclk_pin = network_->findPin(inst, port);
-      if (gclk_pin && simValue(gclk_pin) == LogicValue::zero)
+    if (port->isClockGateClock() || port->isClockGateEnable()
+        || port->isClockGateTest()) {
+      Pin *pin = network_->findPin(inst, port);
+      bool zero = pin && simValue(pin) == LogicValue::zero;
+      if (port->isClockGateClock() && zero)
         return LogicValue::zero;
+      if (port->isClockGateEnable() && zero)
+        enable_zero = true;
+      if (port->isClockGateTest() && pin) {
+        PinSet *drvrs = network_->drivers(pin);
+        if ((drvrs && !drvrs->empty())
+            || simValue(pin) != LogicValue::unknown)
+          test_zero &= zero;
+      }
     }
   }
-  return LogicValue::unknown;
+  LogicValue value;
+  if (enable_zero && test_zero)
+    value = LogicValue::zero;
+  else
+    value = LogicValue::unknown;
+  return value;
 }
 
 void
@@ -718,12 +774,9 @@ Sim::setSimValue(const Pin *pin,
       sim_value_map_.erase(pin);
     else {
       sim_value_map_[pin] = value;
-      Vertex *vertex, *bidirect_drvr_vertex;
-      graph_->pinVertices(pin, vertex, bidirect_drvr_vertex);
-      if (vertex)
+      graph_->verticesApply(pin, [] (Vertex *vertex) {
         vertex->setHasSimValue(true);
-      if (bidirect_drvr_vertex)
-        bidirect_drvr_vertex->setHasSimValue(true);
+      });
     }
     if (observer_)
       observer_->valueChangeAfter(pin);
@@ -743,7 +796,7 @@ Sim::functionSense(const Instance *inst,
     if (to_port) {
       const FuncExpr *func = to_port->function();
       if (func) {
-        PortDirection *to_dir = to_port->direction();
+        const PortDirection *to_dir = to_port->direction();
         if (to_dir->isAnyTristate()) {
           FuncExpr *tri_func = to_port->tristateEnable();
           if (tri_func) {

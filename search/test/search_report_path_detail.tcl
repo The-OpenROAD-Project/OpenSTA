@@ -49,7 +49,7 @@ puts "--- report_checks with -fields all combined ---"
 report_checks -fields {capacitance slew fanout input_pin net src_attr}
 
 puts "--- PathEnd methods ---"
-set path_ends [find_timing_paths -path_delay max -endpoint_count 3]
+set path_ends [find_timing_paths -path_delay max -endpoint_path_count 3]
 foreach pe $path_ends {
   puts "  is_unconstrained: [$pe is_unconstrained]"
   puts "  is_check: [$pe is_check]"
@@ -104,11 +104,11 @@ group_path -name out_group -to [get_ports out1]
 report_checks -path_delay max
 
 puts "--- find_timing_paths with path groups ---"
-set paths [find_timing_paths -sort_by_slack -group_path_count 5 -endpoint_count 3]
+set paths [find_timing_paths -sort_by_slack -group_path_count 5 -endpoint_path_count 3]
 puts "Found [llength $paths] paths"
 
 puts "--- find_timing_paths unique paths ---"
-set upaths [find_timing_paths -unique_paths_to_endpoint -endpoint_count 5 -group_path_count 5]
+set upaths [find_timing_paths -unique_paths_to_endpoint -endpoint_path_count 5 -group_path_count 5]
 puts "Found [llength $upaths] unique paths"
 
 puts "--- Search internal commands ---"
@@ -146,7 +146,7 @@ sta::report_required_entries
 sta::report_path_count_histogram
 
 puts "--- report_path_end header/footer ---"
-set pe_for_report [find_timing_paths -path_delay max -endpoint_count 1]
+set pe_for_report [find_timing_paths -path_delay max -endpoint_path_count 1]
 # report_path_end_header/footer removed from API
 foreach pe $pe_for_report {
   sta::report_path_end $pe

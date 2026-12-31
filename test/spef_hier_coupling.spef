@@ -1,0 +1,47 @@
+*SPEF "IEEE 1481-1998"
+*DESIGN "top"
+*DATE "x"
+*VENDOR "x"
+*PROGRAM "x"
+*VERSION "x"
+*DESIGN_FLOW "x"
+*DIVIDER /
+*DELIMITER :
+*BUS_DELIMITER [ ]
+*T_UNIT 1 NS
+*C_UNIT 1 FF
+*R_UNIT 1 KOHM
+*L_UNIT 1 HENRY
+
+*PORTS
+in I
+out O
+
+*D_NET n1 3.5
+*CONN
+*I u1:Z O
+*I m/u2:A I
+*CAP
+1 n1:1 1.5
+2 m/a:2 0.5
+3 u1:Z out:1 0.5
+4 m/u2:A out:1 0.5
+5 m/a:2 out:1 0.5
+*RES
+1 u1:Z n1:1 0.01
+2 n1:1 m/a:2 0.01
+3 m/a:2 m/u2:A 0.01
+*END
+
+*D_NET out 1.5
+*CONN
+*I m/u2:Z O
+*P out O
+*CAP
+1 out:1 0.5
+2 m/u2:Z n1:1 0.5
+3 out n1:1 0.5
+*RES
+1 m/u2:Z out:1 0.01
+2 out:1 out 0.01
+*END

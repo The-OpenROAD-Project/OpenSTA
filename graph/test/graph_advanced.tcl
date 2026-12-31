@@ -100,8 +100,8 @@ report_checks -unconstrained
 #---------------------------------------------------------------
 # Additional graph traversals (exercises more vertex/edge paths)
 #---------------------------------------------------------------
-puts "--- report_checks -group_count 2 ---"
-report_checks -group_count 2
+puts "--- report_checks -group_path_count 2 ---"
+report_checks -group_path_count 2
 
-puts "--- report_checks -endpoint_count 2 ---"
-report_checks -endpoint_count 2
+puts "--- report_checks -endpoint_path_count 2 ---"
+report_checks -endpoint_path_count 2

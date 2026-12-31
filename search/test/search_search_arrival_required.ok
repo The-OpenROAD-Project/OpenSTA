@@ -89,7 +89,6 @@ Worst slack after delete: 7.899713772019368e-9
 max violations (tight): 0
 max violations (normal): 0
 --- find_timing_paths sort_by_slack ---
-Warning 502: search_search_arrival_required.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Sorted paths: 6
   slack: 7.899713772019368e-9 pin=out1
   slack: 7.901434173618327e-9 pin=out1

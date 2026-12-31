@@ -64,7 +64,6 @@ Fanout     Cap    Slew   Delay    Time   Description                          Sr
 
 
 --- PathEnd methods ---
-Warning 502: search_report_path_detail.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
   is_unconstrained: 0
   is_check: 0
   is_latch_check: 0
@@ -181,10 +180,8 @@ Path Type: max
 
 
 --- find_timing_paths with path groups ---
-Warning 502: search_report_path_detail.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Found 6 paths
 --- find_timing_paths unique paths ---
-Warning 502: search_report_path_detail.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Found 3 unique paths
 --- Search internal commands ---
 tag_group_count: 6
@@ -273,7 +270,6 @@ default/max clk v clk_src clk uncertain
      4     11
      8      4
 --- report_path_end header/footer ---
-Warning 502: search_report_path_detail.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Startpoint: reg1 (rising edge-triggered flip-flop clocked by clk)
 Endpoint: out1 (output port clocked by clk)
 Path Group: out_group

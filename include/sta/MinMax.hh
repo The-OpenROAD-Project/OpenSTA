@@ -71,7 +71,7 @@ public:
   // for range support.
   // for (auto min_max : MinMax::range()) {}
   static const std::array<const MinMax*, 2> &range() { return range_; }
-  // for (auto mm_index : MinMax::rangeIndex()) {}
+  // for (size_t mm_index : MinMax::rangeIndex()) {}
   static const std::array<size_t, 2> &rangeIndex() { return range_index_; }
   // Find MinMax from name.
   static const MinMax *find(std::string_view min_max);
@@ -119,9 +119,9 @@ public:
   bool matches(const MinMax *min_max) const;
   bool matches(const MinMaxAll *min_max) const;
   static const MinMaxAll *find(const char *min_max);
-  // for (const auto min_max : min_max->range()) {}
+  // for (const MinMax *min_max : min_max->range()) {}
   const std::vector<const MinMax*> &range() const { return range_; }
-  // for (const auto mm_index : min_max->rangeIndex()) {}
+  // for (size_t mm_index : min_max->rangeIndex()) {}
   const std::vector<size_t> &rangeIndex() const { return range_index_; }
 
 private:

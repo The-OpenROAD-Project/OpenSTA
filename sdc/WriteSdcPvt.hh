@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <memory>
 #include <string>
 #include <string_view>
 
@@ -120,6 +121,13 @@ public:
                             std::string_view from_to_key,
                             bool map_hpin_to_drvr) const;
   void writeExceptionThru(ExceptionThru *thru) const;
+  // all_registers, all_inputs [-no_clocks] or all_outputs when from_to
+  // names exactly its objects, else empty.
+  std::string_view standardCollection(ExceptionFromTo *from_to) const;
+  const InstanceSet &allRegisters() const;
+  const PinSet &allInputPins(bool no_clks) const;
+  const PinSet &allOutputPins() const;
+  std::unique_ptr<PinSet> topPins(const PortSeq &ports) const;
   void mapThruHpins(ExceptionThru *thru,
                     PinSeq &pins) const;
   void writeDataChecks() const;
@@ -129,6 +137,8 @@ public:
                       const RiseFallBoth *to_rf,
                       const SetupHold *setup_hold,
                       float margin) const;
+  void writeAssignedTransitions() const;
+  void writeAssignedDelays() const;
   void writeEnvironment() const;
   void writeOperatingConditions() const;
   void writeWireload() const;
@@ -266,17 +276,22 @@ public:
   gzFile stream() const { return stream_; }
 
 protected:
-  const Sdc *sdc_;
-  Instance *instance_;
+  const Sdc *sdc_{nullptr};
+  Instance *instance_{nullptr};
   std::string creator_;
-  bool map_hpins_;
-  bool native_;
-  int digits_;
-  bool no_timestamp_;
-  bool top_instance_;
-  size_t instance_name_length_;
-  Cell *cell_;
-  gzFile stream_;
+  bool map_hpins_{false};
+  bool native_{false};
+  int digits_{0};
+  bool no_timestamp_{false};
+  bool top_instance_{false};
+  size_t instance_name_length_{0};
+  Cell *cell_{nullptr};
+  gzFile stream_{nullptr};
+  // The standard collections, made on first use.
+  mutable std::unique_ptr<InstanceSet> all_registers_;
+  mutable std::unique_ptr<PinSet> all_inputs_;
+  mutable std::unique_ptr<PinSet> all_inputs_no_clks_;
+  mutable std::unique_ptr<PinSet> all_outputs_;
 };
 
 } // namespace sta

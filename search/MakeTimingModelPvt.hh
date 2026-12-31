@@ -24,7 +24,11 @@
 
 #pragma once
 
+#include <array>
 #include <map>
+#include <memory>
+#include <optional>
+#include <unordered_map>
 #include <string>
 #include <string_view>
 
@@ -53,8 +57,34 @@ public:
   bool rf_path_exists[RiseFall::index_count][RiseFall::index_count];
 };
 
-using ClockEdgeDelays = std::map<const ClockEdge*, RiseFallMinMax>;
+// Clock edges in clock and edge order, so that the arcs made from a
+// ClockEdgeDelays do not follow the addresses of the edges.
+class ClockEdgeIndexLess
+{
+public:
+  bool operator()(const ClockEdge *clk_edge1,
+                  const ClockEdge *clk_edge2) const;
+};
+
+using ClockEdgeDelays = std::map<const ClockEdge*, RiseFallMinMax,
+                                 ClockEdgeIndexLess>;
 using OutputPinDelays = std::map<const Pin *, OutputDelays>;
+using InputMargins = std::unordered_map<const Pin *, ClockEdgeDelays>;
+using InputOutputDelays = std::unordered_map<const Pin *, OutputPinDelays>;
+
+class TableModels;
+
+// The part of an output's gate model table the input to output delay
+// does not change, made once per output pin and transition.
+struct OutputLoadTable
+{
+  TableAxisPtr load_axis;
+  TableTemplate *model_template{nullptr};
+  float drvr_self_delay{0.0};
+  FloatSeq gate_delays;
+  std::shared_ptr<TableModels> slew_models;
+  Slew slew{0.0};
+};
 
 class MakeTimingModel : public StaState
 {
@@ -77,7 +107,7 @@ private:
                      LibertyPort *lib_port);
   void checkClock(Clock *clk);
   void findTimingFromInputs();
-  void findTimingFromInput(Port *input_port);
+  void findTimingFromInput(const Pin *input_pin);
   void findClkedOutputPaths();
   void findClkTreeDelays();
   void makeClkTreePaths(LibertyPort *lib_port,
@@ -85,13 +115,12 @@ private:
                         TimingSense sense,
                         const ClkDelays &delays);
   void findOutputDelays(const RiseFall *input_rf,
-                        // OpenROAD fork: write_timing_model O(cone) output delays.
                         const VertexSeq &endpoints,
                         OutputPinDelays &output_pin_delays);
   void makeSetupHoldTimingArcs(const Pin *input_pin,
                                const ClockEdgeDelays &clk_margins);
   void makeInputOutputTimingArcs(const Pin *input_pin,
-                                 OutputPinDelays &output_pin_delays);
+                                 const OutputPinDelays &output_pin_delays);
   TimingModel *makeScalarCheckModel(float value,
                                     ScaleFactorType scale_factor_type,
                                     const RiseFall *rf);
@@ -103,6 +132,8 @@ private:
   TimingModel *makeGateModelTable(const Pin *output_pin,
                                   Delay delay,
                                   const RiseFall *rf);
+  const OutputLoadTable &outputLoadTable(const Pin *output_pin,
+                                         const RiseFall *rf);
   TableTemplate *ensureTableTemplate(const TableTemplate *drvr_template,
                                      const TableAxisPtr &load_axis);
   const TableAxis *loadCapacitanceAxis(const TableModel *table);
@@ -115,18 +146,20 @@ private:
   std::string lib_name_;
   std::string cell_name_;
   std::string filename_;
-  const Scene *scene_;
+  const Scene *scene_{nullptr};
   SceneSet scenes_;
-  LibertyLibrary *library_;
+  LibertyLibrary *library_{nullptr};
   LibertyCell *cell_{nullptr};
-  const MinMax *min_max_;
-  LibertyBuilder *lib_builder_;
+  const MinMax *min_max_{nullptr};
+  LibertyBuilder *lib_builder_{nullptr};
   // Output driver table model template to model template.
   std::map<const TableTemplate*, TableTemplate*> template_map_;
+  std::unordered_map<const Pin *, std::array<std::optional<OutputLoadTable>, 2>>
+      output_load_tables_;
   int tbl_template_index_{1};
-  Sdc *sdc_;
+  Sdc *sdc_{nullptr};
   Sdc *sdc_backup_{nullptr};
-  Sta *sta_;
+  Sta *sta_{nullptr};
 };
 
 } // namespace sta

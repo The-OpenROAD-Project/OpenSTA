@@ -24,6 +24,7 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <mutex>
 #include <unordered_set>
@@ -61,6 +62,8 @@ class WorstSlacks;
 class VisitPathEnds;
 class GatedClk;
 class CheckCrpr;
+// OpenROAD fork: lazy-indexed invalid vertex queue.
+class InvalidVertexQueue;
 class Scene;
 
 using ClkInfoSet = std::set<const ClkInfo*, ClkInfoLess>;
@@ -206,6 +209,9 @@ public:
   EvalPred *evalPred() const { return eval_pred_; }
   Tag *tag(TagIndex index) const;
   TagIndex tagCount() const;
+  // OpenROAD fork: monotonic tag watermark and full-search baseline.
+  TagIndex tagNext() const { return tag_next_; }
+  TagIndex fullSearchTagNext() const { return full_search_tag_next_; }
   TagGroupIndex tagGroupCount() const;
   void reportTagGroups() const;
   void reportPathCountHistogram() const;
@@ -266,7 +272,10 @@ public:
                        const Mode *mode,
                        TagGroupBldr *tag_bldr);
   void setVertexArrivals(Vertex *vertex,
-                         TagGroupBldr *tag_bldr);
+                         TagGroupBldr *tag_bldr,
+                         TagGroupSet *tag_group_cache = nullptr,
+                         VertexSeq *filtered_arrivals = nullptr);
+  void insertFilteredArrivals(const VertexSeq &vertices);
   void tnsInvalid(Vertex *vertex);
   [[nodiscard]] bool arrivalsChanged(Vertex *vertex,
                                      TagGroupBldr *tag_bldr);
@@ -285,7 +294,7 @@ public:
                                Vertex *vertex,
                                const Mode *mode,
                                TagGroupBldr *tag_bldr);
-  void postponeLatchDataOutputs(Vertex *vertex);
+  void postponeLatchDataOutputs(Vertex *latch_data);
   void postponeArrivals(Vertex *vertex);
   void seedRequired(Vertex *vertex);
   void seedRequiredEnqueueFanin(Vertex *vertex);
@@ -419,6 +428,8 @@ protected:
   void deleteTags();
   void deleteTagsPrev();
   void deleteUnusedTagGroups();
+  void clearInvalidVertices(InvalidVertexQueue &vertices,
+                            BfsIndex flag);
   void seedInvalidArrivals();
   void seedArrivals();
   void findClockVertices(VertexSet &vertices);
@@ -543,7 +554,8 @@ protected:
   void deletePaths();
   // Delete with incremental tns/wns update.
   void deletePathsIncr(Vertex *vertex);
-  TagGroup *findTagGroup(TagGroupBldr *tag_bldr);
+  TagGroup *findTagGroup(TagGroupBldr *tag_bldr,
+                         TagGroupSet *tag_group_cache);
   void deleteFilterTags();
   void deleteFilterTagGroups();
   void deleteFilterClkInfos();
@@ -597,8 +609,8 @@ protected:
   // Arrivals at start points have been initialized.
   bool arrivals_seeded_{false};
   // Vertices with invalid arrival times to update and search from.
-  VertexSet invalid_arrivals_;
-  std::mutex invalid_arrivals_lock_;
+  // OpenROAD fork: lazy-indexed invalid vertex queue.
+  InvalidVertexQueue *invalid_arrivals_;
   BfsFwdIterator *arrival_iter_;
   ArrivalVisitor *arrival_visitor_;
 
@@ -607,7 +619,8 @@ protected:
   // Requireds have been seeded by searching arrivals to all endpoints.
   bool requireds_seeded_{false};
   // Vertices with invalid required times to update and search from.
-  VertexSet invalid_requireds_;
+  // OpenROAD fork: lazy-indexed invalid vertex queue.
+  InvalidVertexQueue *invalid_requireds_;
   BfsBkwdIterator *required_iter_;
 
   bool tns_exists_{false};
@@ -625,6 +638,9 @@ protected:
   // Use pointer to clk_info set so Tag.hh does not need to be included.
   ClkInfoSet *clk_info_set_;
   std::mutex clk_info_lock_;
+  // A clock info that refers to a filter was made since the last
+  // deleteFilterClkInfos, which otherwise has nothing to look for.
+  bool made_filter_clk_info_{false};
 
   // Entries in tags_ may be missing where previous filter tags were deleted.
   TagIndex tag_capacity_{128};
@@ -633,17 +649,38 @@ protected:
   TagSet *tag_set_;
   std::vector<Tag **> tags_prev_;
   TagIndex tag_next_{0};
+  // OpenROAD fork: tag_next_ recorded after the last full arrival search.
+  TagIndex full_search_tag_next_{0};
   std::mutex tag_lock_;
 
   // Capacity of tag_groups_.
   TagGroupIndex tag_group_capacity_;
   std::atomic<TagGroup **> tag_groups_;
-  TagGroupSet *tag_group_set_;
+  // The tag groups by hash, in shards that each have a lock of their own,
+  // so that threads finding or making different tag groups do not wait on
+  // each other.
+  struct TagGroupShard
+  {
+    TagGroupSet *tag_groups;
+    std::mutex lock;
+  };
+  static constexpr size_t tag_group_shard_count_ = 64;
+  std::array<TagGroupShard, tag_group_shard_count_> tag_group_shards_;
+  TagGroupShard &tagGroupShard(size_t hash);
+  const TagGroupShard &tagGroupShard(size_t hash) const;
+  void addTagGroup(TagGroup *tag_group);
   std::vector<TagGroup **> tag_groups_prev_;
   TagGroupIndex tag_group_next_{0};
   // Holes in tag_groups_ left by deleting filter tag groups.
   std::vector<TagIndex> tag_group_free_indices_;
+  // Guards tag_groups_, its growth, tag_group_next_ and the free indices;
+  // a shard's lock guards its set.
   std::mutex tag_group_lock_;
+  // Indices of the tag groups with a filter tag made, and the tags_ slots
+  // of the filter tags made, so that deleting a filter's leftovers visits
+  // them and not every tag group and tag.
+  std::vector<TagGroupIndex> filter_tag_groups_;
+  std::vector<TagIndex> filter_tags_;
 
   // Arrivals to queue on the next search pass.
   VertexSet pending_arrivals_;
@@ -800,14 +837,21 @@ protected:
                                    bool is_clk);
   bool hasPendingLoopPaths(Edge *edge) const;
 
-  bool always_to_endpoints_;
-  bool always_save_prev_paths_;
-  bool clks_only_;
-  TagGroupBldr *tag_bldr_;
-  TagGroupBldr *tag_bldr_no_crpr_;
-  SearchPred *search_adj_;
-  bool crpr_active_;
-  bool has_fanin_one_;
+  bool always_to_endpoints_{false};
+  bool always_save_prev_paths_{false};
+  bool clks_only_{false};
+  TagGroupBldr *tag_bldr_{nullptr};
+  TagGroupBldr *tag_bldr_no_crpr_{nullptr};
+  // Tag groups this thread has found, so that it takes tag_group_lock_
+  // only for a group it has not seen. Copies made for a parallel visit
+  // have one; tag groups are not deleted while they live.
+  TagGroupSet *tag_group_cache_{nullptr};
+  // Vertices with a filter tag this thread set arrivals on, added to
+  // Search's filtered arrivals when the copy is deleted, after the visit.
+  VertexSeq *filtered_arrivals_{nullptr};
+  SearchPred *search_adj_{nullptr};
+  bool crpr_active_{false};
+  bool has_fanin_one_{false};
 };
 
 class RequiredCmp

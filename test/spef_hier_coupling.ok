@@ -1,0 +1,105 @@
+--- default read_spef ---
+Net n1
+ Pin capacitance: 0.8752-0.9747
+ Wire capacitance: 3.5000
+ Total capacitance: 4.3752-4.4747
+ Number of drivers: 1
+ Number of loads: 1
+ Number of pins: 2
+
+Driver pins
+ u1/Z output (BUF_X1)
+
+Load pins
+ m/u2/A input (BUF_X1) 0.8752-0.9747
+
+Hierarchical pins
+ m/a input
+
+Net out
+ Pin capacitance: 0.0000
+ Wire capacitance: 1.5000
+ Total capacitance: 1.5000
+ Number of drivers: 1
+ Number of loads: 1
+ Number of pins: 2
+
+Driver pins
+ m/u2/Z output (BUF_X1)
+
+Load pins
+ out output port
+
+Hierarchical pins
+ m/y output
+
+--- keep_capacitive_coupling ---
+Net n1
+ Pin capacitance: 0.8752-0.9747
+ Wire capacitance: 3.5000
+ Total capacitance: 4.3752-4.4747
+ Number of drivers: 1
+ Number of loads: 1
+ Number of pins: 2
+
+Driver pins
+ u1/Z output (BUF_X1)
+
+Load pins
+ m/u2/A input (BUF_X1) 0.8752-0.9747
+
+Hierarchical pins
+ m/a input
+
+Net out
+ Pin capacitance: 0.0000
+ Wire capacitance: 1.5000
+ Total capacitance: 1.5000
+ Number of drivers: 1
+ Number of loads: 1
+ Number of pins: 2
+
+Driver pins
+ m/u2/Z output (BUF_X1)
+
+Load pins
+ out output port
+
+Hierarchical pins
+ m/y output
+
+--- reduce ---
+Net n1
+ Pin capacitance: 0.8752-0.9747
+ Wire capacitance: 3.5000
+ Total capacitance: 4.3752-4.4747
+ Number of drivers: 1
+ Number of loads: 1
+ Number of pins: 2
+
+Driver pins
+ u1/Z output (BUF_X1)
+
+Load pins
+ m/u2/A input (BUF_X1) 0.8752-0.9747
+
+Hierarchical pins
+ m/a input
+
+Net out
+ Pin capacitance: 0.0000
+ Wire capacitance: 1.5000
+ Total capacitance: 1.5000
+ Number of drivers: 1
+ Number of loads: 1
+ Number of pins: 2
+
+Driver pins
+ m/u2/Z output (BUF_X1)
+
+Load pins
+ out output port
+
+Hierarchical pins
+ m/y output
+

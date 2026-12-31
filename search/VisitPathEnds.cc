@@ -213,7 +213,7 @@ VisitPathEnds::visitCheckEnd(const Pin *pin,
                          && exception->isPathDelay()
                          && (src_clk == nullptr
                              || sdc->sameClockGroup(src_clk, tgt_clk))) {
-                  PathDelay *path_delay = dynamic_cast<PathDelay*>(exception);
+                  PathDelay *path_delay = static_cast<PathDelay*>(exception);
                   if (network_->isLatchData(pin)
                       && check_role == TimingRole::setup()) {
                     PathEndLatchCheck path_end(path, check_arc, edge,
@@ -269,7 +269,7 @@ VisitPathEnds::visitCheckEndUnclked(const Pin *pin,
           // False paths and path delays override multicycle paths.
           if (exception
               && exception->isPathDelay()) {
-            PathDelay *path_delay = dynamic_cast<PathDelay*>(exception);
+            PathDelay *path_delay = static_cast<PathDelay*>(exception);
             PathEndPathDelay path_end(path_delay, path, nullptr,
                                       check_arc, edge, this);
             visitor->visit(&path_end);
@@ -369,7 +369,7 @@ VisitPathEnds::visitOutputDelayEnd1(OutputDelay *output_delay,
   const Sdc *sdc = path->sdc(this);
   if (exception
       && exception->isPathDelay()) {
-    PathDelay *path_delay = dynamic_cast<PathDelay*>(exception);
+    PathDelay *path_delay = static_cast<PathDelay*>(exception);
     PathEndPathDelay path_end(path_delay, path, output_delay, this);
     visitor->visit(&path_end);
     is_constrained = true;

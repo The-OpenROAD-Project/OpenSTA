@@ -71,8 +71,8 @@ RiseFallMinMax::setValue(const RiseFallBoth *rf,
                          const MinMaxAll *min_max,
                          float value)
 {
-  for (auto rf_index : rf->rangeIndex()) {
-    for (auto mm_index : min_max->rangeIndex()) {
+  for (size_t rf_index : rf->rangeIndex()) {
+    for (size_t mm_index : min_max->rangeIndex()) {
       values_[rf_index][mm_index] = value;
       exists_[rf_index][mm_index] = true;
     }
@@ -83,8 +83,8 @@ void
 RiseFallMinMax::removeValue(const RiseFallBoth *rf,
                             const MinMax *min_max)
 {
-  int mm_index = min_max->index();
-  for (auto rf_index : rf->rangeIndex())
+  size_t mm_index = min_max->index();
+  for (size_t rf_index : rf->rangeIndex())
     exists_[rf_index][mm_index] = false;
 }
 
@@ -92,7 +92,7 @@ void
 RiseFallMinMax::removeValue(const RiseFallBoth *rf, 
                             const MinMaxAll *min_max)
 {
-  for (auto mm : min_max->range())
+  for (const MinMax *mm : min_max->range())
     removeValue(rf, mm);
 }
 
@@ -101,9 +101,9 @@ RiseFallMinMax::mergeValue(const RiseFallBoth *rf,
                            const MinMaxAll *min_max,
                            float value)
 {
-  for (auto rf_index : rf->rangeIndex()) {
-    for (auto mm : min_max->range()) {
-      int mm_index = mm->index();
+  for (size_t rf_index : rf->rangeIndex()) {
+    for (const MinMax *mm : min_max->range()) {
+      size_t mm_index = mm->index();
       if (!exists_[rf_index][mm_index]
           || mm->compare(value, values_[rf_index][mm_index])) {
         values_[rf_index][mm_index] = value;
@@ -132,8 +132,8 @@ RiseFallMinMax::setValue(const RiseFallBoth *rf,
                          const MinMax *min_max,
                          float value)
 {
-  int mm_index = min_max->index();
-  for (auto rf_index : rf->rangeIndex()) {
+  size_t mm_index = min_max->index();
+  for (size_t rf_index : rf->rangeIndex()) {
     values_[rf_index][mm_index] = value;
     exists_[rf_index][mm_index] = true;
   }
@@ -144,8 +144,8 @@ RiseFallMinMax::setValue(const RiseFall *rf,
                          const MinMax *min_max,
                          float value)
 {
-  int rf_index = rf->index();
-  int mm_index = min_max->index();
+  size_t rf_index = rf->index();
+  size_t mm_index = min_max->index();
   values_[rf_index][mm_index] = value;
   exists_[rf_index][mm_index] = true;
 }
@@ -242,7 +242,7 @@ RiseFallMinMax::mergeWith(RiseFallMinMax *rfmm)
 {
   for (const MinMax *min_max : MinMax::range()) {
     int mm_index = min_max->index();
-    for (int rf_index : RiseFall::rangeIndex()) {
+    for (size_t rf_index : RiseFall::rangeIndex()) {
       bool exists1 = exists_[rf_index][mm_index];
       bool exists2 = rfmm->exists_[rf_index][mm_index];
       if (exists1 && exists2) {

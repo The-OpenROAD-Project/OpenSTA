@@ -19,13 +19,13 @@ source ../../test/helpers.tcl
 ############################################################
 read_liberty ../../test/sky130hd/sky130hd_tt.lib
 
-read_verilog ../../examples/gcd_sky130hd.v
+read_verilog ../../examples/gcd_sky130hd.v.gz
 link_design gcd
 
 source ../../examples/gcd_sky130hd.sdc
 
 # Build timing graph
-report_checks -endpoint_count 1
+report_checks -endpoint_path_count 1
 
 ############################################################
 # Instance and net counts (exercises leafInstanceCount, etc.)
@@ -155,15 +155,15 @@ $lib_iter finish
 # Connected pin traversal via timing paths
 ############################################################
 puts "--- timing path traversal ---"
-report_checks -from [get_ports clk] -endpoint_count 3
+report_checks -from [get_ports clk] -endpoint_path_count 3
 
-report_checks -from [get_ports reset] -endpoint_count 3
+report_checks -from [get_ports reset] -endpoint_path_count 3
 
-report_checks -from [get_ports req_val] -endpoint_count 3
+report_checks -from [get_ports req_val] -endpoint_path_count 3
 
-report_checks -to [get_ports resp_val] -endpoint_count 3
+report_checks -to [get_ports resp_val] -endpoint_path_count 3
 
-report_checks -to [get_ports resp_rdy] -endpoint_count 3
+report_checks -to [get_ports resp_rdy] -endpoint_path_count 3
 
 # Path from specific inputs to outputs
 foreach in_port {req_val reset req_rdy} {

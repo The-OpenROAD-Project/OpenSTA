@@ -65,8 +65,6 @@ protected:
 
     // Read Nangate45 liberty file
     lib_ = sta_->readLiberty("test/nangate45/Nangate45_typ.lib",
-                             sta_->cmdScene(),
-                             MinMaxAll::min(),
                              false);
   }
 
@@ -135,8 +133,7 @@ static void writeLibContent(const char *content, const std::string &path) {
 static void writeAndReadLib(Sta *sta, const char *content, const char *path = nullptr) {
   std::string tmp_path = path ? std::string(path) : makeUniqueTmpPath();
   writeLibContent(content, tmp_path);
-  LibertyLibrary *lib = sta->readLiberty(tmp_path.c_str(), sta->cmdScene(),
-                                          MinMaxAll::min(), false);
+  LibertyLibrary *lib = sta->readLiberty(tmp_path.c_str(), false);
   EXPECT_NE(lib, nullptr);
   EXPECT_EQ(remove(tmp_path.c_str()), 0);
 }
@@ -145,8 +142,7 @@ static void writeAndReadLib(Sta *sta, const char *content, const char *path = nu
 static LibertyLibrary *writeAndReadLibReturn(Sta *sta, const char *content, const char *path = nullptr) {
   std::string tmp_path = path ? std::string(path) : makeUniqueTmpPath();
   writeLibContent(content, tmp_path);
-  LibertyLibrary *lib = sta->readLiberty(tmp_path.c_str(), sta->cmdScene(),
-                                          MinMaxAll::min(), false);
+  LibertyLibrary *lib = sta->readLiberty(tmp_path.c_str(), false);
   EXPECT_EQ(remove(tmp_path.c_str()), 0);
   return lib;
 }
@@ -1113,7 +1109,24 @@ library(test_r9_27) {
   }
 }
 )";
-  writeAndReadLib(sta_, content);
+  LibertyLibrary *lib = writeAndReadLibReturn(sta_, content);
+  ASSERT_NE(lib, nullptr);
+  LibertyCell *cell = lib->findLibertyCell("POCV2");
+  ASSERT_NE(cell, nullptr);
+  int setup_arc_count = 0;
+  for (TimingArcSet *arc_set : cell->timingArcSets()) {
+    if (arc_set->role() != TimingRole::setup())
+      continue;
+    for (TimingArc *arc : arc_set->arcs()) {
+      auto *model = dynamic_cast<const CheckTableModel*>(arc->model());
+      ASSERT_NE(model, nullptr);
+      const TableModels *check_models = model->checkModels();
+      EXPECT_NE(check_models->sigma(EarlyLate::early()), nullptr);
+      EXPECT_NE(check_models->sigma(EarlyLate::late()), nullptr);
+      setup_arc_count++;
+    }
+  }
+  EXPECT_GT(setup_arc_count, 0);
 
   }() ));
 }
@@ -3682,8 +3695,7 @@ library(test_r11_latch) {
   // Read with infer_latches = true
   std::string tmp_path = makeUniqueTmpPath();
   writeLibContent(content, tmp_path);
-  LibertyLibrary *lib = sta_->readLiberty(tmp_path.c_str(), sta_->cmdScene(),
-                                           MinMaxAll::min(), true);  // infer_latches=true
+  LibertyLibrary *lib = sta_->readLiberty(tmp_path.c_str(), true);  // infer_latches=true
   EXPECT_NE(lib, nullptr);
   if (lib) {
     LibertyCell *cell = lib->findLibertyCell("LATCH1");
@@ -3874,8 +3886,7 @@ TEST_F(StaLibertyTest, LibertyInclude) {
   fprintf(fm, "}\n");
   fclose(fm);
 
-  LibertyLibrary *lib = sta_->readLiberty(main_path.c_str(), sta_->cmdScene(),
-                                           MinMaxAll::min(), false);
+  LibertyLibrary *lib = sta_->readLiberty(main_path.c_str(), false);
   EXPECT_NE(lib, nullptr);
   if (lib) {
     LibertyCell *cell = lib->findLibertyCell("INC1");

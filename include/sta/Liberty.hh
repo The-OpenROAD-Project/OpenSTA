@@ -45,6 +45,7 @@
 #include "InternalPower.hh"
 #include "LeakagePower.hh"
 #include "LibertyClass.hh"
+#include "SdcClass.hh"
 
 namespace sta {
 
@@ -69,7 +70,7 @@ class DriverWaveform;
 class ModeValueDef
 {
 public:
-  ModeValueDef(std::string_view value);
+  explicit ModeValueDef(std::string_view value);
   ModeValueDef(ModeValueDef &&other) noexcept;
   ~ModeValueDef();
   const std::string &value() const { return value_; }
@@ -207,6 +208,7 @@ public:
   LibertyLibrary(std::string_view name,
                  std::string_view filename);
   ~LibertyLibrary() override;
+  bool hasCcsModels() const;
   LibertyCell *findLibertyCell(std::string_view name) const;
   LibertyCellSeq findLibertyCellsMatching(PatternMatch *pattern);
   // Liberty cells that are buffers.
@@ -367,7 +369,6 @@ public:
                      // Return value.
                      float &voltage,
                      bool &exists) const;
-
   // Make scaled cell.  Call LibertyCell::addScaledCell after it is complete.
   LibertyCell *makeScaledCell(std::string_view name,
                               std::string_view filename);
@@ -486,6 +487,7 @@ public:
   ModeDef *makeModeDef(std::string_view name);
   const ModeDef *findModeDef(std::string_view name) const;
 
+  bool hasCcsModels() const;
   float area() const { return area_; }
   void setArea(float area);
   bool dontUse() const { return dont_use_; }
@@ -542,6 +544,8 @@ public:
   const SequentialSeq &sequentials() const { return sequentials_; }
   // Find the sequential with the output connected to an (internal) port.
   Sequential *outputPortSequential(LibertyPort *port);
+  // Liberty-defined generated clocks.
+  const LibertyGenClkSeq &libertyGenClks() const { return liberty_gen_clks_; }
   const Statetable *statetable() const { return statetable_; }
 
   // Find bus declaration local to this cell.
@@ -570,6 +574,15 @@ public:
   OcvDerate *findOcvDerate(std::string_view derate_name);
 
   // Build helpers.
+  void makeLibertyGenClk(const char *name,
+                         const char *clock_pin,
+                         const char *master_pin,
+                         int divided_by,
+                         int multiplied_by,
+                         float duty_cycle,
+                         bool invert,
+                         IntSeq *edges,
+                         FloatSeq *edge_shifts);
   void makeSequential(int size,
                       bool is_register,
                       FuncExpr *clk,
@@ -685,6 +698,7 @@ protected:
   LeakagePowerSeq leakage_powers_;
   SequentialSeq sequentials_;
   PortToSequentialMap port_to_seq_map_;
+  LibertyGenClkSeq liberty_gen_clks_;
   Statetable *statetable_{nullptr};
   BusDclMap bus_dcls_;
   ModeDefMap mode_defs_;
@@ -839,6 +853,8 @@ public:
   void setIsClockGateClock(bool is_clk_gate_clk);
   bool isClockGateEnable() const { return is_clk_gate_enable_; }
   void setIsClockGateEnable(bool is_clk_gate_enable);
+  bool isClockGateTest() const { return is_clk_gate_test_; }
+  void setIsClockGateTest(bool is_clk_gate_test);
   bool isClockGateOut() const { return is_clk_gate_out_; }
   void setIsClockGateOut(bool is_clk_gate_out);
   bool isPllFeedback() const { return is_pll_feedback_; }
@@ -964,6 +980,7 @@ protected:
   bool is_check_clk_:1 {false};
   bool is_clk_gate_clk_:1 {false};
   bool is_clk_gate_enable_:1 {false};
+  bool is_clk_gate_test_:1 {false};
   bool is_clk_gate_out_:1 {false};
   bool is_pll_feedback_:1 {false};
   bool isolation_cell_data_:1 {false};
@@ -1018,7 +1035,7 @@ protected:
 class OperatingConditions : public Pvt
 {
 public:
-  OperatingConditions(std::string_view name);
+  explicit OperatingConditions(std::string_view name);
   const std::string &name() const { return name_; }
   WireloadTree wireloadTree() const { return wire_load_tree_; }
   void setWireloadTree(WireloadTree tree);
@@ -1031,7 +1048,7 @@ protected:
 class ScaleFactors
 {
 public:
-  ScaleFactors(std::string_view name);
+  explicit ScaleFactors(std::string_view name);
   const std::string &name() const { return name_; }
   float scale(ScaleFactorType type,
               ScaleFactorPvt pvt,
@@ -1075,7 +1092,7 @@ protected:
 class ModeDef
 {
 public:
-  ModeDef(std::string_view name);
+  explicit ModeDef(std::string_view name);
   const std::string &name() const { return name_; }
   ModeValueDef *defineValue(std::string_view value);
   const ModeValueDef *findValueDef(std::string_view value) const;
@@ -1092,7 +1109,7 @@ private:
 class TableTemplate
 {
 public:
-  TableTemplate(std::string_view name);
+  explicit TableTemplate(std::string_view name);
   TableTemplate(std::string_view name,
                 TableTemplateType type);
   TableTemplate(std::string_view name,
@@ -1131,7 +1148,7 @@ public:
 class OcvDerate
 {
 public:
-  OcvDerate(std::string_view name);
+  explicit OcvDerate(std::string_view name);
   const std::string &name() const { return name_; }
   const Table *derateTable(const RiseFall *rf,
                            const EarlyLate *early_late,

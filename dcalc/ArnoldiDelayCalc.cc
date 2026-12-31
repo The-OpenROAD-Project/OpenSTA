@@ -239,12 +239,12 @@ private:
                  double *c_y1);
 
   rcmodel *rcmodel_{nullptr};
-  int _pinNmax;
-  double *_delayV;
-  double *_slewV;
-  int pin_n_;
-  ArnoldiReduce *reduce_;
-  delay_work *delay_work_;
+  int _pinNmax{0};
+  double *_delayV{nullptr};
+  double *_slewV{nullptr};
+  int pin_n_{0};
+  ArnoldiReduce *reduce_{nullptr};
+  delay_work *delay_work_{nullptr};
 };
 
 ArcDelayCalc *
@@ -462,18 +462,16 @@ ArnoldiDelayCalc::gateDelaySlew(const LibertyCell *drvr_cell,
     dcalc_result.setGateDelay(_delayV[0]);
     dcalc_result.setDrvrSlew(_slewV[0]);
 
-    if (rcmodel_) {
-      for (int i = 0; i < rcmodel_->n; i++) {
-        const Pin *load_pin = rcmodel_->pinV[i];
-        auto load_idx_itr = load_pin_index_map.find(load_pin);
-        if (load_idx_itr != load_pin_index_map.end()) {
-          size_t load_idx = load_idx_itr->second;
-          double wire_delay = _delayV[i] - _delayV[0];
-          double load_slew = _slewV[i];
-          thresholdAdjust(load_pin, drvr_library, rf, wire_delay, load_slew);
-          dcalc_result.setWireDelay(load_idx, wire_delay);
-          dcalc_result.setLoadSlew(load_idx, load_slew);
-        }
+    for (int i = 0; i < rcmodel_->n; i++) {
+      const Pin *load_pin = rcmodel_->pinV[i];
+      auto load_idx_itr = load_pin_index_map.find(load_pin);
+      if (load_idx_itr != load_pin_index_map.end()) {
+        size_t load_idx = load_idx_itr->second;
+        double wire_delay = _delayV[i] - _delayV[0];
+        double load_slew = _slewV[i];
+        thresholdAdjust(load_pin, drvr_library, rf, wire_delay, load_slew);
+        dcalc_result.setWireDelay(load_idx, wire_delay);
+        dcalc_result.setLoadSlew(load_idx, load_slew);
       }
     }
   }
@@ -604,8 +602,7 @@ ArnoldiDelayCalc::delay_work_set_thresholds(delay_work *D,
     D->c->vhi = hi;
     D->c->vmid = mid;
     D->c->vlg = log(hi/lo);
-    ra_calc_c(lo,hi,
-              &(D->c->smin), &(D->c->x1),&(D->c->y1));
+    ra_calc_c(lo,hi, &D->c->smin, &D->c->x1, &D->c->y1);
   }
   D->lo_thresh = D->c->vlo;
   D->hi_thresh = D->c->vhi;
@@ -1276,11 +1273,11 @@ ArnoldiDelayCalc::ra_solve_for_s(delay_work *D,
   // solve f(x,y)=0 with f = x*(ptlo(y/x)-pthi(y/x))-(vhi-vlo)
   // (x=0,y=1)
   // (x=x1,y=y1)  c->x1,y1
-  // (x=x2,y=y2)  x2=(vhi-vlo)/log(vhi/vlo)  y2=(c->smin)*x2
+  // (x=x2,y=y2)  x2=(vhi-vlo)/log(vhi/vlo)  y2=c->smin*x2
   double x1 = c->x1;
   double y1 = c->y1;
   double x2 = (vhi-vlo)/c->vlg;
-  double y2 = (c->smin)*x2;
+  double y2 = c->smin*x2;
   double ptlo,dlo;
   double pthi,dhi;
   double f,df,x,y;

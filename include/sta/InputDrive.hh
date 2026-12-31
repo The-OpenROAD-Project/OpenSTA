@@ -74,6 +74,7 @@ public:
                             const MinMax *min_max) const;
   bool hasDriveCell(const RiseFall *rf,
                     const MinMax *min_max) const;
+  bool hasDriveCell() const;
   // True if rise/fall/min/max drive cells are equal.
   bool driveCellsEqual() const;
   void slew(const RiseFall *rf,

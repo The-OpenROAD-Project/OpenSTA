@@ -247,10 +247,10 @@ report_checks -format full_clock
 
 report_checks -unconstrained
 
-report_checks -group_count 3
+report_checks -group_path_count 3
 
-report_checks -endpoint_count 5
+report_checks -endpoint_path_count 5
 
 report_checks -sort_by_slack
 
-report_checks -endpoint_count 3 -path_delay min
+report_checks -endpoint_path_count 3 -path_delay min

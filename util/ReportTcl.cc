@@ -126,8 +126,10 @@ ReportTcl::~ReportTcl()
 {
   tcl_encap_stdout_ = nullptr;
   tcl_encap_stderr_ = nullptr;
-  Tcl_UnstackChannel(interp_, tcl_stdout_);
-  Tcl_UnstackChannel(interp_, tcl_stderr_);
+  if (tcl_stdout_)
+    Tcl_UnstackChannel(interp_, tcl_stdout_);
+  if (tcl_stderr_)
+    Tcl_UnstackChannel(interp_, tcl_stderr_);
 }
 
 void
@@ -136,23 +138,29 @@ ReportTcl::setTclInterp(Tcl_Interp *interp)
   interp_ = interp;
   tcl_stdout_ = Tcl_GetStdChannel(TCL_STDOUT);
   tcl_stderr_ = Tcl_GetStdChannel(TCL_STDERR);
-  tcl_encap_stdout_ = Tcl_StackChannel(interp,
-                                       &tcl_encap_type_stdout,
-                                       this,
-                                       TCL_WRITABLE,
-                                       tcl_stdout_);
-  tcl_encap_stderr_ = Tcl_StackChannel(interp,
-                                       &tcl_encap_type_stdout,
-                                       this,
-                                       TCL_WRITABLE,
-                                       tcl_stderr_);
+  // Tcl_GetStdChannel returns null when the process has no such channel.
+  if (tcl_stdout_)
+    tcl_encap_stdout_ = Tcl_StackChannel(interp,
+                                         &tcl_encap_type_stdout,
+                                         this,
+                                         TCL_WRITABLE,
+                                         tcl_stdout_);
+  if (tcl_stderr_)
+    tcl_encap_stderr_ = Tcl_StackChannel(interp,
+                                         &tcl_encap_type_stdout,
+                                         this,
+                                         TCL_WRITABLE,
+                                         tcl_stderr_);
 }
 
 size_t
 ReportTcl::printConsole(const char *buffer,
                         size_t length)
 {
-  return printTcl(tcl_stdout_, buffer, length);
+  if (tcl_stdout_)
+    return printTcl(tcl_stdout_, buffer, length);
+  else
+    return Report::printConsole(buffer, length);
 }
 
 size_t

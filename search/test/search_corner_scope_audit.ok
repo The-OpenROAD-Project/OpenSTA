@@ -11,7 +11,6 @@ corner-neutral commands:
   current_design
   current_instance
   define_analysis_corner
-  define_corners
   define_property
   define_scene
   delete_from_list
@@ -47,7 +46,6 @@ corner-neutral commands:
   make_net
   make_port
   read_liberty
-  read_power_activities
   read_saif
   read_sdc
   read_sdf
@@ -97,6 +95,7 @@ corner-neutral commands:
   set_hierarchy_separator
   set_mode
   set_power_activity
+  set_power_activity_mode
   set_property
   set_scene
   set_scene_analysis_corner
@@ -104,7 +103,11 @@ corner-neutral commands:
   show_copying
   show_splash
   show_warranty
+  simulate_power_activity
   suppress_msg
+  unset_assigned_check
+  unset_assigned_delay
+  unset_assigned_slew
   unset_cmd_analysis_corner
   unset_disable_clock_gating_check
   unset_disable_inferred_clock_gating

@@ -26,14 +26,14 @@ report_checks -path_delay max > /dev/null
 puts "--- report_annotated_delay ---"
 report_annotated_delay
 
-puts "--- report_annotated_delay -list_annotated ---"
-report_annotated_delay -list_annotated
+puts "--- report_annotated_delay -report_annotated ---"
+report_annotated_delay -report_annotated
 
-puts "--- report_annotated_delay -list_not_annotated ---"
-report_annotated_delay -list_not_annotated
+puts "--- report_annotated_delay -report_unannotated ---"
+report_annotated_delay -report_unannotated
 
-puts "--- report_annotated_delay -list_not_annotated -max_lines 5 ---"
-report_annotated_delay -list_not_annotated -max_lines 5
+puts "--- report_annotated_delay -report_unannotated -max_lines 5 ---"
+report_annotated_delay -report_unannotated -max_lines 5
 
 puts "--- report_annotated_delay -constant_arcs ---"
 report_annotated_delay -constant_arcs
@@ -53,11 +53,11 @@ report_annotated_check -hold
 puts "--- report_annotated_check -setup -hold ---"
 report_annotated_check -setup -hold
 
-puts "--- report_annotated_check -list_annotated ---"
-report_annotated_check -list_annotated
+puts "--- report_annotated_check -report_annotated ---"
+report_annotated_check -report_annotated
 
-puts "--- report_annotated_check -list_not_annotated ---"
-report_annotated_check -list_not_annotated
+puts "--- report_annotated_check -report_unannotated ---"
+report_annotated_check -report_unannotated
 
 puts "--- report_annotated_check -recovery ---"
 report_annotated_check -recovery
@@ -144,10 +144,10 @@ read_sdf $sdf1
 report_checks -path_delay max
 
 puts "--- report_annotated_delay after read_sdf ---"
-report_annotated_delay -list_annotated
+report_annotated_delay -report_annotated
 
 puts "--- report_annotated_check after read_sdf ---"
-report_annotated_check -list_annotated -setup -hold
+report_annotated_check -report_annotated -setup -hold
 
 ############################################################
 # remove delay/slew annotations

@@ -157,7 +157,6 @@ and1/ZN max rise slack: 8.831884
 inv2/ZN min fall slack: 1.130790
 === PATH QUERY ===
 --- find_timing_paths and path details ---
-Warning 502: search_fanin_fanout_deep.tcl line 1, find_timing_paths -endpoint_count is deprecated. Use -endpoint_path_count instead.
 Found 10 paths
   endpoint: out1
     slack: 7.899713772019368e-9

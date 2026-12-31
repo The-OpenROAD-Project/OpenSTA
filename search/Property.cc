@@ -691,7 +691,7 @@ Properties::getProperty(const Cell *cell,
     std::string lib_name(network->name(lib));
     std::string cell_name(network->name(cell));
     std::string full_name = lib_name + network->pathDivider() + cell_name;
-    return PropertyValue(full_name);
+    return PropertyValue(std::move(full_name));
   }
   else if (property == "library")
     return PropertyValue(network->library(cell));
@@ -724,7 +724,7 @@ Properties::getProperty(const LibertyCell *cell,
     std::string lib_name = lib->name();
     const std::string& cell_name = cell->name();
     std::string full_name = lib_name + network->pathDivider() + cell_name;
-    return PropertyValue(full_name);
+    return PropertyValue(std::move(full_name));
   }
   else if (property == "filename")
     return PropertyValue(cell->filename());
@@ -980,7 +980,7 @@ Properties::getProperty(const Pin *pin,
     return PropertyValue(network->isTopLevelPort(pin));
   else if (property == "is_clock") {
     const LibertyPort *port = network->libertyPort(pin);
-    return PropertyValue(port->isClock());
+    return PropertyValue(port && port->isClock());
   }
   else if (property == "is_register_clock") {
     const LibertyPort *port = network->libertyPort(pin);
@@ -1002,6 +1002,10 @@ Properties::getProperty(const Pin *pin,
     return PropertyValue(&activity);
   }
 
+  else if (property == "arrival_max")
+    return pinArrival(pin, RiseFallBoth::riseFall(), MinMax::max());
+  else if (property == "arrival_min")
+    return pinArrival(pin, RiseFallBoth::riseFall(), MinMax::min());
   else if (property == "arrival_max_rise")
     return pinArrival(pin, RiseFallBoth::rise(), MinMax::max());
   else if (property == "arrival_max_fall")
@@ -1072,20 +1076,12 @@ Properties::pinSlew(const Pin *pin,
                     const MinMax *min_max)
 {
   Graph *graph = sta_->ensureGraph();
-  Vertex *vertex, *bidirect_drvr_vertex;
-  graph->pinVertices(pin, vertex, bidirect_drvr_vertex);
   Slew slew = min_max->initValue();
-  if (vertex) {
+  graph->verticesApply(pin, [this, rf, min_max, &slew] (Vertex *vertex) {
     Slew vertex_slew = sta_->slew(vertex, rf, sta_->scenes(), min_max);
     if (delayGreater(vertex_slew, slew, min_max, sta_))
       slew = vertex_slew;
-  }
-  if (bidirect_drvr_vertex) {
-    Slew vertex_slew = sta_->slew(bidirect_drvr_vertex, rf,
-                                  sta_->scenes(), min_max);
-    if (delayGreater(vertex_slew, slew, min_max, sta_))
-      slew = vertex_slew;
-  }
+  });
   return delayPropertyValue(slew);
 }
 
@@ -1119,7 +1115,7 @@ Properties::getProperty(Edge *edge,
 {
   if (property == "full_name") {
     std::string full_name = edge->to_string(sta_);
-    return PropertyValue(full_name);
+    return PropertyValue(std::move(full_name));
   }
   if (property == "delay_min_fall")
     return edgeDelay(edge, RiseFall::fall(), MinMax::min());
@@ -1173,14 +1169,14 @@ Properties::getProperty(TimingArcSet *arc_set,
   if (property == "name"
       || property == "full_name") {
     if (arc_set->isWire())
-      return PropertyValue("wire");
+      return PropertyValue(std::string("wire"));
     else {
       std::string name = sta::format("{} {} -> {} {}",
                                      arc_set->libertyCell()->name(),
                                      arc_set->from()->name(),
                                      arc_set->to()->name(),
                                      arc_set->role()->to_string());
-      return PropertyValue(name);
+      return PropertyValue(std::move(name));
     }
   }
   else
@@ -1562,8 +1558,9 @@ Properties::setProperty(const void *object,
   if (type_iter == prop_types_.end())
     sta_->report()->error(2211, "{} property '{}' is not defined.",
                           object_type, property);
-  prop_values_[PropertyKey(object, property)] =
-    coercePropertyValue(type_iter->second, value);
+  else
+    prop_values_[PropertyKey(object, property)] =
+      coercePropertyValue(type_iter->second, value);
 }
 
 std::string
@@ -1608,6 +1605,16 @@ void
 Properties::clearUserPropertyValues()
 {
   prop_values_.clear();
+}
+
+void
+Properties::deleteUserPropertyValues(const void *object)
+{
+  auto first = prop_values_.lower_bound(PropertyKey(object, ""));
+  auto last = first;
+  while (last != prop_values_.end() && last->first.object() == object)
+    last++;
+  prop_values_.erase(first, last);
 }
 
 ////////////////////////////////////////////////////////////////

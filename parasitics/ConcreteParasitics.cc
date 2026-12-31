@@ -500,8 +500,8 @@ ConcreteParasiticNetwork::~ConcreteParasiticNetwork()
 }
 
 void
-ConcreteParasiticNetwork::init(const Net *net,
-                               bool includes_pin_caps)
+ConcreteParasiticNetwork::clear(const Net *net,
+                                bool includes_pin_caps)
 {
   net_ = net;
   includes_pin_caps_ = includes_pin_caps;
@@ -986,7 +986,7 @@ ConcreteParasitics::makePiElmore(const Pin *drvr_pin,
     MinMaxRiseFallParasitics &parasitics = itr->second;
     ConcreteParasitic *parasitic = parasitics[mm_rf_index];
     if (parasitic && parasitic->isPiElmore()) {
-      pi_elmore = dynamic_cast<ConcretePiElmore*>(parasitic);
+      pi_elmore = static_cast<ConcretePiElmore*>(parasitic);
       pi_elmore->setPiModel(c2, rpi, c1);
       pi_elmore->loads().clear();
     }
@@ -1101,8 +1101,8 @@ ConcreteParasitics::makePiPoleResidue(const Pin *drvr_pin,
   if (itr != drvr_parasitic_map_.end()) {
     MinMaxRiseFallParasitics &parasitics = itr->second;
     ConcreteParasitic *parasitic = parasitics[mm_rf_index];
-    if (parasitic && parasitic->isPoleResidue()) {
-      pi_pole_residue = dynamic_cast<ConcretePiPoleResidue*>(parasitic);
+    if (parasitic && parasitic->isPiPoleResidue()) {
+      pi_pole_residue = static_cast<ConcretePiPoleResidue*>(parasitic);
       pi_pole_residue->setPiModel(c2, rpi, c1);
       pi_pole_residue->loadResidues().clear();
     }
@@ -1194,19 +1194,17 @@ Parasitic *
 ConcreteParasitics::findParasiticNetwork(const Pin *pin)
 {
   if (!parasitic_network_map_.empty()) {
-    if (!parasitic_network_map_.empty()) {
-      // Only call findParasiticNet if parasitics exist.
-      const Net *net = findParasiticNet(pin);
+    // Only call findParasiticNet if parasitics exist.
+    const Net *net = findParasiticNet(pin);
 
-      if (!parasitic_network_map_.empty()) {
-        auto itr = parasitic_network_map_.find(net);
-        if (itr != parasitic_network_map_.end()) {
-          ConcreteParasiticNetwork &parasitic = itr->second;
-          if (parasitic.empty())
-            return nullptr;
-          else
-            return &parasitic;
-        }
+    if (!parasitic_network_map_.empty()) {
+      auto itr = parasitic_network_map_.find(net);
+      if (itr != parasitic_network_map_.end()) {
+        ConcreteParasiticNetwork &parasitic = itr->second;
+        if (parasitic.empty())
+          return nullptr;
+        else
+          return &parasitic;
       }
     }
   }
@@ -1223,9 +1221,18 @@ ConcreteParasitics::makeParasiticNetwork(const Net *net,
     parasitic = &parasitic_network_map_.try_emplace(net, network_).first->second;
   else
     parasitic = &itr->second;
-  parasitic->init(net, includes_pin_caps);
+  parasitic->clear(net, includes_pin_caps);
   ensureReducedParasitics(net);
   return parasitic;
+}
+
+void
+ConcreteParasitics::clearParasiticNetwork(Parasitic *parasitic,
+                                          bool includes_pin_caps)
+{
+  ConcreteParasiticNetwork *cparasitic =
+    static_cast<ConcreteParasiticNetwork*>(parasitic);
+  cparasitic->clear(cparasitic->net(), includes_pin_caps);
 }
 
 void
@@ -1234,7 +1241,7 @@ ConcreteParasitics::deleteParasiticNetwork(const Net *net)
   auto itr = parasitic_network_map_.find(net);
   if (itr != parasitic_network_map_.end()) {
     ConcreteParasiticNetwork &pararsitic = itr->second;
-    pararsitic.init(net, false);
+    pararsitic.clear(net, false);
   }
 }
 

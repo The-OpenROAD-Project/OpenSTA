@@ -53,7 +53,7 @@ proc_redirect read_sdc {
 
   check_argc_eq1 "read_sdc" $args
   set echo [info exists flags(-echo)]
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
 
   if { [info exists keys(-mode)] } {
     set mode_name $keys(-mode)
@@ -101,7 +101,7 @@ proc write_sdc { args } {
   }
   check_positive_integer "-digits" $digits
 
-  set filename [file nativename [lindex $args 0]]
+  set filename [file_tilde_expand [lindex $args 0]]
   set gzip [info exists flags(-gzip)]
   set no_timestamp [info exists flags(-no_timestamp)]
   set map_hpins [info exists flags(-map_hpins)]
@@ -468,7 +468,7 @@ proc get_cells { args } {
         if { [object_type $pattern] != "Instance" } {
           sta_error 326 "object '$pattern' is not an instance."
         }
-        set insts [concat $insts $pattern]
+        lappend insts $pattern
       } else {
         if { $divider != $hierarchy_separator } {
           regsub $divider $pattern $hierarchy_separator pattern
@@ -478,10 +478,10 @@ proc get_cells { args } {
         } else {
           set matches [find_instances_matching $pattern $regexp $nocase]
         }
-        if { $matches == {} && !$quiet} {
+        if { [llength $matches] == 0 && !$quiet} {
           sta_warn 349 "instance '$pattern' not found."
         }
-        set insts [concat $insts $matches]
+        lappend insts {*}$matches
       }
     }
   }
@@ -526,11 +526,11 @@ proc get_clocks { args } {
       if { [object_type $pattern] != "Clock" } {
         sta_error 327 "object '$pattern' is not an clock."
       }
-      set clocks [concat $clocks $pattern]
+      lappend clocks $pattern
     } else {
       set matches [find_clocks_matching $pattern $regexp $nocase]
-      if { $matches != {} } {
-        set clocks [concat $clocks $matches]
+      if { [llength $matches] != 0 } {
+        lappend clocks {*}$matches
       } else {
         if {![info exists flags(-quiet)]} {
           sta_warn 351 "clock '$pattern' not found."
@@ -602,7 +602,7 @@ proc get_lib_cells { args } {
         if { [object_type $pattern] != "LibertyCell" } {
           sta_error 328 "object '$pattern' is not a liberty cell."
         }
-        set cells [concat $cells $pattern]
+        lappend cells $pattern
       } else {
         if { ![regexp $cell_regexp $pattern ignore lib_name cell_pattern]} {
           set lib_name "*"
@@ -618,11 +618,11 @@ proc get_lib_cells { args } {
           foreach lib $libs {
             set matches [$lib find_liberty_cells_matching $cell_pattern \
                          $regexp $nocase]
-            if {$matches != {}} {
-              set cells [concat $cells $matches]
+            if {[llength $matches] != 0} {
+              lappend cells {*}$matches
             }
           }
-          if { $cells == {} } {
+          if { [llength $cells] == 0 } {
             if {!$quiet} {
               sta_warn 354 "cell '$cell_pattern' not found."
             }
@@ -702,7 +702,7 @@ proc get_lib_pins { args } {
         if { [object_type $pattern] != "LibertyPort" } {
           sta_error 329 "object '$pattern' is not a liberty pin."
         }
-        set ports [concat $ports $pattern]
+        lappend ports $pattern
       } else {
         # match library/cell/port
         set libs {}
@@ -795,11 +795,11 @@ proc get_libs { args } {
       if { [object_type $pattern] != "LibertyLibrary" } {
         sta_error 330 "object '$pattern' is not a liberty library."
       }
-      set libs [concat $libs $pattern]
+      lappend libs $pattern
     } else {
       set matches [find_liberty_libraries_matching $pattern $regexp $nocase]
-      if {$matches != {}} {
-        set libs [concat $libs $matches]
+      if {[llength $matches] != 0} {
+        lappend libs {*}$matches
       } else {
         if {![info exists flags(-quiet)]} {
           sta_warn 359 "library '$pattern' not found."
@@ -907,15 +907,15 @@ proc get_nets { args } {
         if { [object_type $pattern] != "Net" } {
           sta_error 331 "object '$pattern' is not a net."
         }
-        set nets [concat $nets $pattern]
+        lappend nets $pattern
       } else {
         if { $hierarchical } {
           set matches [find_nets_hier_matching $pattern $regexp $nocase]
         } else {
           set matches [find_nets_matching $pattern $regexp $nocase]
         }
-        set nets [concat $nets $matches]
-        if { $matches == {} && !$quiet } {
+        lappend nets {*}$matches
+        if { [llength $matches] == 0 && !$quiet } {
           sta_warn 361 "net '$pattern' not found."
         }
       }
@@ -1012,7 +1012,7 @@ proc get_pins { args } {
         if { [object_type $pattern] != "Pin" } {
           sta_error 332 "object '$pattern' is not a pin."
         }
-        set pins [concat $pins $pattern]
+        lappend pins $pattern
       } else {
         if { $hierarchical } {
           set matches [find_pins_hier_matching $pattern $regexp $nocase]
@@ -1025,7 +1025,7 @@ proc get_pins { args } {
             lappend pins $match
           }
         }
-        if { $matches == {} && !$quiet } {
+        if { [llength $matches] == 0 && !$quiet } {
           sta_warn 363 "pin '$pattern' not found."
         }
       }
@@ -1076,7 +1076,7 @@ proc get_ports { args } {
     }
     set nets [get_nets_arg "objects" $keys(-of_objects)]
     foreach net $nets {
-      set ports [concat $ports [$net ports]]
+      lappend ports {*}[$net ports]
     }
   } else {
     check_argc_eq0or1 "get_ports" $args
@@ -1085,11 +1085,11 @@ proc get_ports { args } {
         if { [object_type $pattern] != "Port" } {
           sta_error 333 "object '$pattern' is not a port."
         }
-        set ports [concat $ports $pattern]
+        lappend ports $pattern
       } else {
         set matches [find_ports_matching $pattern $regexp $nocase]
-        if { $matches != {} } {
-          set ports [concat $ports $matches]
+        if { [llength $matches] != 0 } {
+          lappend ports {*}$matches
         } else {
           if {![info exists flags(-quiet)]} {
             sta_warn 366 "port '$pattern' not found."
@@ -1246,7 +1246,7 @@ The `-multiply_by` option is used to generate a higher frequency clock from the 
 
 The `-divide_by` option is used to generate a lower frequency clock from the source clock. The clock divisor must be a positive integer. If the clock divisor is a power of two the source clock period is multiplied by divisor, the clock rise time is the same as the source clock, and the clock fall edge is one half period later. If the clock divisor is not a power of two the source clock waveform edge times are multiplied by divisor.
 
-The `-edges` option forms the generated clock waveform by selecting edges from the source clock waveform.
+The `-edges` option forms the generated clock waveform by selecting edges from the source clock waveform. `edge_list` must have an odd number of edges and at least three.
 
 If the `-invert` option is specified the waveform derived above is inverted.
 
@@ -1285,8 +1285,8 @@ The generated clock has a period of 20, rises at time 1 and falls at time 11.} \
     -multiply_by {`multiplier`: Multiply the master clock period by multiplier.}
     -duty_cycle {`duty_cycle`: The percent of the period that the generated clock is high (between 0 and 100).}
     -invert {Invert the master clock.}
-    -edges {`edge_list`: List of master clock edges to use in the generated clock. Edges are numbered from 1. edge_list must be 3 edges long.}
-    -edge_shift {`shift_list`: Not supported.}
+    -edges {`edge_list`: List of master clock edges to use in the generated clock. Edges are numbered from 1. `edge_list` must have an odd number of edges and at least three.}
+    -edge_shift {`shift_list`: Shift each selected master-clock edge by this many time units. The list length must match `-edges`.}
     -add {Add this clock to the existing clocks on pin_list.}
     -combinational {The generated clock is combinational, equivalent to `-divide_by 1`.}
     pin_list {A list of pins driven by the generated clock.}
@@ -1374,9 +1374,9 @@ proc create_generated_clock { args } {
     }
   } elseif {[info exists keys(-edges)]} {
     set edges $keys(-edges)
-    if { [llength $edges] != 3 } {
-      sta_error 385 "-edges only supported for three edges."
-    }
+    set edge_count [llength $edges]
+    if { $edge_count < 3 } { sta_error 385 "-edges requires at least three edges." }
+    if { [expr $edge_count % 2] == 0 } { sta_error 3850 "-edges requires an odd number of edges." }
     set prev_edge [expr [lindex $edges 0] - 1]
     foreach edge $edges {
       check_cardinal "-edges" $edge
@@ -1497,11 +1497,11 @@ proc group_path { args } {
   }
   
   check_for_key_args $cmd args
-  if { $args != {} } {
+  if { [llength $args] != 0 } {
     delete_from_thrus_to $from $thrus $to
     sta_error 392 "positional arguments not supported."
   }
-  if { ($from == "NULL" && $thrus == "" && $to == "NULL") } {
+  if { ($from == "NULL" && [llength $thrus] == 0 && $to == "NULL") } {
     delete_from_thrus_to $from $thrus $to
     sta_error 393 "-from, -through or -to required."
   }
@@ -1901,13 +1901,13 @@ proc set_sense { args } {
   set type "clock"
   if { [info exists keys(-type)] } {
     set type $keys(-type)
-    if { $type == "data" } {
-      sta_warn 413 "set_sense -type data not supported."
-    } elseif { $type == "clock" } {
-      set_clock_sense_cmd1 "set_sense" $args
-    } else {
-      sta_error 414 "set_sense -type clock|data"
-    }
+  }
+  if { $type == "data" } {
+    sta_warn 413 "set_sense -type data not supported."
+  } elseif { $type == "clock" } {
+    set_clock_sense_cmd1 "set_sense" $args
+  } else {
+    sta_error 414 "set_sense -type clock|data"
   }
 }
 
@@ -2858,7 +2858,7 @@ proc set_port_delay { cmd sta_cmd cmd_args port_dirs } {
   set delay_arg [lindex $cmd_args 0]
   check_float "delay" $delay_arg
   set delay [time_ui_sta $delay_arg]
-  set pins [get_port_pins_error "pins" [lindex $cmd_args 1]]
+  set pins [get_port_pins_warn "pins" [lindex $cmd_args 1]]
   
   set clk "NULL"
   if [info exists keys(-clock)] {
@@ -4088,7 +4088,7 @@ proc set_timing_derate { args } {
   if { [llength $args] == 2 } {
     set objects [lindex $args 1]
     parse_libcell_inst_net_arg $objects libcells insts nets
-    if { $nets != {} } {
+    if { [llength $nets] != 0 } {
       if { [info exists flags(-cell_delay)] \
              || [info exists flags(-cell_check)] } {
         sta_warn 470 "-cell_delay and -cell_check flags ignored for net objects."
@@ -4159,7 +4159,7 @@ proc parse_from_arg { keys_var arg_error_var } {
     return "NULL"
   }
   parse_clk_inst_port_pin_arg $keys($key) from_clks from_insts from_pins
-  if {$from_pins == {} && $from_insts == {} && $from_clks == {}} {
+  if {[llength $from_pins] == 0 && [llength $from_insts] == 0 && [llength $from_clks] == 0} {
     upvar 1 $arg_error_var arg_error
     set arg_error 1
     sta_warn 471 "no valid objects specified for $key."
@@ -4174,7 +4174,7 @@ proc parse_thrus_arg { args_var arg_error_var } {
   
   set thrus {}
   set args_rtn {}
-  while { $args != {} } {
+  while { [llength $args] > 0 } {
     set arg [lindex $args 0]
     set rf ""
     if { $arg == "-through" } {
@@ -4192,7 +4192,7 @@ proc parse_thrus_arg { args_var arg_error_var } {
         set args [lrange $args 1 end]
         set arg [lindex $args 0]
         parse_inst_port_pin_net_arg $arg insts pins nets
-        if {$pins == {} && $insts == {} && $nets == {}} {
+        if {[llength $pins] == 0 && [llength $insts] == 0 && [llength $nets] == 0} {
           upvar 1 $arg_error_var arg_error
           set arg_error 1
           sta_warn 472 "no valid objects specified for $key"
@@ -4241,7 +4241,7 @@ proc parse_to_arg1 { keys_var end_rf arg_error_var } {
     }
   }
   parse_clk_inst_port_pin_arg $keys($key) to_clks to_insts to_pins
-  if {$to_pins == {} && $to_insts == {} && $to_clks == {}} {
+  if {[llength $to_pins] == 0 && [llength $to_insts] == 0 && [llength $to_clks] == 0} {
     upvar 1 $arg_error_var arg_error
     set arg_error 1
     sta_warn 473 "no valid objects specified for $key."
@@ -4254,7 +4254,7 @@ proc delete_from_thrus_to { from thrus to } {
   if { $from != "NULL" } {
     delete_exception_from $from
   }
-  if { $thrus != {} } {
+  if { [llength $thrus] != 0 } {
     foreach thru $thrus {
       delete_exception_thru $thru
     }
@@ -4615,6 +4615,311 @@ proc power_arg_sta { cmd cmd_args } {
 #
 # Non-SDC commands
 #
+################################################################
+
+define_cmd_args "set_assigned_delay" \
+  {-cell|-net [-rise] [-fall] [-min] [-max]\
+     [-from from_pins] [-to to_pins] delay} \
+  -help {The `set_assigned_delay` command is used to annotate the delays between two pins on an instance or net. The annotated delay overrides the calculated delay. This command is an interactive way to back-annotate delays like an SDF file.} \
+  -arg_help {
+    -cell {Annotate the delays between two pins on an instance.}
+    -net {Annotate the delays between two pins on a net.}
+    -from {A list of pins.}
+    -to {A list of pins.}
+    delay {The delay between from_pins and to_pins.}
+    -rise default
+    -fall default
+    -min default
+    -max default
+  }
+
+# Change the delay for timing arcs between from_pins and to_pins matching
+# on cell (instance) or net.
+proc set_assigned_delay { args } {
+  parse_key_args "set_assigned_delay" args keys {-from -to} \
+    flags {-cell -net -rise -fall -max -min}
+  check_argc_eq1 "set_assigned_delay" $args
+  set min_max [parse_min_max_all_check_flags flags]
+  set to_rf [parse_rise_fall_flags flags]
+
+  if [info exists keys(-from)] {
+    set from_pins [get_port_pins_error "from_pins" $keys(-from)]
+  } else {
+    sta_error 2501 "set_assigned_delay missing -from argument."
+  }
+  if [info exists keys(-to)] {
+    set to_pins [get_port_pins_error "to_pins" $keys(-to)]
+  } else {
+    sta_error 2502 "set_assigned_delay missing -to argument."
+  }
+
+  set delay [lindex $args 0]
+  if {![string is double $delay]} {
+    sta_error 2503 "set_assigned_delay delay is not a float."
+  }
+  set delay [time_ui_sta $delay]
+
+  if {[info exists flags(-cell)] && [info exists flags(-net)]} {
+    sta_error 2504 "set_annotated_delay -cell and -net options are mutually excluive."
+  }
+  set_annotated_delay $from_pins $to_pins $to_rf $min_max $delay \
+    [info exists flags(-cell)] [info exists flags(-net)]
+}
+
+################################################################
+
+define_cmd_args "unset_assigned_delay" \
+  {-cell|-net [-rise] [-fall] [-min] [-max]\
+     [-from from_pins] [-to to_pins]} \
+  -help {The `unset_assigned_delay` command removes delays annotated by `set_assigned_delay`.} \
+  -arg_help {
+    -cell {Remove annotated delays between two pins on an instance.}
+    -net {Remove annotated delays between two pins on a net.}
+    -from {A list of pins.}
+    -to {A list of pins.}
+    -rise default
+    -fall default
+    -min default
+    -max default
+  }
+
+proc unset_assigned_delay { args } {
+  parse_key_args "unset_assigned_delay" args keys {-from -to} \
+    flags {-cell -net -rise -fall -max -min}
+  check_argc_eq0 "unset_assigned_delay" $args
+  set min_max [parse_min_max_all_check_flags flags]
+  set to_rf [parse_rise_fall_flags flags]
+
+  if [info exists keys(-from)] {
+    set from_pins [get_port_pins_error "from_pins" $keys(-from)]
+  } else {
+    sta_error 2519 "unset_assigned_delay missing -from argument."
+  }
+  if [info exists keys(-to)] {
+    set to_pins [get_port_pins_error "to_pins" $keys(-to)]
+  } else {
+    sta_error 2520 "unset_assigned_delay missing -to argument."
+  }
+
+  if {[info exists flags(-cell)] && [info exists flags(-net)]} {
+    sta_error 2521 "unset_assigned_delay -cell and -net options are mutually exclusive."
+  }
+  unset_annotated_delay $from_pins $to_pins $to_rf $min_max \
+    [info exists flags(-cell)] [info exists flags(-net)]
+}
+
+################################################################
+
+define_cmd_args "set_assigned_check" \
+  {-setup|-hold|-recovery|-removal [-rise] [-fall]\
+     [-min] [-max]\
+     [-from from_pins] [-to to_pins] [-clock rise|fall]\
+     [-cond sdf_cond] check_value} \
+  -help {The `set_assigned_check` command is used to annotate the timing checks between two pins on an instance. The annotated delay overrides the calculated delay. This command is an interactive way to back-annotate delays like an SDF file.} \
+  -arg_help {
+    -recovery {Annotate recovery timing checks.}
+    -removal {Annotate removal timing checks.}
+    -from {A list of pins for the clock.}
+    -to {A list of pins for the data.}
+    -clock {`rise|fall`: The timing check clock pin transition.}
+    -cond {SDF condition string for the annotated check.}
+    margin {The timing check margin.}
+    -setup default
+    -hold default
+    -rise default
+    -fall default
+    -min default
+    -max default
+  }
+
+proc set_assigned_check { args } {
+  parse_key_args "set_assigned_check" args \
+    keys {-from -to -clock -cond} \
+    flags {-setup -hold -recovery -removal -rise -fall -max -min}
+  check_argc_eq1 "set_assigned_check" $args
+
+  if { [info exists keys(-from)] } {
+    set from_pins [get_port_pins_error "from_pins" $keys(-from)]
+  } else {
+    sta_error 2510 "set_assigned_check missing -from argument."
+  }
+  set from_rf "rise_fall"
+  if { [info exists keys(-clock)] } {
+    set clk_arg $keys(-clock)
+    if { $clk_arg eq "rise" \
+           || $clk_arg eq "fall" } {
+      set from_rf $clk_arg
+    } else {
+      sta_error 2511 "set_assigned_check -clock must be rise or fall."
+    }
+  }
+
+  if { [info exists keys(-to)] } {
+    set to_pins [get_port_pins_error "to_pins" $keys(-to)]
+  } else {
+    sta_error 2512 "set_assigned_check missing -to argument."
+  }
+  set to_rf [parse_rise_fall_flags flags]
+  set min_max [parse_min_max_all_check_flags flags]
+
+  if { [info exists flags(-setup)] } {
+    set role "setup"
+  } elseif { [info exists flags(-hold)] } {
+    set role "hold"
+  } elseif { [info exists flags(-recovery)] } {
+    set role "recovery"
+  } elseif { [info exists flags(-removal)] } {
+    set role "removal"
+  } else {
+    sta_error 2513 "set_assigned_check missing -setup|-hold|-recovery|-removal check type.."
+  }
+  set cond ""
+  if { [info exists keys(-cond)] } {
+    set cond $keys(-cond)
+  }
+  set check_value [lindex $args 0]
+  if { ![string is double $check_value] } {
+    sta_error 2514 "set_assigned_check check_value is not a float."
+  }
+  set check_value [time_ui_sta $check_value]
+
+  set_annotated_check $from_pins $from_rf $to_pins $to_rf $role \
+    $min_max $cond $check_value
+}
+
+################################################################
+
+define_cmd_args "unset_assigned_check" \
+  {-setup|-hold|-recovery|-removal [-rise] [-fall]\
+     [-min] [-max]\
+     [-from from_pins] [-to to_pins] [-clock rise|fall]\
+     [-cond sdf_cond]} \
+  -help {The `unset_assigned_check` command removes timing checks annotated by `set_assigned_check`.} \
+  -arg_help {
+    -recovery {Remove annotated recovery timing checks.}
+    -removal {Remove annotated removal timing checks.}
+    -from {A list of pins for the clock.}
+    -to {A list of pins for the data.}
+    -clock {`rise|fall`: The timing check clock pin transition.}
+    -cond {SDF condition string for the annotated check.}
+    -setup default
+    -hold default
+    -rise default
+    -fall default
+    -min default
+    -max default
+  }
+
+proc unset_assigned_check { args } {
+  parse_key_args "unset_assigned_check" args \
+    keys {-from -to -clock -cond} \
+    flags {-setup -hold -recovery -removal -rise -fall -max -min}
+  check_argc_eq0 "unset_assigned_check" $args
+
+  if { [info exists keys(-from)] } {
+    set from_pins [get_port_pins_error "from_pins" $keys(-from)]
+  } else {
+    sta_error 2526 "unset_assigned_check missing -from argument."
+  }
+  set from_rf "rise_fall"
+  if { [info exists keys(-clock)] } {
+    set clk_arg $keys(-clock)
+    if { $clk_arg eq "rise" \
+           || $clk_arg eq "fall" } {
+      set from_rf $clk_arg
+    } else {
+      sta_error 2527 "unset_assigned_check -clock must be rise or fall."
+    }
+  }
+
+  if { [info exists keys(-to)] } {
+    set to_pins [get_port_pins_error "to_pins" $keys(-to)]
+  } else {
+    sta_error 2528 "unset_assigned_check missing -to argument."
+  }
+  set to_rf [parse_rise_fall_flags flags]
+  set min_max [parse_min_max_all_check_flags flags]
+
+  if { [info exists flags(-setup)] } {
+    set role "setup"
+  } elseif { [info exists flags(-hold)] } {
+    set role "hold"
+  } elseif { [info exists flags(-recovery)] } {
+    set role "recovery"
+  } elseif { [info exists flags(-removal)] } {
+    set role "removal"
+  } else {
+    sta_error 2529 "unset_assigned_check missing -setup|-hold|-recovery|-removal check type."
+  }
+  set cond ""
+  if { [info exists keys(-cond)] } {
+    set cond $keys(-cond)
+  }
+
+  unset_annotated_check $from_pins $from_rf $to_pins $to_rf $role \
+    $min_max $cond
+}
+
+################################################################
+
+define_cmd_args "set_assigned_transition" \
+  {[-rise] [-fall] [-min] [-max] slew pins} \
+  -help {The `set_assigned_transition` command is used to annotate the transition time (slew) of a pin. The annotated transition time overrides the calculated transition time.} \
+  -arg_help {
+    slew {The pin transition time.}
+    pin_list {A list of pins.}
+    -rise default
+    -fall default
+    -min default
+    -max default
+  }
+
+# Change the slew on a list of ports.
+proc set_assigned_transition { args } {
+  parse_key_args "set_assigned_transition" args keys {} \
+    flags {-rise -fall -max -min}
+
+  set min_max [parse_min_max_all_check_flags flags]
+  set rf [parse_rise_fall_flags flags]
+  check_argc_eq2 "set_assigned_transition" $args
+
+  set slew [lindex $args 0]
+  if {![string is double $slew]} {
+    sta_error 2518 "set_assigned_transition transition is not a float."
+  }
+  set slew [time_ui_sta $slew]
+  set pins [get_port_pins_error "pins" [lindex $args 1]]
+  foreach pin $pins {
+    set_annotated_slew $pin $min_max $rf $slew
+  }
+}
+
+################################################################
+
+define_cmd_args "unset_assigned_slew" \
+  {[-rise] [-fall] [-min] [-max] pins} \
+  -help {The `unset_assigned_slew` command removes transition times annotated by `set_assigned_transition`.} \
+  -arg_help {
+    pins {A list of pins.}
+    -rise default
+    -fall default
+    -min default
+    -max default
+  }
+
+proc unset_assigned_slew { args } {
+  parse_key_args "unset_assigned_slew" args keys {} \
+    flags {-rise -fall -max -min}
+  set min_max [parse_min_max_all_check_flags flags]
+  set rf [parse_rise_fall_flags flags]
+  check_argc_eq1 "unset_assigned_slew" $args
+
+  set pins [get_port_pins_error "pins" [lindex $args 0]]
+  foreach pin $pins {
+    unset_annotated_slew $pin $min_max $rf
+  }
+}
+
 ################################################################
 
 define_cmd_args "set_pvt"\

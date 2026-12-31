@@ -88,34 +88,39 @@ OpenSTA is built with CMake.
 
 ### Prerequisites
 
-The build dependency versions are shown below.  Other versions may
-work, but these are the versions used for development.
+The table lists the prerequisites for a CMake build.
+[CMakeLists.txt](CMakeLists.txt) declares the minimum tool versions and enables tests by default.
 
-```
-         Ubuntu   Macos
-        22.04.2   14.5
-cmake    3.24.2    3.29.2
-clang             15.0.0
-gcc      11.4.0
-tcl       8.6      8.6.16
-swig      4.1.0    4.1.1
-bison     3.8.2    3.8.2
-flex      2.6.4    2.6.4
-```
+| Tool or library | Requirement |
+| --- | --- |
+| CMake | 3.16 minimum. Use 3.17 or later for the [GoogleTest targets](https://github.com/Kitware/CMake/blob/v3.17.0/Modules/FindGTest.cmake#L246-L253) used by the tests. |
+| C++ compiler | C++20 support |
+| SWIG | 3.0 minimum. Use [SWIG 4.2.1](https://github.com/swig/swig/blob/v4.2.1/Doc/Manual/Tcl.html#L84) or later with Tcl 9. |
+| Bison | 3.2 or later |
+| Flex | Required |
+| Tcl | 8.6 or later (interpreter `tclsh`, library and headers) |
+| Eigen (MPL2) | Required |
+| CUDD (BSD) | Required |
+| GoogleTest | Required unless you set `-DBUILD_TESTS=OFF` |
+| tclreadline (BSD) | Optional with Tcl 8 |
+| zlib (zlib license) | Library and headers required by the [Liberty reader](liberty/LibertyBinaryReader.cc) |
+| libfmt (MIT) | CMake supplies fmt if `std::format` is unavailable |
 
-External library dependencies:
-```
-           Ubuntu   Darwin  License
-eigen       3.4.0   3.4.0   MPL2  required
-cudd        3.0.0   3.0.0   BSD   required
-tclreadline 2.3.8   2.3.8   BSD   optional
-zLib        1.2.5   1.2.8   zlib  optional
-libfmt      8.1.1   N/A     MIT   required if std::format not available
-```
+The [public CI workflow](.github/workflows/ci.yml) tests CMake builds on Ubuntu (`ubuntu-26.04`) and macOS (`macos-latest`).
+The macOS job installs [Homebrew dependencies](Brewfile) and selects Tcl 8.6 from `tcl-tk@8`.
+If [CMake](cmake/FindTCL.cmake) cannot find your Tcl library, set `TCL_LIBRARY` to its full path.
+
+For [Bazel builds](#building-with-bazel), [MODULE.bazel](MODULE.bazel) specifies the versions of SWIG, Tcl (`tcl_lang`) and zlib in its `bazel_dep` entries.
 
 The [TCL readline library](https://tclreadline.sourceforge.net/tclreadline.html)
 links the GNU readline library to the TCL interpreter for command line
-editing To enable TCL readline support use the following Cmake option:
+editing. It is disabled by default because version 2.3.8 is not compatible with Tcl9.
+To enable TCL readline support for use with tcl8, use the following Cmake option:
+
+```
+cmake -DUSE_TCL_READLINE=ON
+```
+
 See (https://tclreadline.sourceforge.net/) for TCL readline
 documentation. To change the overly verbose default prompt, add
 something this to your ~/.sta init file:
@@ -128,8 +133,7 @@ if { ![catch {package require tclreadline}] } {
 }
 ```
 
-The Zlib library is an optional.  If CMake finds libz, OpenSTA can
-read Liberty, Verilog, SDF, SPF, and SPEF files compressed with gzip.
+OpenSTA uses zlib to read Liberty, Verilog, SDF, and SPEF files compressed with gzip.
 
 [CUDD](https://github.com/cuddorg/cudd) is a binary decision diagram (BDD)
 package that is used to improve conditional timing arc handling, constant
@@ -148,10 +152,9 @@ make
 You can use the "configure --prefix" option and "make install" to install CUDD
 in a different directory.
 
-Modern c++ compilers that support c++20 include support for std::format.
-With older compilers like gcc 11 on Ubuntu 22.04 and Centos7 the fmt library
-is used instead. If it is not installed locally, the github repository is
-downloaded and compiled in the build directory.
+If the C++ standard library lacks `std::format`, CMake looks for spdlog and uses its bundled fmt.
+If CMake cannot find spdlog, it downloads and builds fmt.
+The `GIT_TAG` in `FetchContent_Declare(fmt ...)` sets the fmt version.
 
 ### Building with CMake
 
@@ -192,36 +195,7 @@ If you make changes to `CMakeLists.txt` you may need to clean out
 existing CMake cached variable values by deleting all of the
 files in the build directory.
 
-## Build with Docker
-
-AN alternative way to build and run OpenSTA is with
-[Docker](https://www.docker.com).  After installing Docker, the
-following command builds a Docker image.
-
-```
-cd OpenSTA
-docker build --file Dockerfile.ubuntu26.04 --tag opensta_ubuntu26.04 .
-or
-docker build --file Dockerfile.centos7 --tag opensta_centos7 .
-```
-
-The centos7 build on mac/OsX with ARM processorts requires the platform
-to be specified.
-
-```
-docker build --file Dockerfile.centos7 --platform=linux/amd64 --tag opensta_centos7 .
-
-```
-
-To run a docker container using the OpenSTA image, use the -v option
-to docker to mount direcories with data to use and -i to run
-interactively.
-
-```
-docker run -i -v $HOME:/data opensta
-```
-
-## Build on Macos/Darwin
+### Build with CMake on Macos/Darwin
 
 The XCode versions of Tcl, Flex and Bison cannot be used to build OpenSTA.
 Use Homebrew to install them. The following command installs the tools
@@ -243,6 +217,75 @@ Set these variables before using cmake to cirumvent the Xcode versions.
 
 Homebrew does not support tclreadline, but the macports system does
 (see https://www.macports.org). 
+
+### Building with Bazel
+
+Bazel builds the same `sta` executable without a system install of
+Flex, Bison, SWIG, Tcl, Eigen, CUDD, or zlib. Those libraries and the
+C++ compiler come from the Bazel Central Registry. Bazel itself is pinned in
+`.bazelversion`; the compiler is the `llvm` module in `MODULE.bazel`.
+
+Follow the instrucitons to install [bazelisk](https://github.com/bazelbuild/bazelisk)].
+Then,
+
+```
+bazelisk build //:sta
+```
+
+The executable is `bazel-bin/sta`. Optimized builds are the default.
+`bazel-bin` points at whichever configuration was built last.
+
+A debug build (`-O0 -g`) overrides the optimized default:
+
+```
+bazelisk build -c dbg //:sta
+```
+
+`bazelisk build --config=release //:sta` embeds the git commit in
+`STA_GIT_SHA1` so it appears in the splash header printed on startup. Other builds leave that string as `unknown` so the build cache stays valid.
+
+To delete the workspace build outputs
+
+```
+bazelisk clean
+```
+
+To delete the workspace build outputs and fetched dependencies
+
+```
+bazelisk clean --expunge
+```
+
+The next build downloads the compiler and libraries again. Neither command clears `~/.cache/bazel-disk-cache`, so a rebuild can still be served from that cache.
+
+The bazel build does not link tclreadline. The Tcl interpreter's own
+line reader is used instead.
+
+## Build with Docker
+
+Run one of these [Docker](https://www.docker.com) commands from the OpenSTA repository root.
+Both commands tag the image as `opensta`.
+
+### Ubuntu 26.04
+
+```bash
+docker build --file Dockerfile.ubuntu26.04 --tag opensta .
+```
+
+### Ubuntu 24.04
+
+```bash
+docker build --file Dockerfile.ubuntu24.04 --tag opensta .
+```
+
+### Run OpenSTA
+
+Run the following command from your data directory to start OpenSTA interactively.
+It mounts the current directory at `/data` in the container.
+
+```bash
+docker run -it -v "$PWD:/data" opensta
+```
 
 ## Install using a package manager
 

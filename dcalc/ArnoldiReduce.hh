@@ -73,34 +73,34 @@ protected:
   void makeRcmodelFromTs();
   rcmodel *makeRcmodelFromW();
   
-  Parasitics *parasitics_;
-  ConcreteParasiticNetwork *parasitic_network_;
-  const Pin *drvr_pin_;
-  float coupling_cap_factor_;
-  const RiseFall *rf_;
-  const Scene *scene_;
-  const MinMax *min_max_;
+  Parasitics *parasitics_{nullptr};
+  ConcreteParasiticNetwork *parasitic_network_{nullptr};
+  const Pin *drvr_pin_{nullptr};
+  float coupling_cap_factor_{0.0};
+  const RiseFall *rf_{nullptr};
+  const Scene *scene_{nullptr};
+  const MinMax *min_max_{nullptr};
   // ParasiticNode -> ts_point index.
   ArnolidPtMap pt_map_;
 
   // rcWork
   ts_point *ts_pointV;
-  int ts_pointN;
+  int ts_pointN{0};
   int ts_pointNmax{1024};
   static const int ts_point_count_incr_;
   ts_edge *ts_edgeV;
-  int ts_edgeN;
+  int ts_edgeN{0};
   int ts_edgeNmax{1024};
   static const int ts_edge_count_incr_;
   ts_edge **ts_eV;
   ts_edge **ts_stackV;
   int *ts_ordV;
   ts_point **ts_pordV;
-  int ts_ordN;
+  int ts_ordN{0};
 
   int termNmax{256};
-  int termN;
-  ts_point *pterm0;
+  int termN{0};
+  ts_point *pterm0{nullptr};
   const Pin **pinV; // fixed order, offset from pterm0
   int *termV; // from drv-ordered to fixed order
   int *outV;  // from drv-ordered to ts_pordV
@@ -111,13 +111,13 @@ protected:
   double *U0;
   double **U;
 
-  double ctot_;
-  double sqc_;
+  double ctot_{0.0};
+  double sqc_{0.0};
   double *_u0, *_u1;
   double *y, *iv;
   double *c, *r;
   int    *par;
-  int order;
+  int order{0};
 };
 
 } // namespace sta

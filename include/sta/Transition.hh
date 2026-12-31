@@ -63,9 +63,9 @@ public:
   const RiseFall *opposite() const;
 
   // for range support.
-  // for (auto rf : RiseFall::range()) {}
+  // for (const RiseFall *rf : RiseFall::range()) {}
   static const std::array<const RiseFall*, 2> &range() { return range_; }
-  // for (auto rf_index : RiseFall::rangeIndex()) {}
+  // for (size_t rf_index : RiseFall::rangeIndex()) {}
   static const std::array<size_t, 2> &rangeIndex() { return range_index_; }
   static const size_t index_count = 2;
   static const size_t index_max = (index_count - 1);
@@ -103,9 +103,9 @@ public:
   const RiseFall *asRiseFall() const { return as_rise_fall_; }
   // Find transition corresponding to string.
   static const RiseFallBoth *find(std::string_view rf_name);
-  // for (const auto rf : rf->range()) {}
+  // for (const RisrFall*rf : rf->range()) {}
   const std::vector<const RiseFall*> &range() const { return range_; }
-  // for (const auto rf_index : rf->rangeIndex()) {}
+  // for (size_t rf_index : rf->rangeIndex()) {}
   const std::vector<size_t> &rangeIndex() const { return range_index_; }
 
   static const size_t index_count = 3;
@@ -163,6 +163,10 @@ public:
   static const Transition *find(std::string_view tr_name);
   static size_t maxIndex() { return max_index_; }
 
+  static const size_t index_count = 13;
+  static const size_t index_max = (index_count - 1);
+  static const size_t index_bit_count = 4;
+
 private:
   Transition(std::string_view name,
              std::string_view init_final,
@@ -187,9 +191,6 @@ private:
   static const Transition tr_XZ_;
   static const Transition tr_ZX_;
   static const Transition rise_fall_;
-  static const size_t index_count = 13;
-  static const size_t index_max = (index_count - 1);
-  static const size_t index_bit_count = 4;
 
   static TransitionMap transition_map_;
   static size_t max_index_;

@@ -8,8 +8,7 @@ net arcs from primary inputs          3           0           3
 net arcs to primary outputs           1           0           1
 ----------------------------------------------------------------
                                      13           0          13
---- report_annotated_delay -list_annotated ---
-Warning 624: search_annotated_write_verilog.tcl line 1, -list_annotated is deprecated. Use -report_annotated.
+--- report_annotated_delay -report_annotated ---
                                                           Not   
 Delay type                        Total    Annotated   Annotated
 ----------------------------------------------------------------
@@ -21,8 +20,7 @@ net arcs to primary outputs           1           0           1
                                      13           0          13
 
 Annotated Arcs
---- report_annotated_delay -list_not_annotated ---
-Warning 625: search_annotated_write_verilog.tcl line 1, -list_not_annotated is deprecated. Use -report_unannotated.
+--- report_annotated_delay -report_unannotated ---
                                                           Not   
 Delay type                        Total    Annotated   Annotated
 ----------------------------------------------------------------
@@ -47,8 +45,7 @@ Unannotated Arcs
  delay              reg1/CK -> reg1/QN 
  delay              reg1/CK -> reg1/Q 
  internal net       reg1/Q -> buf2/A 
---- report_annotated_delay -list_not_annotated -max_lines 5 ---
-Warning 625: search_annotated_write_verilog.tcl line 1, -list_not_annotated is deprecated. Use -report_unannotated.
+--- report_annotated_delay -report_unannotated -max_lines 5 ---
                                                           Not   
 Delay type                        Total    Annotated   Annotated
 ----------------------------------------------------------------
@@ -110,8 +107,7 @@ cell setup arcs                       1           0           1
 cell hold arcs                        1           0           1
 ----------------------------------------------------------------
                                       2           0           2
---- report_annotated_check -list_annotated ---
-Warning 626: search_annotated_write_verilog.tcl line 1, -list_annotated is deprecated. Use -report_annotated.
+--- report_annotated_check -report_annotated ---
                                                           Not   
 Check type                        Total    Annotated   Annotated
 ----------------------------------------------------------------
@@ -122,8 +118,7 @@ cell width arcs                       1           0           1
                                       3           0           3
 
 Annotated Arcs
---- report_annotated_check -list_not_annotated ---
-Warning 627: search_annotated_write_verilog.tcl line 1, -list_not_annotated is deprecated. Use -report_unannotated.
+--- report_annotated_check -report_unannotated ---
                                                           Not   
 Check type                        Total    Annotated   Annotated
 ----------------------------------------------------------------
@@ -245,7 +240,6 @@ Path Type: max
 
 
 --- report_annotated_delay after read_sdf ---
-Warning 624: search_annotated_write_verilog.tcl line 1, -list_annotated is deprecated. Use -report_annotated.
                                                           Not   
 Delay type                        Total    Annotated   Annotated
 ----------------------------------------------------------------
@@ -271,7 +265,6 @@ Annotated Arcs
  delay              reg1/CK -> reg1/Q 
  internal net       reg1/Q -> buf2/A 
 --- report_annotated_check after read_sdf ---
-Warning 626: search_annotated_write_verilog.tcl line 1, -list_annotated is deprecated. Use -report_annotated.
                                                           Not   
 Check type                        Total    Annotated   Annotated
 ----------------------------------------------------------------

@@ -281,6 +281,6 @@ report_checks -from [get_ports {data_b[6]}] -to [get_ports overflow]
 
 report_checks -fields {slew cap input_pins net fanout}
 
-report_checks -endpoint_count 5
+report_checks -endpoint_path_count 5
 
-report_checks -group_count 3
+report_checks -group_path_count 3

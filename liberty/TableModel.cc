@@ -27,6 +27,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <memory>
 #include <string>
 #include <utility>
@@ -85,6 +86,19 @@ GateTableModel::GateTableModel(LibertyCell *cell,
   slew_models_(slew_models),
   receiver_model_(nullptr),
   output_waveforms_(nullptr)
+{
+}
+
+GateTableModel::GateTableModel(LibertyCell *cell,
+                               TableModels *delay_models,
+                               std::shared_ptr<TableModels> slew_models,
+                               ReceiverModelPtr receiver_model,
+                               OutputWaveforms *output_waveforms) :
+  GateTimingModel(cell),
+  delay_models_(delay_models),
+  slew_models_(std::move(slew_models)),
+  receiver_model_(std::move(receiver_model)),
+  output_waveforms_(output_waveforms)
 {
 }
 
@@ -1429,7 +1443,7 @@ Table::reportValueOrder3(std::string_view result_name,
   result += '\n';
   result += "   v    |    --------------------\n";
   if (axis1_->size() != 1) {
-    result += " ";
+    result += ' ';
     result += unit1->asString(axis1_->axisValue(axis_index1 + 1), digits);
     result += "   v   / ";
     result += table_unit->asString(value(axis_index1 + 1, axis_index2, axis_index3),
@@ -1505,13 +1519,13 @@ Table::report(const Units *units,
     std::string line;
     for (size_t index1 = 0; index1 < axis1_->size(); index1++) {
       line += unit1->asString(axis1_->axisValue(index1), digits);
-      line += " ";
+      line += ' ';
     }
     report->reportLine(line);
     line.clear();
     for (size_t index1 = 0; index1 < axis1_->size(); index1++) {
       line += table_unit->asString(value(index1), digits);
-      line += " ";
+      line += ' ';
     }
     report->reportLine(line);
     return;
@@ -1524,7 +1538,7 @@ Table::report(const Units *units,
     std::string line = "     ";
     for (size_t index2 = 0; index2 < axis2_->size(); index2++) {
       line += unit2->asString(axis2_->axisValue(index2), digits);
-      line += " ";
+      line += ' ';
     }
     report->reportLine(line);
     for (size_t index1 = 0; index1 < axis1_->size(); index1++) {
@@ -1532,7 +1546,7 @@ Table::report(const Units *units,
       line += " |";
       for (size_t index2 = 0; index2 < axis2_->size(); index2++) {
         line += table_unit->asString(value(index1, index2), digits);
-        line += " ";
+        line += ' ';
       }
       report->reportLine(line);
     }
@@ -1550,7 +1564,7 @@ Table::report(const Units *units,
     std::string line = "     ";
     for (size_t axis_index3 = 0; axis_index3 < axis3_->size(); axis_index3++) {
       line += unit3->asString(axis3_->axisValue(axis_index3), digits);
-      line += " ";
+      line += ' ';
     }
     report->reportLine(line);
     for (size_t axis_index2 = 0; axis_index2 < axis2_->size(); axis_index2++) {
@@ -1559,7 +1573,7 @@ Table::report(const Units *units,
       for (size_t axis_index3 = 0; axis_index3 < axis3_->size(); axis_index3++) {
         line += table_unit->asString(value(axis_index1, axis_index2, axis_index3),
                                      digits);
-        line += " ";
+        line += ' ';
       }
       report->reportLine(line);
     }
@@ -1628,10 +1642,10 @@ findValueIndex(float value,
     // Return max_index-1 for value too large so interpolation pts are index,index+1.
     return size - 2;
   else {
-    int lower = -1;
-    int upper = size;
+    size_t lower = 0;
+    size_t upper = size - 1;
     while (upper - lower > 1) {
-      int mid = (upper + lower) >> 1;
+      size_t mid = (upper + lower) >> 1;
       if (value >= (*values)[mid])
         lower = mid;
       else
@@ -1676,10 +1690,10 @@ TableAxis::findAxisClosestIndex(float value) const
   else if (value >= values_[size - 1])
     return size - 1;
   else {
-    int lower = -1;
-    int upper = size;
+    size_t lower = 0;
+    size_t upper = size - 1;
     while (upper - lower > 1) {
-      int mid = (upper + lower) >> 1;
+      size_t mid = (upper + lower) >> 1;
       if (value >= values_[mid])
         lower = mid;
       else
@@ -1862,11 +1876,10 @@ OutputWaveforms::findVoltages(size_t wave_index,
   voltage_waveforms_[wave_index] = volt_table;
 
   // Make voltage -> current table.
-  FloatSeq axis_volts = volts;
   TableAxisPtr volt_axis = std::make_shared<TableAxis>(
-      TableAxisVariable::input_voltage, std::move(axis_volts));
+      TableAxisVariable::input_voltage, std::move(volts));
   FloatSeq *currents1 = new FloatSeq(*currents->values());
-  Table *volt_currents = new Table(currents1, volt_axis);
+  Table *volt_currents = new Table(currents1, std::move(volt_axis));
   voltage_currents_[wave_index] = volt_currents;
 }
 
@@ -1886,7 +1899,7 @@ OutputWaveforms::currentWaveform(float slew,
   TableAxisPtr time_axis =
       std::make_shared<TableAxis>(TableAxisVariable::time, std::move(*times));
   delete times;
-  return Table(currents, time_axis);
+  return Table(currents, std::move(time_axis));
 }
 
 const Table *
@@ -1997,6 +2010,142 @@ OutputWaveforms::voltageCurrent(float slew,
   return waveformValue(slew, cap, volt, voltage_currents_);
 }
 
+// findValueClip's linear piece. The upper end of an interior segment belongs
+// to the next segment, except at the last axis point.
+struct CurrentPiece {
+  size_t index = 0;
+  bool below = false;
+  bool above = false;
+  bool constant = false;
+  float lo = 0.0;
+  float hi = 0.0;
+  bool lo_open = false;
+  bool hi_open = false;
+};
+
+static CurrentPiece
+currentPiece(const Table *table,
+             float axis_value)
+{
+  CurrentPiece piece;
+  const TableAxis *axis = table->axis1();
+  size_t size = axis->size();
+  if (size <= 1) {
+    piece.constant = true;
+    piece.lo = -std::numeric_limits<float>::infinity();
+    piece.hi = std::numeric_limits<float>::infinity();
+    return piece;
+  }
+  piece.index = axis->findAxisIndex(axis_value);
+  float x_lo = axis->axisValue(piece.index);
+  float x_hi = axis->axisValue(piece.index + 1);
+  if (axis_value < x_lo) {
+    piece.below = true;
+    piece.lo = -std::numeric_limits<float>::infinity();
+    piece.hi = x_lo;
+    piece.hi_open = true;
+    return piece;
+  }
+  if (axis_value > x_hi) {
+    piece.above = true;
+    piece.lo = x_hi;
+    piece.lo_open = true;
+    piece.hi = std::numeric_limits<float>::infinity();
+    return piece;
+  }
+  piece.lo = x_lo;
+  piece.hi = x_hi;
+  piece.hi_open = piece.index + 2 < size;
+  return piece;
+}
+
+static bool
+inCurrentPiece(const CurrentPiece &piece,
+               float axis_value)
+{
+  if (axis_value < piece.lo || (piece.lo_open && axis_value == piece.lo))
+    return false;
+  if (axis_value > piece.hi || (piece.hi_open && axis_value == piece.hi))
+    return false;
+  return true;
+}
+
+static float
+pieceCurrent(const Table *table,
+             const CurrentPiece &piece,
+             float axis_value)
+{
+  if (piece.constant)
+    return table->value(0);
+  if (piece.below)
+    return 0.0;
+  if (piece.above)
+    return table->value(table->axis1()->size() - 1);
+  double x1 = axis_value;
+  double x1l = table->axis1()->axisValue(piece.index);
+  double x1u = table->axis1()->axisValue(piece.index + 1);
+  double y1 = table->value(piece.index);
+  double y2 = table->value(piece.index + 1);
+  double dx1 = (x1 - x1l) / (x1u - x1l);
+  return (1.0 - dx1) * y1 + dx1 * y2;
+}
+
+OutputWaveforms::LinearCurrent
+OutputWaveforms::voltageCurrentLinear(float slew,
+                                     float cap,
+                                     float volt,
+                                     float v_lo,
+                                     float v_hi)
+{
+  LinearCurrent fit;
+  size_t slew_index = slew_axis_->findAxisIndex(slew);
+  size_t cap_index = cap_axis_->findAxisIndex(cap);
+  size_t cap_count = cap_axis_->size();
+  const Table *waveforms[4] = {
+    voltage_currents_[slew_index * cap_count + cap_index],
+    voltage_currents_[slew_index * cap_count + (cap_index + 1)],
+    voltage_currents_[(slew_index + 1) * cap_count + cap_index],
+    voltage_currents_[(slew_index + 1) * cap_count + (cap_index + 1)]
+  };
+  float axis_lo = std::min(v_lo, v_hi);
+  float axis_hi = std::max(v_lo, v_hi);
+  CurrentPiece pieces[4];
+  for (int i = 0; i < 4; i++) {
+    pieces[i] = currentPiece(waveforms[i], axis_lo);
+    // The probed voltage can sit outside [v_lo, v_hi] when a rail clamp
+    // moves an endpoint. findValueClip is flat there; do not extrapolate.
+    if (!inCurrentPiece(pieces[i], axis_hi)
+        || !inCurrentPiece(pieces[i], volt)
+        || !inCurrentPiece(pieces[i], v_lo)
+        || !inCurrentPiece(pieces[i], v_hi))
+      return fit;
+  }
+
+  double x1l = slew_axis_->axisValue(slew_index);
+  double x1u = slew_axis_->axisValue(slew_index + 1);
+  double dx1 = (slew - x1l) / (x1u - x1l);
+  double x2l = cap_axis_->axisValue(cap_index);
+  double x2u = cap_axis_->axisValue(cap_index + 1);
+  double dx2 = (cap - x2l) / (x2u - x2l);
+  // waveformValue order: y00, y10, y11, y01.
+  const double w00 = (1.0 - dx1) * (1.0 - dx2);
+  const double w10 = dx1 * (1.0 - dx2);
+  const double w11 = dx1 * dx2;
+  const double w01 = (1.0 - dx1) * dx2;
+  auto blend = [&](float axis_value) {
+    double y00 = pieceCurrent(waveforms[0], pieces[0], axis_value);
+    double y01 = pieceCurrent(waveforms[1], pieces[1], axis_value);
+    double y10 = pieceCurrent(waveforms[2], pieces[2], axis_value);
+    double y11 = pieceCurrent(waveforms[3], pieces[3], axis_value);
+    return static_cast<float>(w00 * y00 + w10 * y10 + w11 * y11 + w01 * y01);
+  };
+  fit.current = blend(volt);
+  fit.current_lo = blend(v_lo);
+  fit.current_hi = blend(v_hi);
+  fit.linear = true;
+  return fit;
+}
+
 float
 OutputWaveforms::waveformValue(float slew,
                                float cap,
@@ -2057,7 +2206,7 @@ OutputWaveforms::voltageWaveform(float slew,
   }
   TableAxisPtr time_axis =
       std::make_shared<TableAxis>(TableAxisVariable::time, std::move(times));
-  return Table(std::move(volts), time_axis);
+  return Table(std::move(volts), std::move(time_axis));
 }
 
 const Table *
@@ -2179,7 +2328,7 @@ OutputWaveforms::voltageCurrentWaveform(float slew,
   TableAxisPtr volt_axis = std::make_shared<TableAxis>(
       TableAxisVariable::input_voltage, std::move(*volts));
   delete volts;
-  return Table(currents, volt_axis);
+  return Table(currents, std::move(volt_axis));
 }
 
 // Incremental resistance at final value of waveform.
@@ -2222,7 +2371,7 @@ DriverWaveform::waveform(float slew)
   TableAxisPtr time_axis =
       std::make_shared<TableAxis>(TableAxisVariable::time, std::move(*time_values));
   delete time_values;
-  Table waveform(volt_values, time_axis);
+  Table waveform(volt_values, std::move(time_axis));
   return waveform;
 }
 

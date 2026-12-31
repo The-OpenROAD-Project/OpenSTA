@@ -30,8 +30,8 @@ namespace sta {
 
 InputDrive::InputDrive()
 {
-  for (auto rf_index : RiseFall::rangeIndex()) {
-    for (auto mm_index : MinMax::rangeIndex())
+  for (size_t rf_index : RiseFall::rangeIndex()) {
+    for (size_t mm_index : MinMax::rangeIndex())
       drive_cells_[rf_index][mm_index] = nullptr;
   }
 }
@@ -153,6 +153,17 @@ InputDrive::hasDriveCell(const RiseFall *rf,
                          const MinMax *min_max) const
 {
   return drive_cells_[rf->index()][min_max->index()] != nullptr;
+}
+
+bool
+InputDrive::hasDriveCell() const
+{
+  for (size_t rf_index : RiseFall::rangeIndex()) {  
+    for (size_t mm_index : MinMax::rangeIndex())
+      if (drive_cells_[rf_index][mm_index])
+        return true;
+  }
+  return false;
 }
 
 bool

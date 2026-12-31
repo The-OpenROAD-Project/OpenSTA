@@ -78,7 +78,7 @@ ArcDcalcWaveforms::inputWaveform(ArcDcalcArg &dcalc_arg,
           : (1.0 - value) * vdd;
         scaled_values->push_back(scaled_value);
       }
-      return Waveform(scaled_values, time_axis);
+      return Waveform(scaled_values, std::move(time_axis));
     }
   }
   return Waveform();

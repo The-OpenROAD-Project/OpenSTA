@@ -257,7 +257,7 @@ VerilogReader::makeModule(std::string_view module_vname,
   // Pull the port names out of the port declarations.
   for (VerilogStmt *dcl : *port_dcls) {
     if (dcl->isDeclaration()) {
-      VerilogDcl *dcl1 = dynamic_cast<VerilogDcl *>(dcl);
+      VerilogDcl *dcl1 = static_cast<VerilogDcl *>(dcl);
       for (VerilogDclArg *arg : *dcl1->args()) {
         VerilogNetNamed *port = new VerilogNetScalar(arg->netName());
         ports->push_back(port);
@@ -305,12 +305,15 @@ VerilogReader::makeCellPort(Cell *cell,
 {
   VerilogDcl *dcl = module->declaration(port_name);
   if (dcl) {
-    PortDirection *dir = dcl->direction();
-    VerilogDclBus *dcl_bus = dynamic_cast<VerilogDclBus *>(dcl);
-    Port *port = dcl->isBus()
-        ? network_->makeBusPort(cell, port_name, dcl_bus->fromIndex(),
-                                dcl_bus->toIndex())
-        : network_->makePort(cell, port_name);
+    const PortDirection *dir = dcl->direction();
+    Port *port;
+    if (dcl->isBus()) {
+      VerilogDclBus *dcl_bus = static_cast<VerilogDclBus *>(dcl);
+      port = network_->makeBusPort(cell, port_name, dcl_bus->fromIndex(),
+                                   dcl_bus->toIndex());
+    }
+    else
+      port = network_->makePort(cell, port_name);
     network_->setDirection(port, dir);
     return port;
   }
@@ -347,13 +350,12 @@ VerilogReader::checkModuleDcls(VerilogModule *module,
                                std::set<std::string> &port_names)
 {
   for (auto const &[port_name, dcl] : *module->declarationMap()) {
-    PortDirection *dir = dcl->direction();
-    if (dir->isInput() || dir->isOutput() || dir->isBidirect()) {
-      if (!port_names.contains(port_name))
-        linkWarn(197, module->filename(), module->line(),
-                 "module {} declared signal {} is not in the port list.",
-                 module->name(), port_name);
-    }
+    const PortDirection *dir = dcl->direction();
+    if ((dir->isInput() || dir->isOutput() || dir->isBidirect())
+        && !port_names.contains(port_name))
+      linkWarn(197, module->filename(), module->line(),
+               "module {} declared signal {} is not in the port list.",
+               module->name(), port_name);
   }
 }
 
@@ -378,7 +380,7 @@ VerilogReader::deleteDcl(VerilogAttrStmtSeq *attr_stmts,
 }
 
 VerilogDcl *
-VerilogReader::makeDcl(PortDirection *dir,
+VerilogReader::makeDcl(const PortDirection *dir,
                        VerilogDclArgSeq *args,
                        VerilogAttrStmtSeq *attr_stmts,
                        int line)
@@ -412,7 +414,7 @@ VerilogReader::makeDcl(PortDirection *dir,
 }
 
 VerilogDcl *
-VerilogReader::makeDcl(PortDirection *dir,
+VerilogReader::makeDcl(const PortDirection *dir,
                        VerilogDclArg *arg,
                        VerilogAttrStmtSeq *attr_stmts,
                        int line)
@@ -421,7 +423,7 @@ VerilogReader::makeDcl(PortDirection *dir,
 }
 
 VerilogDclBus *
-VerilogReader::makeDclBus(PortDirection *dir,
+VerilogReader::makeDclBus(const PortDirection *dir,
                           int from_index,
                           int to_index,
                           VerilogDclArg *arg,
@@ -432,7 +434,7 @@ VerilogReader::makeDclBus(PortDirection *dir,
 }
 
 VerilogDclBus *
-VerilogReader::makeDclBus(PortDirection *dir,
+VerilogReader::makeDclBus(const PortDirection *dir,
                           int from_index,
                           int to_index,
                           VerilogDclArgSeq *args,
@@ -519,7 +521,7 @@ VerilogReader::makeModuleInst(std::string_view module_vname,
     StringSeq net_names(port_count);
     for (VerilogNet *vnet : *pins) {
       VerilogNetPortRefScalarNet *vpin =
-          dynamic_cast<VerilogNetPortRefScalarNet *>(vnet);
+          static_cast<VerilogNetPortRefScalarNet *>(vnet);
       std::string_view port_name = vpin->name();
       std::string_view net_name = vpin->netName();
       Port *port = network_->findPort(cell, port_name);
@@ -553,7 +555,8 @@ VerilogReader::hasScalarNamedPortRefs(LibertyCell *liberty_cell,
       std::string_view port_name = vpin->name();
       LibertyPort *port = liberty_cell->findLibertyPort(port_name);
       if (port) {
-        if (!(port->size() == 1 && (vpin->isNamedPortRefScalarNet())))
+        if (!(port->size() == 1
+              && vpin->isNamedPortRefScalarNet()))
           return false;
       }
       else
@@ -668,9 +671,9 @@ VerilogModule::parseStmts(VerilogReader *reader)
   StringSet inst_names;
   for (VerilogStmt *stmt : *stmts_) {
     if (stmt->isDeclaration())
-      parseDcl(dynamic_cast<VerilogDcl *>(stmt), reader);
+      parseDcl(static_cast<VerilogDcl *>(stmt), reader);
     else if (stmt->isInstance())
-      checkInstanceName(dynamic_cast<VerilogInst *>(stmt), inst_names, reader);
+      checkInstanceName(static_cast<VerilogInst *>(stmt), inst_names, reader);
   }
 }
 
@@ -683,7 +686,7 @@ VerilogModule::parseDcl(VerilogDcl *dcl,
       const std::string &net_name = arg->netName();
       VerilogDcl *existing_dcl = dcl_map_[net_name];
       if (existing_dcl) {
-        PortDirection *existing_dir = existing_dcl->direction();
+        const PortDirection *existing_dir = existing_dcl->direction();
         if (existing_dir->isInternal())
           // wire dcl can be used as modifier for input/inout dcls.
           // Ignore the wire dcl.
@@ -732,10 +735,10 @@ VerilogModule::checkInstanceName(VerilogInst *inst,
     reader->warn(1396, filename_, inst->line(),
                  "instance name {} duplicated - renamed to {}.", inst_vname,
                  replacement_name);
-    inst_name = replacement_name;
+    inst_name = std::move(replacement_name);
     inst->setInstanceName(inst_name);
   }
-  inst_names.insert(inst_name);
+  inst_names.insert(std::move(inst_name));
 }
 
 VerilogDcl *
@@ -816,7 +819,7 @@ VerilogLibertyInst::VerilogLibertyInst(LibertyCell *cell,
 {
 }
 
-VerilogDcl::VerilogDcl(PortDirection *dir,
+VerilogDcl::VerilogDcl(const PortDirection *dir,
                        VerilogDclArgSeq *args,
                        VerilogAttrStmtSeq *attr_stmts,
                        int line) :
@@ -827,7 +830,7 @@ VerilogDcl::VerilogDcl(PortDirection *dir,
 {
 }
 
-VerilogDcl::VerilogDcl(PortDirection *dir,
+VerilogDcl::VerilogDcl(const PortDirection *dir,
                        VerilogDclArg *arg,
                        VerilogAttrStmtSeq *attr_stmts,
                        int line) :
@@ -859,7 +862,7 @@ VerilogDcl::portName()
   return (*args_)[0]->netName();
 }
 
-VerilogDclBus::VerilogDclBus(PortDirection *dir,
+VerilogDclBus::VerilogDclBus(const PortDirection *dir,
                              int from_index,
                              int to_index,
                              VerilogDclArgSeq *args,
@@ -871,7 +874,7 @@ VerilogDclBus::VerilogDclBus(PortDirection *dir,
 {
 }
 
-VerilogDclBus::VerilogDclBus(PortDirection *dir,
+VerilogDclBus::VerilogDclBus(const PortDirection *dir,
                              int from_index,
                              int to_index,
                              VerilogDclArg *arg,
@@ -945,7 +948,7 @@ VerilogNullNetNameIterator::next()
 class VerilogOneNetNameIterator : public VerilogNetNameIterator
 {
 public:
-  VerilogOneNetNameIterator(const std::string &name);
+  explicit VerilogOneNetNameIterator(const std::string &name);
   bool hasNext() override;
   const std::string &next() override;
 
@@ -1164,7 +1167,7 @@ verilogNetScalarNameIterator(const std::string &name,
   if (!name.empty()) {
     VerilogDcl *dcl = module->declaration(name);
     if (dcl && dcl->isBus()) {
-      VerilogDclBus *dcl_bus = dynamic_cast<VerilogDclBus *>(dcl);
+      VerilogDclBus *dcl_bus = static_cast<VerilogDclBus *>(dcl);
       return new VerilogBusNetNameIterator(name, dcl_bus->fromIndex(),
                                            dcl_bus->toIndex());
     }
@@ -1259,8 +1262,12 @@ VerilogNetConstant::parseConstant(std::string_view constant,
   value_ = new VerilogConstantValue(size);
 
   // Read the constant base.
-  size_t base_idx = csize_end + 1;
-  char base = constant.at(base_idx);
+  size_t base_idx = 0;
+  char base = '\0';
+  if (csize_end != std::string_view::npos) {
+    base_idx = csize_end + 1;
+    base = constant.at(base_idx);
+  }
   switch (base) {
     case 'b':
     case 'B':
@@ -1299,8 +1306,8 @@ VerilogNetConstant::parseConstant(std::string_view constant,
   value_digit_str[1] = '\0';
   size_t bit = 0;
   size_t idx = constant.size() - 1;
-  while (bit < size) {
-    char ch = (idx > base_idx) ? constant.at(idx--) : '0';
+  while (idx > base_idx) {
+    char ch = constant[idx];
     // Skip underscores.
     if (ch != '_') {
       value_digit_str[0] = ch;
@@ -1312,6 +1319,7 @@ VerilogNetConstant::parseConstant(std::string_view constant,
         mask = mask << 1;
       }
     }
+    idx--;
   }
 }
 
@@ -1599,14 +1607,14 @@ VerilogReader::makeModuleInstBody(VerilogModule *module,
 {
   for (VerilogStmt *stmt : *module->stmts()) {
     if (stmt->isModuleInst())
-      makeModuleInstNetwork(dynamic_cast<VerilogModuleInst *>(stmt), inst, module,
+      makeModuleInstNetwork(static_cast<VerilogModuleInst *>(stmt), inst, module,
                             bindings, make_black_boxes);
     else if (stmt->isLibertyInst())
-      makeLibertyInst(dynamic_cast<VerilogLibertyInst *>(stmt), inst, module,
+      makeLibertyInst(static_cast<VerilogLibertyInst *>(stmt), inst, module,
                       bindings);
     else if (stmt->isDeclaration()) {
-      VerilogDcl *dcl = dynamic_cast<VerilogDcl *>(stmt);
-      PortDirection *dir = dcl->direction();
+      VerilogDcl *dcl = static_cast<VerilogDcl *>(stmt);
+      const PortDirection *dir = dcl->direction();
       for (VerilogDclArg *arg : *dcl->args()) {
         VerilogAssign *assign = arg->assign();
         if (assign)
@@ -1622,7 +1630,7 @@ VerilogReader::makeModuleInstBody(VerilogModule *module,
       }
     }
     else if (stmt->isAssign())
-      mergeAssignNet(dynamic_cast<VerilogAssign *>(stmt), module, inst, bindings);
+      mergeAssignNet(static_cast<VerilogAssign *>(stmt), module, inst, bindings);
   }
 }
 
@@ -1697,7 +1705,7 @@ VerilogReader::makeNamedInstPins(Cell *cell,
 {
   std::string inst_vname = instanceVerilogName(mod_inst->instanceName());
   for (auto mpin : *mod_inst->pins()) {
-    VerilogNetPortRef *vpin = dynamic_cast<VerilogNetPortRef *>(mpin);
+    VerilogNetPortRef *vpin = static_cast<VerilogNetPortRef *>(mpin);
     const std::string &port_name = vpin->name();
     Port *port = network_->findPort(cell, port_name);
     if (port) {
@@ -1855,7 +1863,7 @@ VerilogReader::makeLibertyInst(VerilogLibertyInst *lib_inst,
       VerilogDcl *dcl = parent_module->declaration(net_name);
       // Check for single bit bus reference .A(BUS) -> .A(BUS[LSB]).
       if (dcl && dcl->isBus()) {
-        VerilogDclBus *dcl_bus = dynamic_cast<VerilogDclBus *>(dcl);
+        VerilogDclBus *dcl_bus = static_cast<VerilogDclBus *>(dcl);
         // Bus is only 1 bit wide.
         std::string bus_name = verilogBusBitName(net_name, dcl_bus->fromIndex());
         net = parent_bindings->ensureNetBinding(bus_name, parent, network_);
@@ -1892,7 +1900,7 @@ VerilogReader::makeBlackBoxNamedPorts(Cell *cell,
                                       VerilogModule *parent_module)
 {
   for (VerilogNet *mpin : *mod_inst->pins()) {
-    VerilogNetNamed *vpin = dynamic_cast<VerilogNetNamed *>(mpin);
+    VerilogNetNamed *vpin = static_cast<VerilogNetNamed *>(mpin);
     const std::string &port_name = vpin->name();
     size_t size = vpin->size(parent_module);
     Port *port = (size == 1) ? network_->makePort(cell, port_name)

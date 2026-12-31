@@ -1,0 +1,38 @@
+(DELAYFILE
+ (SDFVERSION "3.0")
+ (DESIGN "sdf_write_cond_order")
+ (VENDOR "Parallax")
+ (PROGRAM "STA")
+ (DIVIDER /)
+ (VOLTAGE 1.500::1.500)
+ (PROCESS "1.000::1.000")
+ (TEMPERATURE 25.000::25.000)
+ (TIMESCALE 1ns)
+ (CELL
+  (CELLTYPE "sdf_write_cond_order")
+  (INSTANCE)
+  (DELAY
+   (ABSOLUTE
+    (INTERCONNECT A0 u_mux/A0 (0.000000::0.000000))
+    (INTERCONNECT A1 u_mux/A1 (0.000000::0.000000))
+    (INTERCONNECT S u_mux/S (0.000000::0.000000))
+    (INTERCONNECT u_mux/X X (0.000000::0.000000))
+   )
+  )
+ )
+ (CELL
+  (CELLTYPE "sg13g2_mux2_1")
+  (INSTANCE u_mux)
+  (DELAY
+   (ABSOLUTE
+    (IOPATH A0 X (0.117836::0.117836) (0.134778::0.134778))
+    (IOPATH A1 X (0.118925::0.118925) (0.137415::0.137415))
+    (IOPATH S X (0.145033::0.145033) (0.135462::0.135462))
+    (COND A0 == 1'b1 & A1 == 1'b0
+     (IOPATH S X (0.145033::0.145033) (0.157671::0.157671)))
+    (COND A0 == 1'b0 & A1 == 1'b1
+     (IOPATH S X (0.118619::0.118619) (0.135462::0.135462)))
+   )
+  )
+ )
+)

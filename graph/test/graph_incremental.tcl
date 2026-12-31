@@ -175,8 +175,8 @@ report_checks -unconstrained
 # report_checks with group_count and endpoint_count
 #---------------------------------------------------------------
 puts "--- report_checks counts ---"
-report_checks -group_count 3
+report_checks -group_path_count 3
 
-report_checks -endpoint_count 3
+report_checks -endpoint_path_count 3
 
-report_checks -endpoint_count 5 -path_delay min
+report_checks -endpoint_path_count 5 -path_delay min
