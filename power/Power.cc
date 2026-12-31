@@ -161,6 +161,25 @@ Power::deletePinBefore(const Pin *pin)
   activity_map_.erase(pin);
 }
 
+// OpenROAD fork: clear net-inherited SAIF/VCD activity from a load pin
+// about to be disconnected from its net (calls fork-only propagationInvalid).
+void
+Power::disconnectPinBefore(const Pin *pin)
+{
+  if (network_->isLoad(pin) && !network_->isDriver(pin)) {
+    auto it = user_activity_map_.find(pin);
+    if (it != user_activity_map_.end()) {
+      PwrActivityOrigin origin = it->second.origin();
+      if (origin == PwrActivityOrigin::saif
+          || origin == PwrActivityOrigin::vcd) {
+        user_activity_map_.erase(it);
+        propagationInvalid();
+        activity_map_.erase(pin);
+      }
+    }
+  }
+}
+
 void
 Power::activitiesInvalid()
 {
