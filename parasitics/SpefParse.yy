@@ -41,7 +41,7 @@ void
 sta::SpefParse::error(const location_type &loc,
                      const std::string &msg)
 {
-  reader->report()->fileError(1670, reader->filename(), loc.begin.line, "{}", msg);
+  reader->fileError(1670, loc.begin.line, msg);
 }
 %}
 
@@ -85,7 +85,7 @@ class SpefTriple;
 %token PORTS PHYSICAL_PORTS DEFINE PDEFINE
 %token D_NET D_PNET R_NET R_PNET END
 %token CONN CAP RES INDUC KW_P KW_I KW_N DRIVER CELL C2_R1_C1 LOADS
-%token RC KW_Q KW_K
+%token RC KW_Q KW_K NETS_ONLY
 
 %type <int> conf cap_id res_id induc_id cap_elem cap_elems
 %type <int> res_elem res_elems induc_elem induc_elems
@@ -132,6 +132,7 @@ file:
 	external_def
 	define_def
 	internal_def
+|	NETS_ONLY internal_def
 ;
 
 /****************************************************************/

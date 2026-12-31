@@ -142,13 +142,6 @@ Sdc::Sdc(Mode *mode,
   clk_sense_map_(network_),
   cycle_acctings_(this),
 
-  input_delay_pin_map_(PinIdLess(network_)),
-  input_delay_leaf_pin_map_(PinIdLess(network_)),
-  input_delay_internal_pin_map_(PinIdLess(network_)),
-
-  output_delay_pin_map_(PinIdLess(network_)),
-  output_delay_leaf_pin_map_(PinIdLess(network_)),
-
   port_ext_cap_map_(network_),
   net_wire_cap_map_(network_),
   drvr_pin_wire_cap_map_(network_),
@@ -573,12 +566,6 @@ Sdc::deleteInstanceBefore(const Instance *inst)
   first_to_inst_exceptions_.erase(inst);
   to_inst_exceptions_.erase(inst);
   return deleted;
-}
-
-void
-Sdc::makeSceneBefore()
-{
-  removeNetLoadCaps();
 }
 
 void

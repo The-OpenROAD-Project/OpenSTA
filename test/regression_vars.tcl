@@ -147,6 +147,7 @@ record_public_tests {
   dcalc_incr_annotated_load_slew
   dcalc_incr_out_to_out_arc
   define_scene_conflicting_args
+  define_scene_loads
   disable_clock_gating_check_cell
   disable_clock_gating_check_deprecated
   disable_clock_gating_check_inst
@@ -235,6 +236,7 @@ record_public_tests {
   set_path_margin6
   sim_incr_const_func_drvr
   slash_port_test
+  spef_escaped_names
   spef_hier_coupling
   spef_hier_reduce
   sta_cmd_unknown
@@ -269,6 +271,7 @@ record_public_tests {
   write_timing_model7
   write_timing_model8
   write_timing_model9
+  write_timing_model_blib
 }
 
 define_test_group fast [group_tests all]

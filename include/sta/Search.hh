@@ -62,6 +62,8 @@ class WorstSlacks;
 class VisitPathEnds;
 class GatedClk;
 class CheckCrpr;
+// OpenROAD fork: lazy-indexed invalid vertex queue.
+class InvalidVertexQueue;
 class Scene;
 
 using ClkInfoSet = std::set<const ClkInfo*, ClkInfoLess>;
@@ -207,6 +209,9 @@ public:
   EvalPred *evalPred() const { return eval_pred_; }
   Tag *tag(TagIndex index) const;
   TagIndex tagCount() const;
+  // OpenROAD fork: monotonic tag watermark and full-search baseline.
+  TagIndex tagNext() const { return tag_next_; }
+  TagIndex fullSearchTagNext() const { return full_search_tag_next_; }
   TagGroupIndex tagGroupCount() const;
   void reportTagGroups() const;
   void reportPathCountHistogram() const;
@@ -423,7 +428,8 @@ protected:
   void deleteTags();
   void deleteTagsPrev();
   void deleteUnusedTagGroups();
-  void clearInvalidVertices(VertexSeq &vertices, BfsIndex flag);
+  void clearInvalidVertices(InvalidVertexQueue &vertices,
+                            BfsIndex flag);
   void seedInvalidArrivals();
   void seedArrivals();
   void findClockVertices(VertexSet &vertices);
@@ -603,8 +609,8 @@ protected:
   // Arrivals at start points have been initialized.
   bool arrivals_seeded_{false};
   // Vertices with invalid arrival times to update and search from.
-  VertexSeq invalid_arrivals_;
-  std::mutex invalid_arrivals_lock_;
+  // OpenROAD fork: lazy-indexed invalid vertex queue.
+  InvalidVertexQueue *invalid_arrivals_;
   BfsFwdIterator *arrival_iter_;
   ArrivalVisitor *arrival_visitor_;
 
@@ -613,8 +619,8 @@ protected:
   // Requireds have been seeded by searching arrivals to all endpoints.
   bool requireds_seeded_{false};
   // Vertices with invalid required times to update and search from.
-  VertexSeq invalid_requireds_;
-  std::mutex invalid_requireds_lock_;
+  // OpenROAD fork: lazy-indexed invalid vertex queue.
+  InvalidVertexQueue *invalid_requireds_;
   BfsBkwdIterator *required_iter_;
 
   bool tns_exists_{false};
@@ -643,6 +649,8 @@ protected:
   TagSet *tag_set_;
   std::vector<Tag **> tags_prev_;
   TagIndex tag_next_{0};
+  // OpenROAD fork: tag_next_ recorded after the last full arrival search.
+  TagIndex full_search_tag_next_{0};
   std::mutex tag_lock_;
 
   // Capacity of tag_groups_.

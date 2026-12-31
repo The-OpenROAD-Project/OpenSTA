@@ -89,6 +89,19 @@ GateTableModel::GateTableModel(LibertyCell *cell,
 {
 }
 
+GateTableModel::GateTableModel(LibertyCell *cell,
+                               TableModels *delay_models,
+                               std::shared_ptr<TableModels> slew_models,
+                               ReceiverModelPtr receiver_model,
+                               OutputWaveforms *output_waveforms) :
+  GateTimingModel(cell),
+  delay_models_(delay_models),
+  slew_models_(std::move(slew_models)),
+  receiver_model_(std::move(receiver_model)),
+  output_waveforms_(output_waveforms)
+{
+}
+
 const TableModel *
 GateTableModel::delayModel() const
 {

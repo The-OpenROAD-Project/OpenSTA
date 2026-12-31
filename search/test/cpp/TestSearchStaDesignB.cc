@@ -2,6 +2,8 @@
 #include <type_traits>
 #include <atomic>
 #include <cmath>
+#include <map>
+#include <memory>
 #include <string>
 #include <tcl.h>
 #include <unistd.h>
@@ -57,6 +59,7 @@
 #include "Graph.hh"
 #include "Liberty.hh"
 #include "Network.hh"
+#include "PortDirection.hh"
 
 namespace sta {
 
@@ -2178,6 +2181,38 @@ TEST_F(StaDesignTest, PathEnum) {
   EXPECT_GT(ends.size(), 0u);
 }
 
+TEST_F(StaDesignTest, PathEnumMaxGroupCountUniquePins) {
+  const SceneSeq &corners = sta_->scenes();
+  Scene *corner = corners[0];
+  PathEndSeq seed_ends = sta_->findPathEnds(
+    nullptr, nullptr, nullptr, false, sta_->makeSceneSeq(corner), MinMaxAll::max(),
+    10, 1, false, false, -INF, INF, false, group_names,
+    true, false, false, false, false, false);
+  ASSERT_GT(seed_ends.size(), 0u);
+
+  constexpr size_t endpoint_path_count = 2;
+  constexpr size_t huge_group_path_count = size_t{1} << 62;
+  PathEnum path_enum(huge_group_path_count, endpoint_path_count,
+                     true, false, true, sta_);
+  for (PathEnd *end : seed_ends)
+    path_enum.insert(end->copy());
+
+  std::map<const Pin *, size_t> pin_counts;
+  size_t total = 0;
+  std::unique_ptr<PathEnd> prev;
+  while (path_enum.hasNext()) {
+    std::unique_ptr<PathEnd> end(path_enum.next());
+    size_t &count = pin_counts.try_emplace(end->vertex(sta_)->pin(), 0).first->second;
+    count++;
+    EXPECT_LE(count, endpoint_path_count);
+    if (prev)
+      EXPECT_LE(PathEnd::cmpSlack(prev.get(), end.get(), sta_), 0);
+    prev = std::move(end);
+    total++;
+  }
+  EXPECT_GT(total, 0u);
+}
+
 // --- EndpointPathEndVisitor ---
 
 TEST_F(StaDesignTest, EndpointPins2) {
@@ -2385,6 +2420,173 @@ TEST_F(StaDesignTest, ClkInfoHashEqual) {
       }
     }
   }
+}
+
+TEST_F(StaDesignTest, ClkInfoIdealCrprIgnoresFilterTag) {
+  Pin *clk_pin = findPin("clk1");
+  ASSERT_NE(clk_pin, nullptr);
+  Vertex *v = sta_->graph()->pinDrvrVertex(clk_pin);
+  ASSERT_NE(v, nullptr);
+  Path *path = sta_->vertexWorstArrivalPath(v, MinMax::max());
+  ASSERT_NE(path, nullptr);
+  const ClkInfo *base_ci = path->tag(sta_)->clkInfo();
+  ASSERT_NE(base_ci, nullptr);
+  Scene *scene = sta_->cmdScene();
+  Sdc *sdc = scene->sdc();
+  sdc->makeFilter(nullptr, nullptr);
+  FilterPath *filter = sdc->filter();
+  ASSERT_NE(filter, nullptr);
+  ExceptionState *state = filter->firstState();
+  ASSERT_NE(state, nullptr);
+  ExceptionStateSet *states = new ExceptionStateSet();
+  states->insert(state);
+  Tag *filter_tag = sta_->search()->findTag(scene, RiseFall::rise(),
+                                            MinMax::max(), base_ci, true,
+                                            nullptr, false, states, true,
+                                            nullptr);
+  ASSERT_TRUE(filter_tag->isFilter());
+  Path filter_path;
+  filter_path.init(v, filter_tag, sta_);
+
+  // Ideal clock ignores crpr_clk_path even when filter-tagged (direct + interned).
+  const ClkInfo ideal_ci(scene, base_ci->clkEdge(), base_ci->clkSrc(), false,
+                         nullptr, false, nullptr, 0.0, 0.0, nullptr,
+                         MinMax::max(), &filter_path, sta_);
+  EXPECT_FALSE(ideal_ci.hasCrprClkPin());
+  EXPECT_FALSE(ideal_ci.crprPathRefsFilter());
+
+  const ClkInfo *interned_ideal = sta_->search()->findClkInfo(
+    scene, base_ci->clkEdge(), base_ci->clkSrc(), false, nullptr, false,
+    nullptr, 0.0, 0.123f, nullptr, MinMax::max(), &filter_path);
+  ASSERT_NE(interned_ideal, nullptr);
+  EXPECT_FALSE(interned_ideal->hasCrprClkPin());
+  EXPECT_FALSE(interned_ideal->crprPathRefsFilter());
+
+  // Propagated clock preserves filter-ref state across all three path cases.
+  const ClkInfo prop_filter_ci(scene, base_ci->clkEdge(), base_ci->clkSrc(),
+                               true, nullptr, false, nullptr, 0.0, 0.0,
+                               nullptr, MinMax::max(), &filter_path, sta_);
+  EXPECT_TRUE(prop_filter_ci.hasCrprClkPin());
+  EXPECT_TRUE(prop_filter_ci.crprPathRefsFilter());
+
+  const ClkInfo prop_null_ci(scene, base_ci->clkEdge(), base_ci->clkSrc(),
+                             true, nullptr, false, nullptr, 0.0, 0.0, nullptr,
+                             MinMax::max(), nullptr, sta_);
+  EXPECT_FALSE(prop_null_ci.hasCrprClkPin());
+  EXPECT_FALSE(prop_null_ci.crprPathRefsFilter());
+
+  const ClkInfo prop_plain_ci(scene, base_ci->clkEdge(), base_ci->clkSrc(),
+                              true, nullptr, false, nullptr, 0.0, 0.0, nullptr,
+                              MinMax::max(), path, sta_);
+  EXPECT_TRUE(prop_plain_ci.hasCrprClkPin());
+  EXPECT_FALSE(prop_plain_ci.crprPathRefsFilter());
+
+  // Delete filter tags before freeing the filter, and verify the interned
+  // ideal ClkInfo survives cleanup.
+  sta_->search()->deleteFilteredArrivals();
+  sdc->deleteFilter();
+  const ClkInfo *after_cleanup = sta_->search()->findClkInfo(
+    scene, base_ci->clkEdge(), base_ci->clkSrc(), false, nullptr, false,
+    nullptr, 0.0, 0.123f, nullptr, MinMax::max(), nullptr);
+  EXPECT_EQ(after_cleanup, interned_ideal);
+}
+
+TEST_F(StaDesignTest, TagMatchKeyEquivalence) {
+  Scene *scene = sta_->cmdScene();
+  Vertex *v1 = findVertex("r1/CK");
+  Vertex *v2 = findVertex("r2/CK");
+  ASSERT_NE(v1, nullptr);
+  ASSERT_NE(v2, nullptr);
+  Path *p1 = sta_->vertexWorstArrivalPath(v1, MinMax::max());
+  Path *p2 = sta_->vertexWorstArrivalPath(v2, MinMax::max());
+  ASSERT_NE(p1, nullptr);
+  ASSERT_NE(p2, nullptr);
+  const Clock *clk = p1->tag(sta_)->clkInfo()->clock();
+  ASSERT_NE(clk, nullptr);
+  const ClockEdge *rise_edge = clk->edge(RiseFall::rise());
+  const ClockEdge *fall_edge = clk->edge(RiseFall::fall());
+  ASSERT_NE(rise_edge, nullptr);
+  ASSERT_NE(fall_edge, nullptr);
+
+  const ClkInfo ci_null_edge(scene, nullptr, nullptr, false, nullptr, false,
+                             nullptr, 0.0, 0.0, nullptr, MinMax::max(),
+                             nullptr, sta_);
+  const ClkInfo ci_rise(scene, rise_edge, v1->pin(), true, nullptr, false,
+                        nullptr, 0.0, 0.0, nullptr, MinMax::max(), p1, sta_);
+  const ClkInfo ci_rise_v2(scene, rise_edge, v1->pin(), true, nullptr, false,
+                           nullptr, 0.0, 0.0, nullptr, MinMax::max(), p2, sta_);
+  const ClkInfo ci_fall(scene, fall_edge, v1->pin(), true, nullptr, false,
+                        nullptr, 0.0, 0.0, nullptr, MinMax::max(), p1, sta_);
+  const ClkInfo ci_genclk(scene, rise_edge, v1->pin(), true, v1->pin(), true,
+                          nullptr, 0.0, 0.0, nullptr, MinMax::max(), p1, sta_);
+
+  // Base tag: rise, min, rise_edge, is_clk=false, genclk_src=false, seg=false.
+  const Tag t_base(scene, 0, RiseFall::rise(), MinMax::min(), &ci_rise,
+                   false, nullptr, false, nullptr, false);
+  const Tag t_same(scene, 1, RiseFall::rise(), MinMax::min(), &ci_rise,
+                   false, nullptr, false, nullptr, false);
+  const Tag t_rf_fall(scene, 2, RiseFall::fall(), MinMax::min(), &ci_rise,
+                      false, nullptr, false, nullptr, false);
+  const Tag t_max(scene, 3, RiseFall::rise(), MinMax::max(), &ci_rise,
+                  false, nullptr, false, nullptr, false);
+  const Tag t_null_edge(scene, 4, RiseFall::rise(), MinMax::min(),
+                        &ci_null_edge, false, nullptr, false, nullptr, false);
+  const Tag t_fall_edge(scene, 5, RiseFall::rise(), MinMax::min(), &ci_fall,
+                        false, nullptr, false, nullptr, false);
+  const Tag t_is_clk(scene, 6, RiseFall::rise(), MinMax::min(), &ci_rise,
+                     true, nullptr, false, nullptr, false);
+  const Tag t_genclk(scene, 7, RiseFall::rise(), MinMax::min(), &ci_genclk,
+                     false, nullptr, false, nullptr, false);
+  const Tag t_seg(scene, 8, RiseFall::rise(), MinMax::min(), &ci_rise,
+                  false, nullptr, true, nullptr, false);
+  const Tag t_crpr_v2(scene, 9, RiseFall::rise(), MinMax::min(), &ci_rise_v2,
+                      false, nullptr, false, nullptr, false);
+
+  auto expectOrder = [&](const Tag &lo, const Tag &hi) {
+    EXPECT_LT(Tag::matchCmp(&lo, &hi, false, sta_), 0);
+    EXPECT_GT(Tag::matchCmp(&hi, &lo, false, sta_), 0);
+  };
+
+  EXPECT_EQ(Tag::matchCmp(&t_base, &t_same, true, sta_), 0);
+  expectOrder(t_base, t_rf_fall);
+  expectOrder(t_base, t_max);
+  expectOrder(t_null_edge, t_base);
+  expectOrder(t_base, t_fall_edge);
+  expectOrder(t_base, t_is_clk);
+  expectOrder(t_base, t_genclk);
+  expectOrder(t_base, t_seg);
+
+  // CRPR vertex id differentiates only when match_crpr_clk_pin is true.
+  EXPECT_EQ(Tag::matchCmp(&t_base, &t_crpr_v2, false, sta_), 0);
+  if (ci_rise.crprClkVertexId(sta_) != ci_rise_v2.crprClkVertexId(sta_)) {
+    int cmp_crpr = Tag::matchCmp(&t_base, &t_crpr_v2, true, sta_);
+    EXPECT_NE(cmp_crpr, 0);
+    EXPECT_EQ(Tag::matchCmp(&t_crpr_v2, &t_base, true, sta_), -cmp_crpr);
+  }
+
+  // matchNoCrpr ignores only is_segment_start (and CRPR vertex id).
+  EXPECT_TRUE(Tag::matchNoCrpr(&t_base, &t_seg));
+  EXPECT_TRUE(Tag::matchNoCrpr(&t_base, &t_crpr_v2));
+  EXPECT_FALSE(Tag::matchNoCrpr(&t_base, &t_rf_fall));
+  EXPECT_FALSE(Tag::matchNoCrpr(&t_base, &t_max));
+  EXPECT_FALSE(Tag::matchNoCrpr(&t_base, &t_null_edge));
+  EXPECT_FALSE(Tag::matchNoCrpr(&t_base, &t_fall_edge));
+  EXPECT_FALSE(Tag::matchNoCrpr(&t_base, &t_is_clk));
+  EXPECT_FALSE(Tag::matchNoCrpr(&t_base, &t_genclk));
+
+  // matchNoPathAp and matchCrpr ignore only min_max.
+  EXPECT_TRUE(Tag::matchNoPathAp(&t_base, &t_max));
+  EXPECT_TRUE(Tag::matchCrpr(&t_base, &t_max));
+  EXPECT_FALSE(Tag::matchNoPathAp(&t_base, &t_seg));
+  EXPECT_FALSE(Tag::matchCrpr(&t_base, &t_seg));
+  EXPECT_FALSE(Tag::matchNoPathAp(&t_base, &t_rf_fall));
+  EXPECT_FALSE(Tag::matchCrpr(&t_base, &t_rf_fall));
+  EXPECT_FALSE(Tag::matchNoPathAp(&t_base, &t_fall_edge));
+  EXPECT_FALSE(Tag::matchCrpr(&t_base, &t_fall_edge));
+  EXPECT_FALSE(Tag::matchNoPathAp(&t_base, &t_is_clk));
+  EXPECT_FALSE(Tag::matchCrpr(&t_base, &t_is_clk));
+  EXPECT_FALSE(Tag::matchNoPathAp(&t_base, &t_genclk));
+  EXPECT_FALSE(Tag::matchCrpr(&t_base, &t_genclk));
 }
 
 // --- Report MPW checks ---
@@ -4591,6 +4793,115 @@ TEST_F(StaDesignTest, UserPropertyClearValues) {
   props->clearUserPropertyValues();
   EXPECT_TRUE(props->isUserProperty("cell", "keep_me"));
   EXPECT_EQ(props->stringProperty(cell, "keep_me"), "");
+}
+
+// Deleting an instance drops its values, so an instance made later at the
+// same address does not take them.
+TEST_F(StaDesignTest, UserPropertyDeleteInstance) {
+  Properties *props = sta_->properties();
+  Network *network = sta_->cmdNetwork();
+  Instance *child = firstChildInstance(network);
+  ASSERT_NE(child, nullptr);
+  LibertyCell *lib_cell = network->libertyCell(child);
+  ASSERT_NE(lib_cell, nullptr);
+  Instance *inst = sta_->makeInstance("prop_inst", lib_cell,
+                                      network->topInstance());
+  ASSERT_NE(inst, nullptr);
+
+  props->defineProperty<Instance>("instance", "src_attr", "string");
+  props->setProperty(child, "instance", "src_attr", "kept");
+  props->setProperty(inst, "instance", "src_attr", "deleted");
+  ASSERT_EQ(props->stringProperty(inst, "src_attr"), "deleted");
+
+  const Instance *deleted = inst;
+  sta_->deleteInstance(inst);
+  // The address is only a key here; the instance is not dereferenced.
+  EXPECT_EQ(props->stringProperty(deleted, "src_attr"), "");
+  EXPECT_EQ(props->stringProperty(child, "src_attr"), "kept");
+}
+
+// Deleting a hierarchical instance drops the values of everything inside
+// it: the instance, its pins, its child instances, their pins and its nets.
+TEST_F(StaDesignTest, UserPropertyDeleteHierInstance) {
+  Properties *props = sta_->properties();
+  Network *network = sta_->cmdNetwork();
+  NetworkReader *reader = sta_->networkReader();
+  Instance *top = network->topInstance();
+  Instance *kept_inst = firstChildInstance(network);
+  ASSERT_NE(kept_inst, nullptr);
+  LibertyCell *lib_cell = network->libertyCell(kept_inst);
+  ASSERT_NE(lib_cell, nullptr);
+
+  Library *lib = reader->makeLibrary("prop_hier_lib", "");
+  Cell *mid_cell = reader->makeCell(lib, "prop_mid", false, "");
+  Port *mid_port = reader->makePort(mid_cell, "A");
+  reader->setDirection(mid_port, PortDirection::input());
+  Instance *mid = reader->makeInstance(mid_cell, "prop_mid1", top);
+  ASSERT_NE(mid, nullptr);
+  Net *outer = sta_->makeNet("prop_outer", top);
+  sta_->connectPin(mid, mid_port, outer);
+  Pin *mid_pin = network->findPin(mid, mid_port);
+  ASSERT_NE(mid_pin, nullptr);
+
+  Instance *leaf = sta_->makeInstance("prop_leaf", lib_cell, mid);
+  ASSERT_NE(leaf, nullptr);
+  Port *leaf_port = nullptr;
+  CellPortIterator *port_iter = network->portIterator(network->cell(leaf));
+  while (port_iter->hasNext() && leaf_port == nullptr) {
+    Port *port = port_iter->next();
+    if (network->direction(port)->isInput())
+      leaf_port = port;
+  }
+  delete port_iter;
+  ASSERT_NE(leaf_port, nullptr);
+  Net *inner = sta_->makeNet("prop_inner", mid);
+  sta_->connectPin(leaf, leaf_port, inner);
+  Pin *leaf_pin = network->findPin(leaf, leaf_port);
+  ASSERT_NE(leaf_pin, nullptr);
+
+  props->defineProperty<Instance>("instance", "tag", "string");
+  props->defineProperty<Pin>("pin", "tag", "string");
+  props->defineProperty<Net>("net", "tag", "string");
+  props->setProperty(kept_inst, "instance", "tag", "kept");
+  props->setProperty(outer, "net", "tag", "kept");
+  props->setProperty(mid, "instance", "tag", "mid");
+  props->setProperty(mid_pin, "pin", "tag", "mid_pin");
+  props->setProperty(leaf, "instance", "tag", "leaf");
+  props->setProperty(leaf_pin, "pin", "tag", "leaf_pin");
+  props->setProperty(inner, "net", "tag", "inner");
+  ASSERT_EQ(props->getProperty(inner, "tag").stringValue(), "inner");
+
+  // The addresses are only keys here; the objects are not dereferenced.
+  const Instance *deleted_mid = mid;
+  const Pin *deleted_mid_pin = mid_pin;
+  const Instance *deleted_leaf = leaf;
+  const Pin *deleted_leaf_pin = leaf_pin;
+  const Net *deleted_inner = inner;
+  sta_->deleteInstance(mid);
+  EXPECT_EQ(props->stringProperty(deleted_mid, "tag"), "");
+  EXPECT_EQ(props->stringProperty(deleted_mid_pin, "tag"), "");
+  EXPECT_EQ(props->stringProperty(deleted_leaf, "tag"), "");
+  EXPECT_EQ(props->stringProperty(deleted_leaf_pin, "tag"), "");
+  EXPECT_EQ(props->getProperty(deleted_inner, "tag").type(),
+            PropertyValue::Type::none);
+  EXPECT_EQ(props->stringProperty(kept_inst, "tag"), "kept");
+  EXPECT_EQ(props->getProperty(outer, "tag").stringValue(), "kept");
+}
+
+// Deleting a net drops its values.
+TEST_F(StaDesignTest, UserPropertyDeleteNet) {
+  Properties *props = sta_->properties();
+  Network *network = sta_->cmdNetwork();
+  Net *net = sta_->makeNet("prop_net", network->topInstance());
+  ASSERT_NE(net, nullptr);
+  props->defineProperty<Net>("net", "tag", "string");
+  props->setProperty(net, "net", "tag", "deleted");
+  ASSERT_EQ(props->getProperty(net, "tag").stringValue(), "deleted");
+
+  const Net *deleted = net;
+  sta_->deleteNet(net);
+  EXPECT_EQ(props->getProperty(deleted, "tag").type(),
+            PropertyValue::Type::none);
 }
 
 // Setting a property that was never declared is an error (STA-2211).

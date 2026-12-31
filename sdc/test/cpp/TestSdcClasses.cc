@@ -4438,15 +4438,6 @@ TEST_F(SdcInitTest, SdcSetMinPulseWidthClock) {
   }() ));
 }
 
-// Sdc: makeCornersAfter/makeCornersBefore
-TEST_F(SdcInitTest, SdcMakeCornersBefore) {
-  ASSERT_NO_THROW(( [&](){
-  Sdc *sdc = sta_->cmdSdc();
-  sdc->makeSceneBefore();
-
-  }() ));
-}
-
 // Sdc: removeNetLoadCaps
 // Sdc: initVariables
 // Sdc: swapPortExtCaps

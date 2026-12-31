@@ -197,6 +197,14 @@ public:
     return 0;
   }
 
+  static bool isZero(const MinMaxValues *values)
+  {
+    return values->exists_[MinMax::minIndex()]
+      && values->values_[MinMax::minIndex()] == 0.0
+      && values->exists_[MinMax::maxIndex()]
+      && values->values_[MinMax::maxIndex()] == 0.0;
+  }
+
 private:
   TYPE values_[MinMax::index_count];
   bool exists_[MinMax::index_count];

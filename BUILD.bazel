@@ -393,6 +393,7 @@ cc_library(
         "sdf/SdfReader.hh",
         "sdf/ReportAnnotation.hh",
         "sdf/SdfWriter.hh",
+        "search/ClkInfo.hh",
         "search/Levelize.hh",
         "search/ReportPath.hh",
         "spice/WritePathSpice.hh",
@@ -487,6 +488,24 @@ cc_test(
     ],
 )
 
+cc_test(
+    name = "TestSaifReader",
+    size = "small",
+    srcs = ["power/test/cpp/TestSaifReader.cc"],
+    features = ["-use_header_modules"],
+    includes = [
+        ".",
+        "include/sta",
+    ],
+    deps = [
+        ":config",
+        ":opensta_lib",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+        "@tcl_lang//:tcl",
+    ],
+)
+
 filegroup(
     name = "tcl_util",
     srcs = [
@@ -544,6 +563,10 @@ STA_TESTS = [
     ),
     (
         "test/timing_model_mixed_output",
+        False,
+    ),
+    (
+        "test/write_timing_model_clk_edge_order",
         False,
     ),
     (

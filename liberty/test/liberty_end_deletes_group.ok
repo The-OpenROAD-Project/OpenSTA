@@ -1,0 +1,134 @@
+Cell INV
+Library end_deletes_group
+File liberty_end_deletes_group.lib
+ A input 0.00
+ Y output function=!A
+
+Timing arcs
+ A -> Y
+  combinational
+  ^ -> v
+  v -> ^
+Cell NAND2
+Library end_deletes_group
+File liberty_end_deletes_group.lib
+ A input 0.00
+ B input 0.00
+ Y output function=!(A*B)
+
+Timing arcs
+ A -> Y
+  combinational
+  ^ -> v
+  v -> ^
+ B -> Y
+  combinational
+  ^ -> v
+  v -> ^
+Cell BUF4
+Library end_deletes_group
+File liberty_end_deletes_group.lib
+ D[3:0] input 0.00
+   D[3] input 0.00
+   D[2] input 0.00
+   D[1] input 0.00
+   D[0] input 0.00
+ Q[3:0] output function=D
+   Q[3] output function=D[3]
+   Q[2] output function=D[2]
+   Q[1] output function=D[1]
+   Q[0] output function=D[0]
+
+Timing arcs
+ D[3] -> Q[3]
+  combinational
+  ^ -> ^
+  v -> v
+ D[2] -> Q[2]
+  combinational
+  ^ -> ^
+  v -> v
+ D[1] -> Q[1]
+  combinational
+  ^ -> ^
+  v -> v
+ D[0] -> Q[0]
+  combinational
+  ^ -> ^
+  v -> v
+Cell BUSPINS
+Library end_deletes_group
+File liberty_end_deletes_group.lib
+ D[3:0] input 0.00
+   D[3] input 0.00
+   D[2] input 0.00
+   D[1] input 0.00
+   D[0] input 0.00
+ Q[3:0] output
+   Q[3] output
+   Q[2] output
+   Q[1] output
+   Q[0] output function=D[0]
+ Y output function=D[1]
+ S[1:0] output
+   S[1] output
+   S[0] output
+ R[3:0] output function=D
+   R[3] output function=D[3]
+   R[2] output function=D[2]
+   R[1] output function=D[1]
+   R[0] output function=D[0]
+
+Timing arcs
+ D[0] -> Q[0]
+  combinational
+  ^ -> ^
+  v -> v
+ D[3] -> Y
+  combinational
+  v -> v
+  ^ -> v
+  ^ -> ^
+  v -> ^
+ D[2] -> Y
+  combinational
+  v -> v
+  ^ -> v
+  ^ -> ^
+  v -> ^
+ D[1] -> Y
+  combinational
+  v -> v
+  ^ -> v
+  ^ -> ^
+  v -> ^
+ D[0] -> Y
+  combinational
+  v -> v
+  ^ -> v
+  ^ -> ^
+  v -> ^
+ D[1] -> S[1]
+  combinational
+  ^ -> ^
+  v -> v
+ D[0] -> S[0]
+  combinational
+  ^ -> ^
+  v -> v
+ D[3] -> R[3]
+  combinational
+  ^ -> ^
+  v -> v
+ D[2] -> R[2]
+  combinational
+  ^ -> ^
+  v -> v
+ D[1] -> R[1]
+  combinational
+  ^ -> ^
+  v -> v
+ D[0] -> R[0]
+  combinational
+  ^ -> ^
+  v -> v

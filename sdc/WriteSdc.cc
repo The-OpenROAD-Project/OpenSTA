@@ -87,6 +87,35 @@ setupHoldFlag(const MinMax *min_max);
 static std::string_view
 timingDerateTypeKeyword(TimingDerateType type);
 
+// The entries of a map sorted by key with less.
+// Maps keyed by a pointer are ordered by address, which differs from
+// one run to the next, so they are sorted by name before they are written.
+template <class Map, class Less>
+static std::vector<std::pair<typename Map::key_type, typename Map::mapped_type>>
+sortedByKey(const Map &map,
+            Less less)
+{
+  std::vector<std::pair<typename Map::key_type,
+                        typename Map::mapped_type>> entries(map.begin(),
+                                                            map.end());
+  std::ranges::sort(entries, [&] (const auto &entry1, const auto &entry2) {
+    return less(entry1.first, entry2.first);
+  });
+  return entries;
+}
+
+// Library name, then cell name, as written by writeGetLibCell.
+static bool
+libertyCellNameLess(const LibertyCell *cell1,
+                    const LibertyCell *cell2)
+{
+  const std::string &lib_name1 = cell1->libertyLibrary()->name();
+  const std::string &lib_name2 = cell2->libertyLibrary()->name();
+  return lib_name1 < lib_name2
+    || (lib_name1 == lib_name2
+        && cell1->name() < cell2->name());
+}
+
 ////////////////////////////////////////////////////////////////
 
 class WriteSdcObject
@@ -535,7 +564,9 @@ WriteSdc::writeClockUncertainty(const Clock *clk,
 void
 WriteSdc::writeClockUncertaintyPins() const
 {
-  for (const auto [pin, uncertainties] : sdc_->pin_clk_uncertainty_map_)
+  for (const auto &[pin, uncertainties] :
+         sortedByKey(sdc_->pin_clk_uncertainty_map_,
+                     PinPathNameLess(sdc_network_)))
     writeClockUncertaintyPin(pin, uncertainties);
 }
 
@@ -2331,7 +2362,9 @@ WriteSdc::writeDeratings() const
   if (factors)
     writeDerating(factors);
 
-  for (const auto [net, factors] : sdc_->net_derating_factors_) {
+  for (const auto &[net, factors] :
+         sortedByKey(sdc_->net_derating_factors_,
+                     NetPathNameLess(sdc_network_))) {
     WriteGetNet write_net(net, this);
     for (auto early_late : EarlyLate::range()) {
       writeDerating(factors, TimingDerateType::net_delay, early_late,
@@ -2339,12 +2372,16 @@ WriteSdc::writeDeratings() const
     }
   }
 
-  for (const auto [inst, factors] : sdc_->inst_derating_factors_) {
+  for (const auto &[inst, factors] :
+         sortedByKey(sdc_->inst_derating_factors_,
+                     InstancePathNameLess(sdc_network_))) {
     WriteGetInstance write_inst(inst, this);
     writeDerating(factors, &write_inst);
   }
 
-  for (const auto [cell, factors] : sdc_->cell_derating_factors_) {
+  for (const auto &[cell, factors] :
+         sortedByKey(sdc_->cell_derating_factors_,
+                     libertyCellNameLess)) {
     WriteGetLibCell write_cell(cell, this);
     writeDerating(factors, &write_cell);
   }
@@ -2495,7 +2532,9 @@ WriteSdc::writeVoltages() const
       sta::print(stream_, "set_voltage {:.3f}\n", voltage_max);
   }
 
-  for (const auto& [net, volts] : sdc_->net_voltage_map_) {
+  for (const auto &[net, volts] :
+         sortedByKey(sdc_->net_voltage_map_,
+                     NetPathNameLess(sdc_network_))) {
     volts.value(MinMax::max(), voltage_max, exists_max);
     if (exists_max) {
       volts.value(MinMax::min(), voltage_min, exists_min);
@@ -2531,17 +2570,23 @@ WriteSdc::writeDesignRules() const
 void
 WriteSdc::writeMinPulseWidths() const
 {
-  for (const auto [pin, min_widths] : sdc_->pin_min_pulse_width_map_) {
+  for (const auto &[pin, min_widths] :
+         sortedByKey(sdc_->pin_min_pulse_width_map_,
+                     PinPathNameLess(sdc_network_))) {
     WriteGetPin write_obj(pin, false, this);
     writeMinPulseWidths(min_widths, write_obj);
   }
 
-  for (const auto [inst, min_widths] : sdc_->inst_min_pulse_width_map_) {
+  for (const auto &[inst, min_widths] :
+         sortedByKey(sdc_->inst_min_pulse_width_map_,
+                     InstancePathNameLess(sdc_network_))) {
     WriteGetInstance write_obj(inst, this);
     writeMinPulseWidths(min_widths, write_obj);
   }
 
-  for (const auto [clk, min_widths] : sdc_->clk_min_pulse_width_map_) {
+  for (const auto &[clk, min_widths] :
+         sortedByKey(sdc_->clk_min_pulse_width_map_,
+                     ClockNameLess())) {
     WriteGetClock write_obj(clk, this);
     writeMinPulseWidths(min_widths, write_obj);
   }
@@ -2583,7 +2628,9 @@ WriteSdc::writeMinPulseWidth(std::string_view hi_low,
 void
 WriteSdc::writeLatchBorowLimits() const
 {
-  for (const auto [pin, limit] : sdc_->pin_latch_borrow_limit_map_) {
+  for (const auto &[pin, limit] :
+         sortedByKey(sdc_->pin_latch_borrow_limit_map_,
+                     PinPathNameLess(sdc_network_))) {
     sta::print(stream_, "set_max_time_borrow ");
     writeTime(limit);
     sta::print(stream_, " ");
@@ -2591,7 +2638,9 @@ WriteSdc::writeLatchBorowLimits() const
     sta::print(stream_, "\n");
   }
 
-  for (const auto [inst, limit] : sdc_->inst_latch_borrow_limit_map_) {
+  for (const auto &[inst, limit] :
+         sortedByKey(sdc_->inst_latch_borrow_limit_map_,
+                     InstancePathNameLess(sdc_network_))) {
     sta::print(stream_, "set_max_time_borrow ");
     writeTime(limit);
     sta::print(stream_, " ");
@@ -2599,7 +2648,9 @@ WriteSdc::writeLatchBorowLimits() const
     sta::print(stream_, "\n");
   }
 
-  for (const auto [clk, limit] : sdc_->clk_latch_borrow_limit_map_) {
+  for (const auto &[clk, limit] :
+         sortedByKey(sdc_->clk_latch_borrow_limit_map_,
+                     ClockNameLess())) {
     sta::print(stream_, "set_max_time_borrow ");
     writeTime(limit);
     sta::print(stream_, " ");
@@ -2719,7 +2770,9 @@ WriteSdc::writeCapLimits(const MinMax *min_max,
     sta::print(stream_, " [current_design]\n");
   }
 
-  for (const auto [port, limits] : sdc_->port_cap_limit_map_) {
+  for (const auto &[port, limits] :
+         sortedByKey(sdc_->port_cap_limit_map_,
+                     PortNameLess(sdc_network_))) {
     float cap;
     bool exists;
     limits.value(min_max, cap, exists);
@@ -2732,7 +2785,9 @@ WriteSdc::writeCapLimits(const MinMax *min_max,
     }
   }
 
-  for (const auto [pin, limits] : sdc_->pin_cap_limit_map_) {
+  for (const auto &[pin, limits] :
+         sortedByKey(sdc_->pin_cap_limit_map_,
+                     PinPathNameLess(sdc_network_))) {
     float cap;
     bool exists;
     limits.value(min_max, cap, exists);
