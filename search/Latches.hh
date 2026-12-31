@@ -95,7 +95,9 @@ public:
                        const Edge *d_q_edge,
                        Tag *&q_tag,
                        ArcDelay &arc_delay,
-                       Arrival &q_arrival);
+                       Arrival &q_arrival,
+                       TagCache *tag_cache = nullptr,
+                       ClkInfoCache *clk_info_cache = nullptr);
 
 protected:
   void latchRequired(const Path *data_path,

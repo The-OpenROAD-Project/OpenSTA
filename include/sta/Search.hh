@@ -241,11 +241,12 @@ public:
                      const Pin *to_pin,
                      const RiseFall *to_rf,
                      const MinMax *min_max,
-                     Scene *scene);
+                     Scene *scene,
+                     TagCache *tag_cache = nullptr);
   Tag *thruTag(Tag *from_tag,
                Edge *edge,
                const RiseFall *to_rf,
-               TagSet *tag_cache);
+               TagCache *tag_cache);
   Tag *thruClkTag(Path *from_path,
                   Vertex *from_vertex,
                   Tag *from_tag,
@@ -254,7 +255,9 @@ public:
                   const RiseFall *to_rf,
                   bool arc_delay_min_max_eq,
                   const MinMax *min_max,
-                  Scene *scene);
+                  Scene *scene,
+                  TagCache *tag_cache = nullptr,
+                  ClkInfoCache *clk_info_cache = nullptr);
   const ClkInfo *thruClkInfo(Path *from_path,
                              Vertex *from_vertex,
                              const ClkInfo *from_clk_info,
@@ -265,9 +268,11 @@ public:
                              bool to_is_clk,
                              bool arc_delay_min_max_eq,
                              const MinMax *min_max,
-                             Scene *scene);
+                             Scene *scene,
+                             ClkInfoCache *clk_info_cache = nullptr);
   const ClkInfo *clkInfoWithCrprClkPath(const ClkInfo *from_clk_info,
-                                        Path *from_path);
+                                        Path *from_path,
+                                        ClkInfoCache *clk_info_cache = nullptr);
   void seedClkArrivals(const Pin *pin,
                        const Mode *mode,
                        TagGroupBldr *tag_bldr);
@@ -328,7 +333,7 @@ public:
                bool is_segment_start,
                ExceptionStateSet *states,
                bool own_states,
-               TagSet *tag_cache);
+               TagCache *tag_cache);
   void reportTags() const;
   void reportClkInfos() const;
   const ClkInfo *findClkInfo(Scene *scene,
@@ -342,7 +347,8 @@ public:
                              float latency,
                              const ClockUncertainties *uncertainties,
                              const MinMax *min_max,
-                             Path *crpr_clk_path);
+                             Path *crpr_clk_path,
+                             ClkInfoCache *clk_info_cache = nullptr);
   const ClkInfo *findClkInfo(Scene *scene,
                              const ClockEdge *clk_edge,
                              const Pin *clk_src,
@@ -532,7 +538,7 @@ protected:
                  bool to_is_segment_start,
                  const ClkInfo *to_clk_info,
                  InputDelay *to_input_delay,
-                 TagSet *tag_cache);
+                 TagCache *tag_cache);
   ExceptionPath *exceptionTo(const Path *path,
                              const Pin *pin,
                              const RiseFall *rf,
@@ -791,7 +797,8 @@ protected:
                              const MinMax *min_max);
 
   SearchPred *pred_;
-  TagSet *tag_cache_;
+  TagCache *tag_cache_;
+  ClkInfoCache *clk_info_cache_;
 };
 
 // Visitor called during forward search to record an

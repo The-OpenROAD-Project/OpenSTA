@@ -24,6 +24,7 @@ sta_module_tests("search"
     crpr
     crpr_data_checks
     data_check_gated
+    exception_parallel
     exception_paths
     fanin_fanout
     fanin_fanout_deep
