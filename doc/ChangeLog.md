@@ -5,6 +5,12 @@ See [API changes](ApiChanges.md) for changes to the STA API.
 
 ## 2026/12/27
 
+Calling `set_clock_transition` or `unset_clock_transition` on a non-virtual
+clock after delay calculation now invalidates cached delays so downstream arcs
+and timing checks reflect the updated clock slew instead of keeping stale
+values. Existing flows that call these commands after delay calculation may
+observe different reported delays, slacks, and timing checks.
+
 Deleting a loop edge or vertex now updates levelization loops incrementally
 instead of recomputing all levels with `findLevels`. When a deletion breaks a
 loop its cut is re-enabled; a cut that is still needed stays disabled. This
