@@ -3,6 +3,14 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/27
+
+Calling `set_clock_transition` or `unset_clock_transition` on a non-virtual
+clock after delay calculation now invalidates cached delays so downstream arcs
+and timing checks reflect the updated clock slew instead of keeping stale
+values. Existing flows that call these commands after delay calculation may
+observe different reported delays, slacks, and timing checks.
+
 ## 2026/12/23
 
 Added `read_saif` warnings `STA-1454` (when the SAIF clock period differs
@@ -10,6 +18,17 @@ from the SDC clock period by more than 10%) and `STA-1455` (when a clock pin
 has no SAIF transitions), mirroring `read_vcd` (`STA-1452`/`STA-1453`).
 
 ## 2026/12/18
+
+The read_saif command now annotates activities from `(PORT ...)` sections
+(including hierarchical and leaf instance ports) in addition to `(NET ...)`,
+and warns (message 1863) instead of dividing by zero when `DURATION` is zero
+or missing. Disconnecting a pure load pin now clears net-inherited `saif` or
+`vcd` activity annotations while preserving driver and explicit `user`
+annotations, and full-mode power activity simulation (`PowerSim`) ignores
+annotated activity (`saif`, `vcd`, or `user`) on clock loads to match formula
+mode. Existing flows with SAIF `(PORT ...)` blocks or netlist edits after
+`read_saif`/`read_vcd` may observe different annotated activities and
+`report_power` results.
 
 The define_scene command now preserves port and net loads (set_load
 and set_port_fanout_number) read into a mode via read_sdc -mode

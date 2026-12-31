@@ -25,6 +25,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 
 #include "NetworkClass.hh"
@@ -136,6 +137,8 @@ private:
   ExceptionStateSet *states_;
   size_t hash_;
   size_t match_hash_;
+  // OpenROAD fork: packed lexicographic matchCmp/match* key.
+  uint64_t match_key_;
   TagIndex index_;
   bool is_clk_:1;
   bool is_filter_:1 {false};
