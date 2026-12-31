@@ -23,6 +23,9 @@ puts [print_names [get_fanout -from [get_nets {n1 n3}] -flat -endpoints_only]]
 puts "--- get_fanout -from net n1 -only_cells ---"
 puts [print_names [get_fanout -from [get_nets n1] -only_cells]]
 
+puts "--- get_fanout -from unloaded net n4 ---"
+puts [llength [get_fanout -from [get_nets n4]]]
+
 puts "--- get_fanin -to net n1 ---"
 puts [print_names [get_fanin -to [get_nets n1]]]
 

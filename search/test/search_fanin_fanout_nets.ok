@@ -6,6 +6,8 @@ reg1/D reg2/D
 reg1/D reg2/D reg3/D
 --- get_fanout -from net n1 -only_cells ---
 buf1 reg1 reg2
+--- get_fanout -from unloaded net n4 ---
+0
 --- get_fanin -to net n1 ---
 and1/A1 and1/A2 and1/ZN buf1/A in1 in2 reg1/D
 --- get_fanin -to nets {n2 n3} -flat -startpoints_only ---
