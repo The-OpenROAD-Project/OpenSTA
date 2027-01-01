@@ -14,6 +14,7 @@
 #include "Graph.hh"
 #include "Search.hh"
 #include "TimingArc.hh"
+#include "search/Levelize.hh"
 
 namespace sta {
 
@@ -2050,6 +2051,203 @@ TEST_F(IncrementalTimingTest, DeletePinCleansPortDelays) {
   EXPECT_EQ(sdc->outputDelays().size(), base_out_delays - 1);
   EXPECT_EQ(sdc->exceptions().size(), base_exc_cnt - 1);
   EXPECT_FALSE(std::isnan(sta_->worstSlack(MinMax::max())));
+}
+
+static void
+makeLoopWithBuffer(Sta *sta,
+                   const char *prefix,
+                   Instance *&loop_and,
+                   Instance *&loop_buf,
+                   Net *&n_in,
+                   Net *&n1,
+                   Net *&n2)
+{
+  Network *network = sta->cmdNetwork();
+  Instance *top = network->topInstance();
+  LibertyCell *buf_x1 = network->findLibertyCell("BUF_X1");
+  LibertyCell *and2 = network->findLibertyCell("AND2_X1");
+  ASSERT_TRUE(buf_x1 && and2);
+  loop_and = sta->makeInstance((std::string(prefix) + "_and").c_str(),
+                               and2, top);
+  loop_buf = sta->makeInstance((std::string(prefix) + "_buf").c_str(),
+                               buf_x1, top);
+  n_in = sta->makeNet((std::string(prefix) + "_in").c_str(), top);
+  n1 = sta->makeNet((std::string(prefix) + "_n1").c_str(), top);
+  n2 = sta->makeNet((std::string(prefix) + "_n2").c_str(), top);
+  sta->connectPin(loop_and, and2->findLibertyPort("A1"), n_in);
+  sta->connectPin(loop_and, and2->findLibertyPort("ZN"), n1);
+  sta->connectPin(loop_buf, buf_x1->findLibertyPort("A"), n1);
+  sta->connectPin(loop_buf, buf_x1->findLibertyPort("Z"), n2);
+  sta->connectPin(loop_and, and2->findLibertyPort("A2"), n2);
+}
+
+static bool
+hasDisabledLoopEdge(Sta *sta)
+{
+  Graph *graph = sta->graph();
+  bool found = false;
+  VertexIterator vertex_iter(graph);
+  while (vertex_iter.hasNext() && !found) {
+    Vertex *vertex = vertex_iter.next();
+    VertexOutEdgeIterator edge_iter(vertex, graph);
+    while (edge_iter.hasNext() && !found) {
+      if (sta->isDisabledLoop(edge_iter.next()))
+        found = true;
+    }
+  }
+  return found;
+}
+
+static bool
+hasPinInLoop(Sta *sta,
+             const Pin *pin)
+{
+  Graph *graph = sta->graph();
+  bool found = false;
+  for (GraphLoop *loop : sta->graphLoops()) {
+    for (Edge *edge : *loop->edges()) {
+      if (edge->from(graph)->pin() == pin
+          || edge->to(graph)->pin() == pin)
+        found = true;
+    }
+  }
+  return found;
+}
+
+// Deleting a non-cut loop edge re-enables the loop cut and leaves no
+// disabled loop edges.
+TEST_F(IncrementalTimingTest, LevelizeLoopDeleteReenablesCut) {
+  Instance *loop_and = nullptr;
+  Instance *loop_buf = nullptr;
+  Net *n_in = nullptr;
+  Net *n1 = nullptr;
+  Net *n2 = nullptr;
+  makeLoopWithBuffer(sta_, "del_loop", loop_and, loop_buf, n_in, n1, n2);
+  sta_->updateTiming(true);
+  ASSERT_FALSE(sta_->graphLoops().empty());
+  EXPECT_TRUE(hasDisabledLoopEdge(sta_));
+
+  sta_->deleteInstance(loop_buf);
+  sta_->deleteNet(n_in);
+  sta_->deleteNet(n1);
+  sta_->deleteNet(n2);
+  sta_->updateTiming(true);
+  EXPECT_TRUE(sta_->graphLoops().empty());
+  EXPECT_FALSE(hasDisabledLoopEdge(sta_));
+}
+
+// Repeated full findLevels must replace old loop exceptions rather than
+// accumulating them.
+TEST_F(IncrementalTimingTest, LevelizeLoopExceptionsReplaceNotAccumulate) {
+  Instance *loop_and = nullptr;
+  Instance *loop_buf = nullptr;
+  Net *n_in = nullptr;
+  Net *n1 = nullptr;
+  Net *n2 = nullptr;
+  makeLoopWithBuffer(sta_, "exc_loop", loop_and, loop_buf, n_in, n1, n2);
+  Sdc *sdc = sta_->cmdSdc();
+  sta_->setDynamicLoopBreaking(true);
+
+  sta_->setPresetClrArcsEnabled(true);
+  sta_->updateTiming(true);
+  ASSERT_FALSE(sta_->graphLoops().empty());
+  const size_t base_exc_cnt = sdc->exceptions().size();
+  ASSERT_GT(base_exc_cnt, 0u);
+
+  sta_->setPresetClrArcsEnabled(false);
+  sta_->updateTiming(true);
+  EXPECT_EQ(sdc->exceptions().size(), base_exc_cnt);
+  sta_->setPresetClrArcsEnabled(true);
+  sta_->updateTiming(true);
+  EXPECT_EQ(sdc->exceptions().size(), base_exc_cnt);
+
+  sta_->deleteInstance(loop_buf);
+  sta_->deleteNet(n_in);
+  sta_->deleteNet(n1);
+  sta_->deleteNet(n2);
+  sta_->updateTiming(true);
+  EXPECT_TRUE(sta_->graphLoops().empty());
+  EXPECT_EQ(sdc->exceptions().size(), 0u);
+
+  sta_->setPresetClrArcsEnabled(false);
+  sta_->setDynamicLoopBreaking(false);
+  sta_->updateTiming(true);
+  EXPECT_EQ(sdc->exceptions().size(), 0u);
+}
+
+// Non-equivalent cell replacement on a loop-cut instance keeps the loop
+// broken and levels valid.
+TEST_F(IncrementalTimingTest, LevelizeLoopReplaceCellKeepsCut) {
+  Instance *loop_and = nullptr;
+  Instance *loop_buf = nullptr;
+  Net *n_in = nullptr;
+  Net *n1 = nullptr;
+  Net *n2 = nullptr;
+  makeLoopWithBuffer(sta_, "replace_loop", loop_and, loop_buf, n_in, n1, n2);
+  sta_->updateTiming(true);
+  ASSERT_FALSE(sta_->graphLoops().empty());
+
+  LibertyCell *or2_x1 = sta_->cmdNetwork()->findLibertyCell("OR2_X1");
+  ASSERT_NE(or2_x1, nullptr);
+  sta_->replaceCell(loop_and, or2_x1);
+  sta_->updateTiming(true);
+  EXPECT_FALSE(sta_->graphLoops().empty());
+  EXPECT_TRUE(hasDisabledLoopEdge(sta_));
+  EXPECT_FALSE(std::isnan(sta_->worstSlack(MinMax::max())));
+}
+
+// Rebuilding a loop must not create loop exceptions referencing an incoming
+// edge that is being deleted.
+TEST_F(IncrementalTimingTest, LevelizeLoopRebuildSkipsDeletedExceptions) {
+  Network *network = sta_->cmdNetwork();
+  Instance *top = network->topInstance();
+  LibertyCell *buf_x1 = network->findLibertyCell("BUF_X1");
+  LibertyCell *and2 = network->findLibertyCell("AND2_X1");
+  ASSERT_TRUE(buf_x1 && and2);
+  Instance *loop_and =
+    sta_->makeInstance("md_loop_and", and2, top);
+  Instance *buf1 =
+    sta_->makeInstance("md_loop_buf1", buf_x1, top);
+  Instance *buf2 =
+    sta_->makeInstance("md_loop_buf2", buf_x1, top);
+  Net *n_in = sta_->makeNet("md_loop_in", top);
+  Net *n1 = sta_->makeNet("md_loop_n1", top);
+  Net *n2 = sta_->makeNet("md_loop_n2", top);
+  sta_->connectPin(loop_and, and2->findLibertyPort("A1"), n_in);
+  sta_->connectPin(loop_and, and2->findLibertyPort("ZN"), n1);
+  sta_->connectPin(buf1, buf_x1->findLibertyPort("A"), n1);
+  sta_->connectPin(buf1, buf_x1->findLibertyPort("Z"), n2);
+  sta_->connectPin(buf2, buf_x1->findLibertyPort("A"), n1);
+  sta_->connectPin(buf2, buf_x1->findLibertyPort("Z"), n2);
+  sta_->connectPin(loop_and, and2->findLibertyPort("A2"), n2);
+  Sdc *sdc = sta_->cmdSdc();
+  sta_->setDynamicLoopBreaking(true);
+  sta_->updateTiming(true);
+  ASSERT_FALSE(sta_->graphLoops().empty());
+  Pin *buf1_z = network->findPin(buf1, "Z");
+  Pin *buf2_z = network->findPin(buf2, "Z");
+  ASSERT_TRUE(buf1_z && buf2_z);
+  Pin *deleted_pin = hasPinInLoop(sta_, buf1_z) ? buf1_z : buf2_z;
+  ASSERT_TRUE(hasPinInLoop(sta_, deleted_pin));
+
+  sta_->disconnectPin(deleted_pin);
+  sta_->updateTiming(true);
+  EXPECT_FALSE(sta_->graphLoops().empty());
+  bool stale_exception = false;
+  for (ExceptionPath *exception : sdc->exceptions()) {
+    if (exception->isLoop()) {
+      ExceptionThruSeq *thrus = exception->thrus();
+      if (thrus) {
+        for (ExceptionThru *thru : *thrus) {
+          PinSet *pins = thru->pins();
+          if (pins && pins->contains(deleted_pin))
+            stale_exception = true;
+        }
+      }
+    }
+  }
+  EXPECT_FALSE(stale_exception);
+  sta_->setDynamicLoopBreaking(false);
 }
 
 } // namespace sta

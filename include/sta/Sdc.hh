@@ -53,6 +53,7 @@ class ClockGatingCheck;
 class InputDriveCell;
 class DisabledPorts;
 class GraphLoop;
+class Levelize;
 class DeratingFactors;
 class DeratingFactorsGlobal;
 class DeratingFactors;
@@ -1324,12 +1325,21 @@ protected:
                     const MinMax *min_max,
                     // Return value.
                     ExceptionPathSeq &group_paths) const;
-  void makeLoopPath(ExceptionThruSeq *thrus);
+  void makeLoopExceptions(GraphLoop *loop,
+                          const EdgeSet *deleted_edges,
+                          Vertex *deleted_vertex);
+  void makeLoopPath(ExceptionThruSeq *thrus,
+                    GraphLoop *loop);
   void makeLoopException(const Pin *loop_input_pin,
                          const Pin *loop_pin,
-                         const Pin *loop_prev_pin);
+                         const Pin *loop_prev_pin,
+                         GraphLoop *loop);
   void makeLoopExceptionThru(const Pin *pin,
                              ExceptionThruSeq *thrus);
+  void deleteLoopExceptions(GraphLoop *loop);
+  void recordLoopException(GraphLoop *loop,
+                           ExceptionPath *exception);
+  void unrecordLoopException(ExceptionPath *exception);
   void deleteConstraints();
   InputDelay *findInputDelay(const Pin *pin,
                              const ClockEdge *clk_edge);
@@ -1527,6 +1537,8 @@ protected:
   PinSet disabled_clk_gating_checks_pin_;
   LibertyCellSet disabled_clk_gating_checks_lib_cell_;
   ExceptionPathSet exceptions_;
+  std::map<GraphLoop*, ExceptionPathSeq> loop_exceptions_;
+  std::unordered_map<ExceptionPath*, GraphLoop*> loop_exception_loops_;
   size_t exception_id_{0}; // Unique ID for exceptions.
 
   bool have_thru_hpin_exceptions_{false};
@@ -1618,6 +1630,7 @@ private:
   friend class WriteSdc;
   friend class FindNetCaps;
   friend class GroupPathIterator;
+  friend class Levelize;
 };
 
 } // namespace sta

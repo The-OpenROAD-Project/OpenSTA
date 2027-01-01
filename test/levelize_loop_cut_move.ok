@@ -12,6 +12,13 @@ Endpoint                               Delay   Delay   Slack
 ------------------------------------------------------------
 n6 (output)                              INF   34.85     INF (MET)
 
+max_delay/setup group unconstrained
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+n6 (output)                              INF   34.85     INF (MET)
+
 Startpoint: in1 (input port)
 Endpoint: n6 (output port)
 Path Group: unconstrained

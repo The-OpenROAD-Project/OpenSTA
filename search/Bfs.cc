@@ -75,11 +75,9 @@ BfsIterator::init()
 void
 BfsIterator::ensureSize()
 {
-  if (levelize_->levelized()) {
-    unsigned max_level_1 = levelize_->maxLevel() + 1;
-    if (queue_.size() < max_level_1)
-      queue_.resize(max_level_1);
-  }
+  unsigned max_level_1 = levelize_->maxLevel() + 1;
+  if (queue_.size() < max_level_1)
+    queue_.resize(max_level_1);
 }
 
 void

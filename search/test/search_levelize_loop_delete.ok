@@ -1,0 +1,51 @@
+--- initial loops ---
+max_delay/setup group unconstrained
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+n6 (output)                              INF   34.85     INF (MET)
+
+ g4/Y
+ g4/A
+ g4/Y
+
+ g2/Y
+ g6/A
+ g6/Y
+ g2/B
+ g2/Y
+
+g2 B Y loop
+g4 A Y loop
+--- move g6/B to in1 ---
+max_delay/setup group unconstrained
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+n6 (output)                              INF   34.85     INF (MET)
+
+--- delete g4 loop edge ---
+max_delay/setup group unconstrained
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+n6 (output)                              INF   34.85     INF (MET)
+
+ g2/Y
+ g6/A
+ g6/Y
+ g2/B
+ g2/Y
+
+g2 B Y loop
+--- break g2/g6 loop ---
+max_delay/setup group unconstrained
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+n6 (output)                              INF   16.33     INF (MET)
+

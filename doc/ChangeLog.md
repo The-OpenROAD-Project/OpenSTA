@@ -11,6 +11,18 @@ and timing checks reflect the updated clock slew instead of keeping stale
 values. Existing flows that call these commands after delay calculation may
 observe different reported delays, slacks, and timing checks.
 
+Deleting a loop edge or vertex now updates levelization loops incrementally
+instead of recomputing all levels with `findLevels`. When a deletion breaks a
+loop its cut is re-enabled; a cut that is still needed stays disabled. This
+avoids repeated full levelization during incremental netlist edits such as
+`repair_design`.
+
+Because existing loop cuts are preserved instead of being recomputed by a
+full DFS, timing results for designs with combinational loops can differ from
+previous releases. With `sta_dynamic_loop_breaking` enabled, loop exceptions
+are now updated when loops change instead of accumulating across full
+levelization runs.
+
 ## 2026/12/18
 
 The read_saif command now annotates activities from `(PORT ...)` sections

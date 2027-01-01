@@ -65,6 +65,7 @@
 #include "Report.hh"
 #include "RiseFallMinMax.hh"
 #include "Scene.hh"
+#include "Search.hh"
 #include "SdcClass.hh"
 #include "Stats.hh"
 #include "TimingArc.hh"
@@ -4656,6 +4657,14 @@ Sdc::makeLoopExceptions()
 void
 Sdc::makeLoopExceptions(GraphLoop *loop)
 {
+  makeLoopExceptions(loop, nullptr, nullptr);
+}
+
+void
+Sdc::makeLoopExceptions(GraphLoop *loop,
+                        const EdgeSet *deleted_edges,
+                        Vertex *deleted_vertex)
+{
   debugPrint(debug_, "loop", 2, "Loop false path");
   for (Edge *edge : *loop->edges()) {
     Vertex *from_vertex = edge->from(graph_);
@@ -4666,11 +4675,16 @@ Sdc::makeLoopExceptions(GraphLoop *loop)
     VertexInEdgeIterator in_edge_iter(to_vertex, graph_);
     while (in_edge_iter.hasNext()) {
       Edge *in_edge = in_edge_iter.next();
-      if (in_edge != edge) {
+      bool is_deleted_edge = deleted_edges
+        && deleted_edges->contains(in_edge);
+      bool is_deleted_vertex = deleted_vertex
+        && (in_edge->from(graph_) == deleted_vertex
+            || in_edge->to(graph_) == deleted_vertex);
+      if (in_edge != edge && !is_deleted_edge && !is_deleted_vertex) {
         Pin *loop_input_pin = in_edge->from(graph_)->pin();
-        makeLoopException(loop_input_pin, to_pin, from_pin);
+        makeLoopException(loop_input_pin, to_pin, from_pin, loop);
         // Prevent sub-loops by blocking paths on the main loop also.
-        makeLoopException(from_pin, to_pin, loop_input_pin);
+        makeLoopException(from_pin, to_pin, loop_input_pin, loop);
       }
     }
   }
@@ -4679,21 +4693,72 @@ Sdc::makeLoopExceptions(GraphLoop *loop)
 void
 Sdc::makeLoopException(const Pin *loop_input_pin,
                        const Pin *loop_pin,
-                       const Pin *loop_prev_pin)
+                       const Pin *loop_prev_pin,
+                       GraphLoop *loop)
 {
   ExceptionThruSeq *thrus = new ExceptionThruSeq;
   makeLoopExceptionThru(loop_input_pin, thrus);
   makeLoopExceptionThru(loop_pin, thrus);
   makeLoopExceptionThru(loop_prev_pin, thrus);
   makeLoopExceptionThru(loop_pin, thrus);
-  makeLoopPath(thrus);
+  makeLoopPath(thrus, loop);
 }
 
 void
-Sdc::makeLoopPath(ExceptionThruSeq *thrus)
+Sdc::makeLoopPath(ExceptionThruSeq *thrus,
+                  GraphLoop *loop)
 {
   FalsePath *exception = new LoopPath(thrus, true);
   addException(exception);
+  if (loop)
+    recordLoopException(loop, exception);
+}
+
+void
+Sdc::recordLoopException(GraphLoop *loop,
+                         ExceptionPath *exception)
+{
+  auto itr = loop_exceptions_.find(loop);
+  if (itr == loop_exceptions_.end())
+    loop_exceptions_.emplace(loop, ExceptionPathSeq{exception});
+  else
+    itr->second.push_back(exception);
+  loop_exception_loops_.emplace(exception, loop);
+}
+
+void
+Sdc::unrecordLoopException(ExceptionPath *exception)
+{
+  auto itr = loop_exception_loops_.find(exception);
+  if (itr != loop_exception_loops_.end()) {
+    GraphLoop *loop = itr->second;
+    loop_exception_loops_.erase(itr);
+    auto loop_itr = loop_exceptions_.find(loop);
+    if (loop_itr != loop_exceptions_.end()) {
+      ExceptionPathSeq &exceptions = loop_itr->second;
+      exceptions.erase(std::remove(exceptions.begin(), exceptions.end(),
+                                   exception),
+                       exceptions.end());
+      if (exceptions.empty())
+        loop_exceptions_.erase(loop_itr);
+    }
+  }
+}
+
+void
+Sdc::deleteLoopExceptions(GraphLoop *loop)
+{
+  auto itr = loop_exceptions_.find(loop);
+  if (itr != loop_exceptions_.end()) {
+    ExceptionPathSeq exceptions = itr->second;
+    loop_exceptions_.erase(itr);
+    for (ExceptionPath *exception : exceptions)
+      loop_exception_loops_.erase(exception);
+    if (!exceptions.empty() && search_)
+      search_->arrivalsInvalid();
+    for (ExceptionPath *exception : exceptions)
+      deleteException(exception);
+  }
 }
 
 void
@@ -4711,16 +4776,17 @@ Sdc::makeLoopExceptionThru(const Pin *pin,
 void
 Sdc::deleteLoopExceptions()
 {
-  // erase prevents range iteration.
-  for (auto itr = exceptions_.begin(); itr != exceptions_.end(); ) {
-    ExceptionPath *except = *itr;
-    if (except->isLoop()) {
-      itr = exceptions_.erase(itr);
-      deleteException(except);
-    }
-    else
-      itr++;
+  ExceptionPathSeq loop_exceptions;
+  for (ExceptionPath *exception : exceptions_) {
+    if (exception->isLoop())
+      loop_exceptions.push_back(exception);
   }
+  if (!loop_exceptions.empty() && search_)
+    search_->arrivalsInvalid();
+  for (ExceptionPath *exception : loop_exceptions)
+    deleteException(exception);
+  loop_exceptions_.clear();
+  loop_exception_loops_.clear();
 }
 
 ////////////////////////////////////////////////////////////////
@@ -5362,6 +5428,8 @@ Sdc::deleteExceptions()
   for (ExceptionPath *exception : exceptions_)
     delete exception;
   exceptions_.clear();
+  loop_exceptions_.clear();
+  loop_exception_loops_.clear();
   exception_id_ = 0;
 
   first_from_pin_exceptions_.clear();
@@ -5445,6 +5513,7 @@ Sdc::deleteException(ExceptionPath *exception)
 void
 Sdc::unrecordException(ExceptionPath *exception)
 {
+  unrecordLoopException(exception);
   unrecordMergeHashes(exception);
   unrecordExceptionFirstPts(exception);
   unrecordExceptionPins(exception);
