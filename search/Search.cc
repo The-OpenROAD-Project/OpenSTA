@@ -2120,6 +2120,7 @@ Search::inputDelayTag(const Pin *pin,
 
 ////////////////////////////////////////////////////////////////
 
+// ---- OpenROAD fork: TagCache and ClkInfoCache (begin) ----
 class TagCache
 {
 public:
@@ -2194,6 +2195,7 @@ ClkInfoCache::insert(const ClkInfo *clk_info)
     entries_.assign(capacity_, nullptr);
   entries_[cacheSlot(clk_info->hash(), capacity_ - 1)] = clk_info;
 }
+// ---- OpenROAD fork: TagCache and ClkInfoCache (end) ----
 
 PathVisitor::PathVisitor(const StaState *sta) :
 

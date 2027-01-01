@@ -5875,6 +5875,7 @@ Sdc::filterRegQStates(const Pin *to_pin,
   }
 }
 
+// ---- OpenROAD fork: fast-path -thru exceptions check (begin) ----
 bool
 Sdc::hasFirstThruExceptions() const
 {
@@ -5882,6 +5883,7 @@ Sdc::hasFirstThruExceptions() const
     || !first_thru_edge_exceptions_.empty()
     || !first_thru_inst_exceptions_.empty();
 }
+// ---- OpenROAD fork: fast-path -thru exceptions check (end) ----
 
 void
 Sdc::exceptionThruStates(const Pin *from_pin,
