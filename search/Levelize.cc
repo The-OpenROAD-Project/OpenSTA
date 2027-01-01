@@ -357,7 +357,12 @@ VertexSeq
 Levelize::findTopologicalOrder()
 {
   Stats stats(debug_, report_);
-  std::map<Vertex *, int> in_degree;
+  // Vertex ids are dense, so index the in degree by id.
+  VertexId max_id = 0;
+  VertexIterator id_iter(graph_);
+  while (id_iter.hasNext())
+    max_id = std::max(max_id, graph_->id(id_iter.next()));
+  std::vector<int> in_degree(max_id + 1, 0);
 
   VertexIterator vertex_iter(graph_);
   while (vertex_iter.hasNext()) {
@@ -367,7 +372,7 @@ Levelize::findTopologicalOrder()
       Edge *edge = edge_iter.next();
       Vertex *to_vertex = edge->to(graph_);
       if (searchThru(edge))
-        in_degree[to_vertex] += 1;
+        in_degree[graph_->id(to_vertex)] += 1;
     }
   }
 
@@ -385,8 +390,7 @@ Levelize::findTopologicalOrder()
       Edge *edge = edge_iter.next();
       Vertex *to_vertex = edge->to(graph_);
       if (searchThru(edge)) {
-        const auto &to_degree_itr = in_degree.find(to_vertex);
-        int &to_in_degree = to_degree_itr->second;
+        int &to_in_degree = in_degree[graph_->id(to_vertex)];
         to_in_degree -= 1;
         if (to_in_degree == 0)
           queue.push_back(to_vertex);
@@ -397,10 +401,9 @@ Levelize::findTopologicalOrder()
     if (graph_delay_calc_->bidirectDrvrSlewFromLoad(pin)
         && !vertex->isBidirectDriver()) {
       Vertex *to_vertex = graph_->pinDrvrVertex(pin);
-      const auto &degree_itr = in_degree.find(to_vertex);
-      int &in_degree = degree_itr->second;
-      in_degree -= 1;
-      if (in_degree == 0)
+      int &to_in_degree = in_degree[graph_->id(to_vertex)];
+      to_in_degree -= 1;
+      if (to_in_degree == 0)
         queue.push_back(to_vertex);
     }
   }
@@ -409,7 +412,7 @@ Levelize::findTopologicalOrder()
     VertexIterator vertex_iter(graph_);
     while (vertex_iter.hasNext()) {
       Vertex *vertex = vertex_iter.next();
-      if (in_degree[vertex] != 0)
+      if (in_degree[graph_->id(vertex)] != 0)
         debugPrint(debug_, "levelize", 2, "topological sort missing {}",
                    vertex->to_string(this));
     }
