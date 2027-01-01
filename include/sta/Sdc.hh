@@ -1054,6 +1054,8 @@ public:
                            const RiseFall *to_rf,
                            const MinMax *min_max,
                            ExceptionStateSet *&states);
+  // OpenROAD fork: fast-path -thru exceptions check.
+  bool hasFirstThruExceptions() const;
   // Find the highest priority exception with first exception pt at
   // pin/clk end.
   void exceptionTo(ExceptionPathType type,

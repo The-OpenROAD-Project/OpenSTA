@@ -331,7 +331,9 @@ Latches::latchOutArrival(const Path *data_path,
                          // Return values.
                          Tag *&q_tag,
                          ArcDelay &arc_delay,
-                         Arrival &q_arrival)
+                         Arrival &q_arrival,
+                         TagCache *tag_cache,
+                         ClkInfoCache *clk_info_cache)
 {
   q_tag = nullptr;
   arc_delay = 0.0;
@@ -374,11 +376,11 @@ Latches::latchOutArrival(const Path *data_path,
                              data_clk_info->insertion(),
                              data_clk_info->latency(),
                              data_clk_info->uncertainties(),
-                             min_max, nullptr);
+                             min_max, nullptr, clk_info_cache);
       q_tag = search_->findTag(scene, d_q_arc->toEdge()->asRiseFall(),
                                min_max, q_clk_info, false,
                                nullptr, false, data_path->tag(this)->states(),
-                               false, nullptr);
+                               false, tag_cache);
     }
     break;
   }
@@ -421,7 +423,7 @@ Latches::latchOutArrival(const Path *data_path,
                                    en_clk_info->insertion(),
                                    en_clk_info->latency(),
                                    en_clk_info->uncertainties(),
-                                   min_max, crpr_clk_path);
+                                   min_max, crpr_clk_path, clk_info_cache);
             ExceptionStateSet *states = nullptr;
             // Latch data pin is a valid exception -from pin.
             if (sdc->exceptionFromStates(data_path->pin(this),
@@ -436,7 +438,7 @@ Latches::latchOutArrival(const Path *data_path,
                                             MinMax::max(), false, states))
               q_tag = search_->findTag(scene, d_q_arc->toEdge()->asRiseFall(),
                                        MinMax::max(), q_clk_info, false,
-                                       nullptr, false, states, true, nullptr);
+                                       nullptr, false, states, true, tag_cache);
           }
           return;
         }

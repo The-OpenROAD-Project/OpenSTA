@@ -1,0 +1,200 @@
+--- baseline ---
+baseline
+Startpoint: in2 (input port clocked by clk)
+Endpoint: reg1 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+    Delay      Time   Description
+-------------------------------------------------------------
+   0.0000    0.0000   clock clk (rise edge)
+   0.0000    0.0000   clock network delay (ideal)
+   1.0000    1.0000 v input external delay
+   0.0000    1.0000 v in2 (in)
+   0.0247    1.0247 v and1/ZN (AND2_X1)
+   0.0235    1.0482 v buf1/Z (BUF_X1)
+   0.0000    1.0482 v reg1/D (DFFR_X1)
+             1.0482   data arrival time
+
+  10.0000   10.0000   clock clk (rise edge)
+   0.0000   10.0000   clock network delay (ideal)
+   0.0000   10.0000   clock reconvergence pessimism
+            10.0000 ^ reg1/CK (DFFR_X1)
+  -0.0391    9.9609   library setup time
+             9.9609   data required time
+-------------------------------------------------------------
+             9.9609   data required time
+            -1.0482   data arrival time
+-------------------------------------------------------------
+             8.9127   slack (MET)
+
+
+
+--- -to cell vs -to output pin ---
+Warning 1551: search_exception_parallel.tcl line 1, 'buf1/Z' is not a valid endpoint.
+to_cell_and_out_pin
+No paths found.
+Startpoint: in1 (input port clocked by clk)
+Endpoint: buf1/Z (internal path endpoint)
+Path Group: path delay
+Path Type: max
+
+    Delay      Time   Description
+-------------------------------------------------------------
+   1.0000    1.0000 v input external delay
+   0.0000    1.0000 v in1 (in)
+   0.0225    1.0225 v and1/ZN (AND2_X1)
+   0.0235    1.0460 v buf1/Z (BUF_X1)
+             1.0460   data arrival time
+
+   4.0000    4.0000   max_delay
+   0.0000    4.0000   output external delay
+             4.0000   data required time
+-------------------------------------------------------------
+             4.0000   data required time
+            -1.0460   data arrival time
+-------------------------------------------------------------
+             2.9540   slack (MET)
+
+
+No paths found.
+
+--- -rise_to / -fall_to cell ---
+rise_fall_to_cell
+Startpoint: in1 (input port clocked by clk)
+Endpoint: reg1 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+    Delay      Time   Description
+-------------------------------------------------------------
+   1.0000    1.0000 ^ input external delay
+   0.0000    1.0000 ^ in1 (in)
+   0.0245    1.0245 ^ and1/ZN (AND2_X1)
+   0.0195    1.0440 ^ buf1/Z (BUF_X1)
+   0.0000    1.0440 ^ reg1/D (DFFR_X1)
+             1.0440   data arrival time
+
+   2.5000    2.5000   max_delay
+   0.0000    2.5000   clock reconvergence pessimism
+  -0.0321    2.4679   library setup time
+             2.4679   data required time
+-------------------------------------------------------------
+             2.4679   data required time
+            -1.0440   data arrival time
+-------------------------------------------------------------
+             1.4239   slack (MET)
+
+
+Startpoint: in1 (input port clocked by clk)
+Endpoint: reg1 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+    Delay      Time   Description
+-------------------------------------------------------------
+   1.0000    1.0000 v input external delay
+   0.0000    1.0000 v in1 (in)
+   0.0225    1.0225 v and1/ZN (AND2_X1)
+   0.0235    1.0460 v buf1/Z (BUF_X1)
+   0.0000    1.0460 v reg1/D (DFFR_X1)
+             1.0460   data arrival time
+
+   5.5000    5.5000   max_delay
+   0.0000    5.5000   clock reconvergence pessimism
+  -0.0391    5.4609   library setup time
+             5.4609   data required time
+-------------------------------------------------------------
+             5.4609   data required time
+            -1.0460   data arrival time
+-------------------------------------------------------------
+             4.4150   slack (MET)
+
+
+
+--- -through net and pin then unset ---
+thru_net_and_pin
+Startpoint: in2 (input port clocked by clk)
+Endpoint: reg1 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+    Delay      Time   Description
+-------------------------------------------------------------
+   1.0000    1.0000 v input external delay
+   0.0000    1.0000 v in2 (in)
+   0.0247    1.0247 v and1/ZN (AND2_X1)
+   0.0235    1.0482 v buf1/Z (BUF_X1)
+   0.0000    1.0482 v reg1/D (DFFR_X1)
+             1.0482   data arrival time
+
+   3.5000    3.5000   max_delay
+   0.0000    3.5000   clock reconvergence pessimism
+  -0.0391    3.4609   library setup time
+             3.4609   data required time
+-------------------------------------------------------------
+             3.4609   data required time
+            -1.0482   data arrival time
+-------------------------------------------------------------
+             2.4127   slack (MET)
+
+
+Startpoint: in2 (input port clocked by clk)
+Endpoint: reg1 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+    Delay      Time   Description
+-------------------------------------------------------------
+   1.0000    1.0000 v input external delay
+   0.0000    1.0000 v in2 (in)
+   0.0247    1.0247 v and1/ZN (AND2_X1)
+   0.0235    1.0482 v buf1/Z (BUF_X1)
+   0.0000    1.0482 v reg1/D (DFFR_X1)
+             1.0482   data arrival time
+
+   3.5000    3.5000   max_delay
+   0.0000    3.5000   clock reconvergence pessimism
+  -0.0391    3.4609   library setup time
+             3.4609   data required time
+-------------------------------------------------------------
+             3.4609   data required time
+            -1.0482   data arrival time
+-------------------------------------------------------------
+             2.4127   slack (MET)
+
+
+
+after_unset
+Startpoint: in2 (input port clocked by clk)
+Endpoint: reg1 (rising edge-triggered flip-flop clocked by clk)
+Path Group: clk
+Path Type: max
+
+    Delay      Time   Description
+-------------------------------------------------------------
+   0.0000    0.0000   clock clk (rise edge)
+   0.0000    0.0000   clock network delay (ideal)
+   1.0000    1.0000 v input external delay
+   0.0000    1.0000 v in2 (in)
+   0.0247    1.0247 v and1/ZN (AND2_X1)
+   0.0235    1.0482 v buf1/Z (BUF_X1)
+   0.0000    1.0482 v reg1/D (DFFR_X1)
+             1.0482   data arrival time
+
+  10.0000   10.0000   clock clk (rise edge)
+   0.0000   10.0000   clock network delay (ideal)
+   0.0000   10.0000   clock reconvergence pessimism
+            10.0000 ^ reg1/CK (DFFR_X1)
+  -0.0391    9.9609   library setup time
+             9.9609   data required time
+-------------------------------------------------------------
+             9.9609   data required time
+            -1.0482   data arrival time
+-------------------------------------------------------------
+             8.9127   slack (MET)
+
+
+
+Warning 198: ../../examples/gcd_sky130hd.v.gz line 527, module sky130_fd_sc_hd__tapvpwrvgnd_1 not found. Creating black box for TAP_11.
+gcd_exception_parallel_1t_8t_exact=OK

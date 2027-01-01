@@ -5875,6 +5875,16 @@ Sdc::filterRegQStates(const Pin *to_pin,
   }
 }
 
+// ---- OpenROAD fork: fast-path -thru exceptions check (begin) ----
+bool
+Sdc::hasFirstThruExceptions() const
+{
+  return !first_thru_pin_exceptions_.empty()
+    || !first_thru_edge_exceptions_.empty()
+    || !first_thru_inst_exceptions_.empty();
+}
+// ---- OpenROAD fork: fast-path -thru exceptions check (end) ----
+
 void
 Sdc::exceptionThruStates(const Pin *from_pin,
                          const Pin *to_pin,
@@ -5882,9 +5892,11 @@ Sdc::exceptionThruStates(const Pin *from_pin,
                          const MinMax *min_max,
                          ExceptionStateSet *&states)
 {
-  const ExceptionPathSet *exceptions =
-    findKeyValuePtr(first_thru_pin_exceptions_, to_pin);
-  exceptionThruStates(exceptions, to_rf, min_max, states);
+  if (!first_thru_pin_exceptions_.empty()) {
+    const ExceptionPathSet *exceptions =
+      findKeyValuePtr(first_thru_pin_exceptions_, to_pin);
+    exceptionThruStates(exceptions, to_rf, min_max, states);
+  }
 
   if (!first_thru_edge_exceptions_.empty()) {
     EdgePins edge_pins(from_pin, to_pin);
@@ -6051,25 +6063,36 @@ Sdc::isCompleteTo(ExceptionState *state,
   ExceptionTo *to = exception->to();
   return state->nextThru() == nullptr
     && to
+    && to->transition()->matches(rf)
+    && to->endTransition()->matches(rf)
     && exception->matches(min_max, true)
-    && mayCompleteTo(exception, pin)
-    && to->matches(pin, rf, network_);
+    && mayCompleteTo(exception, pin);
 }
 
 bool
 Sdc::mayCompleteTo(const ExceptionPath *exception,
                    const Pin *pin) const
 {
-  ExceptionPath *path = const_cast<ExceptionPath*>(exception);
-  const ExceptionPathSet *exceptions = findKeyValuePtr(to_pin_exceptions_, pin);
-  if (exceptions && exceptions->contains(path))
-    return true;
-  if (!to_inst_exceptions_.empty()) {
-    exceptions = findKeyValuePtr(to_inst_exceptions_, network_->instance(pin));
-    if (exceptions && exceptions->contains(path))
-      return true;
+  bool may_complete = false;
+  ExceptionTo *to = exception->to();
+  if (to) {
+    ExceptionPath *path = const_cast<ExceptionPath*>(exception);
+    if (!to_pin_exceptions_.empty() && to->pins()) {
+      const ExceptionPathSet *exceptions = findKeyValuePtr(to_pin_exceptions_, pin);
+      may_complete = exceptions && exceptions->contains(path);
+    }
+    if (!may_complete
+        && !to_inst_exceptions_.empty()
+        && to->instances()) {
+      const ExceptionPathSet *exceptions =
+        findKeyValuePtr(to_inst_exceptions_, network_->instance(pin));
+      may_complete = exceptions
+        && exceptions->contains(path)
+        && (network_->direction(pin)->isAnyInput()
+            || network_->direction(pin)->isInternal());
+    }
   }
-  return false;
+  return may_complete;
 }
 
 ////////////////////////////////////////////////////////////////

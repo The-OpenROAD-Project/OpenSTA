@@ -2,6 +2,21 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/31
+
+Added `Sdc::hasFirstThruExceptions()` to report whether any `-thru` exceptions
+are registered on pins, edges, or instances.
+
+`Search::thruTag`, `Search::findTag`, `Search::mutateTag`,
+`Search::fromRegClkTag`, `Search::thruClkTag`, and `Latches::latchOutArrival`
+now take an internal `TagCache *` instead of `TagSet *` for worker-local tag
+caching (callers passing `nullptr` are unchanged).
+
+`Search::findClkInfo`, `Search::thruClkInfo`, `Search::thruClkTag`,
+`Search::clkInfoWithCrprClkPath`, and `Latches::latchOutArrival` accept an
+optional `ClkInfoCache *clk_info_cache = nullptr` parameter for per-worker
+`ClkInfo` caching.
+
 ## 2026/12/18
 
 `Sdc::makeSceneBefore()` has been removed.

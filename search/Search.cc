@@ -2120,11 +2120,89 @@ Search::inputDelayTag(const Pin *pin,
 
 ////////////////////////////////////////////////////////////////
 
+// ---- OpenROAD fork: TagCache and ClkInfoCache (begin) ----
+class TagCache
+{
+public:
+  Tag *find(const Tag *probe,
+            const StaState *sta) const;
+  void insert(Tag *tag,
+              const StaState *sta);
+
+private:
+  static constexpr size_t capacity_ = 4096;
+  std::vector<Tag *> entries_;
+};
+
+class ClkInfoCache
+{
+public:
+  const ClkInfo *find(const ClkInfo *probe,
+                      const StaState *sta) const;
+  void insert(const ClkInfo *clk_info);
+
+private:
+  static constexpr size_t capacity_ = 1024;
+  std::vector<const ClkInfo *> entries_;
+};
+
+static size_t
+cacheSlot(size_t hash,
+          size_t mask)
+{
+  return ((hash * 0x9E3779B97F4A7C15ull) >> 32) & mask;
+}
+
+Tag *
+TagCache::find(const Tag *probe,
+               const StaState *sta) const
+{
+  Tag *tag = nullptr;
+  if (!entries_.empty()) {
+    Tag *cached = entries_[cacheSlot(probe->hash(true, sta), capacity_ - 1)];
+    if (cached && Tag::equal(cached, probe, sta))
+      tag = cached;
+  }
+  return tag;
+}
+
+void
+TagCache::insert(Tag *tag,
+                 const StaState *sta)
+{
+  if (entries_.empty())
+    entries_.assign(capacity_, nullptr);
+  entries_[cacheSlot(tag->hash(true, sta), capacity_ - 1)] = tag;
+}
+
+const ClkInfo *
+ClkInfoCache::find(const ClkInfo *probe,
+                   const StaState *sta) const
+{
+  const ClkInfo *clk_info = nullptr;
+  if (!entries_.empty()) {
+    const ClkInfo *cached = entries_[cacheSlot(probe->hash(), capacity_ - 1)];
+    if (cached && ClkInfo::equal(cached, probe, sta))
+      clk_info = cached;
+  }
+  return clk_info;
+}
+
+void
+ClkInfoCache::insert(const ClkInfo *clk_info)
+{
+  if (entries_.empty())
+    entries_.assign(capacity_, nullptr);
+  entries_[cacheSlot(clk_info->hash(), capacity_ - 1)] = clk_info;
+}
+// ---- OpenROAD fork: TagCache and ClkInfoCache (end) ----
+
 PathVisitor::PathVisitor(const StaState *sta) :
 
   StaState(sta),
   pred_(sta->search()->evalPred()),
-  tag_cache_(nullptr)
+  tag_cache_(nullptr),
+  clk_info_cache_(nullptr)
 {
 }
 
@@ -2134,16 +2212,15 @@ PathVisitor::PathVisitor(SearchPred *pred,
 
   StaState(sta),
   pred_(pred),
-  tag_cache_(make_tag_cache ? new TagSet(128,
-                                         TagSet::hasher(sta),
-                                         TagSet::key_equal(sta))
-                            : nullptr)
+  tag_cache_(make_tag_cache ? new TagCache() : nullptr),
+  clk_info_cache_(make_tag_cache ? new ClkInfoCache() : nullptr)
 {
 }
 
 PathVisitor::~PathVisitor()
 {
   delete tag_cache_;
+  delete clk_info_cache_;
 }
 
 void
@@ -2290,7 +2367,7 @@ PathVisitor::visitFromPath(const Pin *from_pin,
           bool arc_delay_min_max_eq = delayEqual(arc_delay, arc_delay_opp, this);
           to_tag = search_->thruClkTag(from_path, from_vertex, from_tag, true,
                                        edge, to_rf, arc_delay_min_max_eq,
-                                       min_max, scene);
+                                       min_max, scene, tag_cache_, clk_info_cache_);
           if (to_tag)
             to_arrival = delaySum(from_arrival, arc_delay, this);
         }
@@ -2328,9 +2405,11 @@ PathVisitor::visitFromPath(const Pin *from_pin,
         const ClkInfo *to_clk_info = from_clk_info;
         if (from_clk_info->crprClkPath(this) == nullptr
             || network_->direction(to_pin)->isInternal())
-          to_clk_info = search_->clkInfoWithCrprClkPath(from_clk_info, from_path);
+          to_clk_info = search_->clkInfoWithCrprClkPath(from_clk_info, from_path,
+                                                        clk_info_cache_);
         to_tag = search_->fromRegClkTag(from_pin, from_rf, clk, clk_rf, to_clk_info,
-                                        to_pin, to_rf, min_max, from_tag->scene());
+                                        to_pin, to_rf, min_max, from_tag->scene(),
+                                        tag_cache_);
         if (to_tag)
           to_tag = search_->thruTag(to_tag, edge, to_rf, tag_cache_);
         from_arrival = search_->clkPathArrival(from_path, from_clk_info,
@@ -2346,7 +2425,7 @@ PathVisitor::visitFromPath(const Pin *from_pin,
       arc_delay = search_->deratedDelay(from_vertex, arc, edge, false, min_max,
                                         dcalc_ap, sdc);
       latches_->latchOutArrival(from_path, arc, edge, to_tag, arc_delay,
-                                to_arrival);
+                                to_arrival, tag_cache_, clk_info_cache_);
       if (to_tag)
         to_tag = search_->thruTag(to_tag, edge, to_rf, tag_cache_);
     }
@@ -2378,7 +2457,7 @@ PathVisitor::visitFromPath(const Pin *from_pin,
       to_tag = search_->thruClkTag(from_path, from_vertex, from_tag,
                                    to_propagates_clk, edge, to_rf,
                                    arc_delay_min_max_eq,
-                                   min_max, scene);
+                                   min_max, scene, tag_cache_, clk_info_cache_);
       to_arrival = delaySum(from_arrival, arc_delay, this);
     }
   }
@@ -2523,7 +2602,8 @@ Search::fromRegClkTag(const Pin *from_pin,
                       const Pin *to_pin,
                       const RiseFall *to_rf,
                       const MinMax *min_max,
-                      Scene *scene)
+                      Scene *scene,
+                      TagCache *tag_cache)
 {
   Sdc *sdc = scene->sdc();
   ExceptionStateSet *states = nullptr;
@@ -2531,7 +2611,7 @@ Search::fromRegClkTag(const Pin *from_pin,
     // Hack for filter -from reg/Q.
     sdc->filterRegQStates(to_pin, to_rf, min_max, states);
     return findTag(scene, to_rf, min_max, clk_info, false, nullptr, false, states,
-                   true, nullptr);
+                   true, tag_cache);
   }
   else
     return nullptr;
@@ -2540,7 +2620,8 @@ Search::fromRegClkTag(const Pin *from_pin,
 // Insert from_path as ClkInfo crpr_clk_path.
 const ClkInfo *
 Search::clkInfoWithCrprClkPath(const ClkInfo *from_clk_info,
-                               Path *from_path)
+                               Path *from_path,
+                               ClkInfoCache *clk_info_cache)
 {
   Scene *scene = from_clk_info->scene();
   if (crprActive(scene->mode()))
@@ -2549,7 +2630,7 @@ Search::clkInfoWithCrprClkPath(const ClkInfo *from_clk_info,
                        from_clk_info->isGenClkSrcPath(),
                        from_clk_info->pulseClkSense(), from_clk_info->insertion(),
                        from_clk_info->latency(), from_clk_info->uncertainties(),
-                       from_clk_info->minMax(), from_path);
+                       from_clk_info->minMax(), from_path, clk_info_cache);
   else
     return from_clk_info;
 }
@@ -2560,7 +2641,7 @@ Tag *
 Search::thruTag(Tag *from_tag,
                 Edge *edge,
                 const RiseFall *to_rf,
-                TagSet *tag_cache)
+                TagCache *tag_cache)
 {
   const Pin *from_pin = edge->from(graph_)->pin();
   Vertex *to_vertex = edge->to(graph_);
@@ -2585,7 +2666,9 @@ Search::thruClkTag(Path *from_path,
                    const RiseFall *to_rf,
                    bool arc_delay_min_max_eq,
                    const MinMax *min_max,
-                   Scene *scene)
+                   Scene *scene,
+                   TagCache *tag_cache,
+                   ClkInfoCache *clk_info_cache)
 {
   const Pin *from_pin = edge->from(graph_)->pin();
   Vertex *to_vertex = edge->to(graph_);
@@ -2599,10 +2682,10 @@ Search::thruClkTag(Path *from_path,
                     && (role->isWire() || role == TimingRole::combinational()));
   const ClkInfo *to_clk_info = thruClkInfo(
       from_path, from_vertex, from_clk_info, from_is_clk, edge, to_vertex, to_pin,
-      to_is_clk, arc_delay_min_max_eq, min_max, scene);
+      to_is_clk, arc_delay_min_max_eq, min_max, scene, clk_info_cache);
   Tag *to_tag = mutateTag(from_tag, from_pin, from_rf, from_is_clk, from_clk_info,
                           to_pin, to_rf, to_is_clk, to_is_reg_clk, false,
-                          to_clk_info, nullptr, nullptr);
+                          to_clk_info, nullptr, tag_cache);
   return to_tag;
 }
 
@@ -2617,7 +2700,8 @@ Search::thruClkInfo(Path *from_path,
                     bool to_is_clk,
                     bool arc_delay_min_max_eq,
                     const MinMax *min_max,
-                    Scene *scene)
+                    Scene *scene,
+                    ClkInfoCache *clk_info_cache)
 {
   const ClkInfo *to_clk_info = from_clk_info;
   const Sdc *sdc = scene->sdc();
@@ -2737,7 +2821,7 @@ Search::thruClkInfo(Path *from_path,
     to_clk_info = findClkInfo(
         scene, from_clk_edge, from_clk_info->clkSrc(), to_clk_prop, gen_clk_src,
         from_clk_info->isGenClkSrcPath(), to_pulse_sense, to_insertion, to_latency,
-        to_uncertainties, min_max, to_crpr_clk_path);
+        to_uncertainties, min_max, to_crpr_clk_path, clk_info_cache);
   return to_clk_info;
 }
 
@@ -2762,7 +2846,7 @@ Search::mutateTag(Tag *from_tag,
                   bool to_is_segment_start,
                   const ClkInfo *to_clk_info,
                   InputDelay *to_input_delay,
-                  TagSet *tag_cache)
+                  TagCache *tag_cache)
 {
   ExceptionStateSet *new_states = nullptr;
   ExceptionStateSet *from_states = from_tag->states();
@@ -2803,7 +2887,8 @@ Search::mutateTag(Tag *from_tag,
     }
 
     // Get the set of -thru exceptions starting at to_pin/edge.
-    sdc->exceptionThruStates(from_pin, to_pin, to_rf, min_max, new_states);
+    if (sdc->hasFirstThruExceptions())
+      sdc->exceptionThruStates(from_pin, to_pin, to_rf, min_max, new_states);
     if (new_states || state_change) {
       // Second pass to apply state changes and add updated existing
       // states to new states.
@@ -2835,7 +2920,7 @@ Search::mutateTag(Tag *from_tag,
       }
     }
   }
-  else
+  else if (sdc->hasFirstThruExceptions())
     // Get the set of -thru exceptions starting at to_pin/edge.
     sdc->exceptionThruStates(from_pin, to_pin, to_rf, min_max, new_states);
 
@@ -3179,12 +3264,12 @@ Search::findTag(Scene *scene,
                 bool is_segment_start,
                 ExceptionStateSet *states,
                 bool own_states,
-                TagSet *tag_cache)
+                TagCache *tag_cache)
 {
   Tag probe(scene, 0, rf, min_max, clk_info, is_clk, input_delay, is_segment_start,
             states, false);
   if (tag_cache) {
-    Tag *tag = findKey(*tag_cache, &probe);
+    Tag *tag = tag_cache->find(&probe, this);
     if (tag) {
       if (own_states)
         delete states;
@@ -3211,7 +3296,7 @@ Search::findTag(Scene *scene,
         filter_tags_.push_back(tagsTableRfIndex(tag_index, rf1));
       tag_set_->insert(tag1);
       if (tag_cache)
-        tag_cache->insert(tag1);
+        tag_cache->insert(tag1, this);
       if (rf1 == rf)
         tag = tag1;
 
@@ -3232,6 +3317,8 @@ Search::findTag(Scene *scene,
       tag_set_->reserve(tag_capacity);
     }
   }
+  else if (tag_cache)
+    tag_cache->insert(tag, this);
   if (own_states)
     delete states;
   return tag;
@@ -3279,20 +3366,28 @@ Search::findClkInfo(Scene *scene,
                     float latency,
                     const ClockUncertainties *uncertainties,
                     const MinMax *min_max,
-                    Path *crpr_clk_path)
+                    Path *crpr_clk_path,
+                    ClkInfoCache *clk_info_cache)
 {
   const ClkInfo probe(scene, clk_edge, clk_src, is_propagated, gen_clk_src,
                       gen_clk_src_path, pulse_clk_sense, insertion, latency,
                       uncertainties, min_max, crpr_clk_path, this);
-  LockGuard lock(clk_info_lock_);
-  const ClkInfo *clk_info = findKey(*clk_info_set_, &probe);
+  const ClkInfo *clk_info = clk_info_cache
+    ? clk_info_cache->find(&probe, this)
+    : nullptr;
   if (clk_info == nullptr) {
-    clk_info = new ClkInfo(scene, clk_edge, clk_src, is_propagated, gen_clk_src,
-                           gen_clk_src_path, pulse_clk_sense, insertion, latency,
-                           uncertainties, min_max, crpr_clk_path, this);
-    clk_info_set_->insert(clk_info);
-    if (clk_info->crprPathRefsFilter())
-      made_filter_clk_info_ = true;
+    LockGuard lock(clk_info_lock_);
+    clk_info = findKey(*clk_info_set_, &probe);
+    if (clk_info == nullptr) {
+      clk_info = new ClkInfo(scene, clk_edge, clk_src, is_propagated, gen_clk_src,
+                             gen_clk_src_path, pulse_clk_sense, insertion, latency,
+                             uncertainties, min_max, crpr_clk_path, this);
+      clk_info_set_->insert(clk_info);
+      if (clk_info->crprPathRefsFilter())
+        made_filter_clk_info_ = true;
+    }
+    if (clk_info_cache)
+      clk_info_cache->insert(clk_info);
   }
   return clk_info;
 }
