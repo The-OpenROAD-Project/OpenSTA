@@ -1,0 +1,23 @@
+--- bidirect inst paths enabled with top-level inout loop ---
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+out4 (output)                           9.00    1.04    7.96 (MET)
+
+--- delete instance and force full relevelize ---
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+out4 (output)                           9.00    1.04    7.96 (MET)
+
+max_delay/setup group clk
+
+                                     Required  Actual
+Endpoint                               Delay   Delay   Slack
+------------------------------------------------------------
+out5 (output)                           9.00    0.08    8.92 (MET)
+
