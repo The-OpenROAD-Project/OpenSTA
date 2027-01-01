@@ -8,6 +8,7 @@ sta_module_tests("search"
     bfs_lazy_visitors
     bfs_parallel
     check_setup_max_delay
+    check_slews_const
     check_timing
     check_types_deep
     clk_arrivals_threads

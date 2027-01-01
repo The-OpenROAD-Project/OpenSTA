@@ -1,0 +1,60 @@
+--- tie cells and propagated constants (te unconstrained) ---
+count=12
+max slew
+
+Pin                                    Limit    Slew   Slack
+------------------------------------------------------------
+zte                                     1.00  500.00 -499.00 (VIOLATED)
+
+max slew
+
+Pin                                    Limit    Slew   Slack
+------------------------------------------------------------
+zte                                     1.00  500.00 -499.00 (VIOLATED)
+ate/Y                                   1.00  500.00 -499.00 (VIOLATED)
+a/A                                     1.00   18.47  -17.47 (VIOLATED)
+ate/A                                   1.00   18.47  -17.47 (VIOLATED)
+bq/A                                    1.00   18.47  -17.47 (VIOLATED)
+r/QN                                    1.00   18.47  -17.47 (VIOLATED)
+d                                       1.00   10.00   -9.00 (VIOLATED)
+te                                      1.00   10.00   -9.00 (VIOLATED)
+ate/B                                   1.00   10.00   -9.00 (VIOLATED)
+r/D                                     1.00   10.00   -9.00 (VIOLATED)
+q                                       1.00    3.95   -2.95 (VIOLATED)
+bq/Y                                    1.00    3.95   -2.95 (VIOLATED)
+
+--- set_case_analysis 0 on te (propagates through ate) ---
+count=8
+max slew
+
+Pin                                    Limit    Slew   Slack
+------------------------------------------------------------
+a/A                                     1.00   18.47  -17.47 (VIOLATED)
+
+max slew
+
+Pin                                    Limit    Slew   Slack
+------------------------------------------------------------
+a/A                                     1.00   18.47  -17.47 (VIOLATED)
+ate/A                                   1.00   18.47  -17.47 (VIOLATED)
+bq/A                                    1.00   18.47  -17.47 (VIOLATED)
+r/QN                                    1.00   18.47  -17.47 (VIOLATED)
+d                                       1.00   10.00   -9.00 (VIOLATED)
+r/D                                     1.00   10.00   -9.00 (VIOLATED)
+q                                       1.00    3.95   -2.95 (VIOLATED)
+bq/Y                                    1.00    3.95   -2.95 (VIOLATED)
+
+--- set_case_analysis 1 on te (ate/Y stays non-constant) ---
+count=10
+--- set_case_analysis rising on te (not constant) ---
+count=12
+--- unset_case_analysis on te ---
+count=12
+--- with clock data_path slew limit and set_case_analysis 0 ---
+count=8
+max slew
+
+Pin                                    Limit    Slew   Slack
+------------------------------------------------------------
+a/A                                     1.00   18.47  -17.47 (VIOLATED)
+

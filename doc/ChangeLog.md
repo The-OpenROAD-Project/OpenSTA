@@ -5,6 +5,12 @@ See [API changes](ApiChanges.md) for changes to the STA API.
 
 ## 2026/12/27
 
+Slew checks (`report_check_types -max_slew` / `-min_slew`, `maxSlewCheck`, and
+`maxSlewViolationCount`) now skip constant pins, matching capacitance and fanout
+checks. Existing flows with slew violations on constant pins (such as tie cells
+or `set_case_analysis` nets) will report fewer violations and may report a
+different worst slew.
+
 Calling `set_clock_transition` or `unset_clock_transition` on a non-virtual
 clock after delay calculation now invalidates cached delays so downstream arcs
 and timing checks reflect the updated clock slew instead of keeping stale
