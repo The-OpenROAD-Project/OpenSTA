@@ -65,6 +65,7 @@ sta_module_tests("search"
     register_deep
     register_filter_combos
     register_latch_sim
+    remove_clock
     report_fields_formats
     report_formats
     report_gated_datacheck

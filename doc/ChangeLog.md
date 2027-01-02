@@ -3,6 +3,27 @@
 This file summarizes user visible changes for each release.
 See [API changes](ApiChanges.md) for changes to the STA API.
 
+## 2026/12/29
+
+Calling `delete_clock` or `delete_generated_clock` now clears the mode's clock
+network and hierarchical-pin clock disables immediately, invalidates cached
+endpoints and generated-clock waveforms (including nested generated clocks),
+and clears cached clock skews, preventing use-after-free reads of deleted
+`Clock` objects during subsequent delay calculation or arrival search.
+Removing or replacing a non-virtual clock (or deleting a generated
+clock's source pin) now also invalidates cached delays and clears cached clock
+skews so downstream arcs and timing checks do not retain stale ideal-clock
+slews. Endpoint and `get_fanout` queries made before the first timing update
+now ensure the clock network so clock-gating endpoints are included. Calling
+`create_clock` or `create_generated_clock` after a timing update now also
+invalidates cached endpoints so clock-gating endpoints of the new clock are
+included in later slack, WNS, and TNS reports. Existing flows that remove or
+replace a non-virtual clock or remove a master clock with surviving
+generated clocks after delay calculation, create a clock after a timing update,
+or query endpoints or `get_fanout` before the first timing update may observe
+different reported delays, generated-clock periods, slacks, WNS, TNS, and
+timing checks.
+
 ## 2026/12/27
 
 Calling `set_clock_transition` or `unset_clock_transition` on a non-virtual

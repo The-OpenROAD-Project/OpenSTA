@@ -2963,9 +2963,7 @@ TEST_F(StaInitTest, StaEndpointPins) {
 }
 
 TEST_F(StaInitTest, StaEndpointViolationCount) {
-  // endpointViolationCount segfaults without graph - just verify exists
-  auto fn = &Sta::endpointViolationCount;
-  expectCallablePointerUsable(fn);
+  EXPECT_THROW(sta_->endpointViolationCount(MinMax::max()), std::exception);
 }
 
 TEST_F(StaInitTest, StaUpdateGeneratedClks2) {

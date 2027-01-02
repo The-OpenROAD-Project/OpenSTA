@@ -1,0 +1,16 @@
+--- non-virtual delete_clock ---
+delay_calc: delays invalid
+PASS: post-delete report_clock_skew clean
+PASS: delete_clock restores clk_fast delays
+--- virtual delete_clock ---
+PASS: fanout endpoints include cg/A2
+PASS: endpoint_count after virtual delete_clock
+PASS: cg/A2 slack matches reference
+PASS: post-delete report_checks clean
+PASS: g1 period after master delete
+PASS: g2 period after master delete
+--- fresh create_clock ---
+PASS: post-create_clock report_clock_skew clean
+PASS: replaced clock matches ref_fast
+PASS: out1 clocked by clk_top after clk_sub delete
+PASS: delete_instance with hpin clk and genclk source clean
