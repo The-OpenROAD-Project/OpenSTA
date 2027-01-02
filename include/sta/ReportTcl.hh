@@ -30,6 +30,8 @@
 
 namespace sta {
 
+struct EncapChannelState;
+
 // Encapsulate the Tcl stdout and stderr channels to print to the
 // report object so that the output from Tcl puts and errors can be
 // logged and redirected.
@@ -75,6 +77,7 @@ private:
   // Encapsulated channels that print on this object.
   Tcl_Channel tcl_encap_stdout_{nullptr};
   Tcl_Channel tcl_encap_stderr_{nullptr};
+  EncapChannelState *channel_state_{nullptr};
 };
 
 } // namespace sta
