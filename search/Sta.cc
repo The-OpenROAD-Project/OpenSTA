@@ -768,8 +768,19 @@ LibertyLibrary *
 Sta::readLiberty(std::string_view filename,
                  bool infer_latches)
 {
+  return readLiberty(filename, infer_latches, false, false);
+}
+
+// OpenROAD fork: read_liberty -skip ccs|internal_power.
+LibertyLibrary *
+Sta::readLiberty(std::string_view filename,
+                 bool infer_latches,
+                 bool skip_ccs,
+                 bool skip_internal_power)
+{
   Stats stats(debug_, report_);
-  LibertyLibrary *library = readLibertyFile(filename, infer_latches);
+  LibertyLibrary *library = readLibertyFile(filename, infer_latches, skip_ccs,
+                                            skip_internal_power);
   if (library
       // The default library is the first library read.
       // This corresponds to a link_path of '*'.
@@ -784,9 +795,12 @@ Sta::readLiberty(std::string_view filename,
 
 LibertyLibrary *
 Sta::readLibertyFile(std::string_view filename,
-                     bool infer_latches)
+                     bool infer_latches,
+                     bool skip_ccs,
+                     bool skip_internal_power)
 {
-  LibertyLibrary *liberty = sta::readLibertyFile(filename, infer_latches, network_);
+  LibertyLibrary *liberty = sta::readLibertyFile(filename, infer_latches, skip_ccs,
+                                                 skip_internal_power, network_);
   if (liberty) {
     if (cmd_scene_->name() == "default") {
       for (const MinMax *min_max : MinMax::range())

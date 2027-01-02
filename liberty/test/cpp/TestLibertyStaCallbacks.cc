@@ -1702,7 +1702,7 @@ library(test_r9_49) {
   std::string tmp_path = makeUniqueTmpPath();
   writeLibContent(content, tmp_path);
   // Read via readLibertyFile which exercises LibertyParser/LibertyReader directly
-  LibertyReader reader(tmp_path.c_str(), false, sta_->network());
+  LibertyReader reader(tmp_path.c_str(), false, false, false, sta_->network());
   LibertyLibrary *lib = reader.readLibertyFile(tmp_path.c_str());
   EXPECT_NE(lib, nullptr);
   EXPECT_EQ(remove(tmp_path.c_str()), 0);

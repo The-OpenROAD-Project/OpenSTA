@@ -76,17 +76,24 @@ scaleFloats(FloatSeq &floats,
 LibertyLibrary *
 readLibertyFile(std::string_view filename,
                 bool infer_latches,
+                bool skip_ccs,
+                bool skip_internal_power,
                 Network *network)
 {
-  LibertyReader reader(filename, infer_latches, network);
+  LibertyReader reader(filename, infer_latches, skip_ccs, skip_internal_power,
+                       network);
   return reader.readLibertyFile(filename);
 }
 
 LibertyReader::LibertyReader(std::string_view filename,
                              bool infer_latches,
+                             bool skip_ccs,
+                             bool skip_internal_power,
                              Network *network) :
   filename_(filename),
   infer_latches_(infer_latches),
+  skip_ccs_(skip_ccs),
+  skip_internal_power_(skip_internal_power),
   report_(network->report()),
   debug_(network->debug()),
   network_(network),
@@ -502,6 +509,7 @@ LibertyReader::makeLibrary(const LibertyGroup *library_group)
     // Make a new library even if a library with the same name exists.
     // Both libraries may be accessed by min/max analysis points.
     library_ = network_->makeLibertyLibrary(lib_name, filename_);
+    library_->setInternalPowerSkipped(skip_internal_power_);
     // 1ns default
     time_scale_ = 1E-9F;
     // 1ohm default
@@ -1215,7 +1223,8 @@ LibertyReader::readCell(LibertyCell *cell,
     readPortAttributes(cell, ports, port_group);
     makePortFuncs(cell, ports, port_group);
     makeTimingArcs(cell, ports, port_group);
-    readInternalPowerGroups(cell, ports, port_group);
+    if (!skip_internal_power_)
+      readInternalPowerGroups(cell, ports, port_group);
   }
 
   cell->finish(infer_latches_, report_, debug_);
@@ -2446,8 +2455,12 @@ LibertyReader::makeTableModels(LibertyCell *cell,
                     sta::format("ocv_skewness_{}_transition", rf->to_string()),
                     rf, slew_models, GateTableModel::checkAxes);
 
-      ReceiverModelPtr receiver_model = readReceiverCapacitance(timing_group, rf);
-      OutputWaveforms *output_waveforms = readOutputWaveforms(timing_group, rf);
+      ReceiverModelPtr receiver_model = nullptr;
+      OutputWaveforms *output_waveforms = nullptr;
+      if (!skip_ccs_) {
+        receiver_model = readReceiverCapacitance(timing_group, rf);
+        output_waveforms = readOutputWaveforms(timing_group, rf);
+      }
 
       timing_attrs.setModel(rf, new GateTableModel(cell, delay_models,
                                                    slew_models,

@@ -192,6 +192,13 @@ public:
 
   virtual LibertyLibrary *readLiberty(std::string_view filename,
                                       bool infer_latches);
+  // OpenROAD fork: skip_ccs does not build output_current and
+  // receiver_capacitance models, skip_internal_power does not build
+  // internal_power models.
+  virtual LibertyLibrary *readLiberty(std::string_view filename,
+                                      bool infer_latches,
+                                      bool skip_ccs,
+                                      bool skip_internal_power);
   bool readVerilog(std::string_view filename);
   // Network readers call this to notify the Sta to delete any previously
   // linked network.
@@ -1706,8 +1713,11 @@ protected:
   virtual void makeObservers();
   NetworkEdit *networkCmdEdit();
 
+  // OpenROAD fork: skip_ccs and skip_internal_power for read_liberty -skip.
   LibertyLibrary *readLibertyFile(std::string_view filename,
-                                  bool infer_latches);
+                                  bool infer_latches,
+                                  bool skip_ccs = false,
+                                  bool skip_internal_power = false);
   void delayCalcPreamble();
   void delaysInvalidFrom(const Port *port);
   void delaysInvalidFromFanin(const Port *port);

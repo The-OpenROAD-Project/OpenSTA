@@ -26,6 +26,7 @@ sta_module_tests("liberty"
     read_sky130
     scan_signal_types
     seq_scan_bus
+    skip_ccs_power
     sky130_corners
     timing_models
     timing_types_deep

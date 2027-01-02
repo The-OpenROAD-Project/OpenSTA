@@ -34,6 +34,8 @@ class LibertyLibrary;
 LibertyLibrary *
 readLibertyFile(std::string_view filename,
                 bool infer_latches,
+                bool skip_ccs,
+                bool skip_internal_power,
                 Network *network);
 
 } // namespace sta
