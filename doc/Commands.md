@@ -691,7 +691,7 @@ The `get_fanin`  command returns traverses the design from sink_list pins, ports
 ### Options
 
 `-to` {: #opt-get_fanin-to }
-: `sink_list`: List of pins, ports, or nets to find the fanin of. For nets, the fanin of driver pins on the nets are returned.
+: `sink_list`: List of pins, ports, or nets to find the fanin of. For nets, the fanin of all pins connected to the nets are returned.
 
 `-flat` {: #opt-get_fanin-flat }
 : With `-flat` pins in the fanin at any hierarchy level are returned. Without `-flat` only pins at the same hierarchy level as the sinks are returned.

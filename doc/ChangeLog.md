@@ -11,6 +11,12 @@ and timing checks reflect the updated clock slew instead of keeping stale
 values. Existing flows that call these commands after delay calculation may
 observe different reported delays, slacks, and timing checks.
 
+## 2026/12/23
+
+Fixed `get_fanin -to` and `get_fanout -from` dropping pins of multi-pin
+nets and crashing on unloaded nets or empty pin lists. `get_fanout` now
+reports a usage error when `-from` is omitted.
+
 ## 2026/12/18
 
 The read_saif command now annotates activities from `(PORT ...)` sections

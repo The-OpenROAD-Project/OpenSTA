@@ -2615,6 +2615,27 @@ TEST_F(StaDesignTest, FindFaninInstances) {
   sta_->findFaninInstances(&to_pins, false, false, 0, 10, false, false, sta_->cmdMode());
 }
 
+TEST_F(StaDesignTest, FindFaninFanoutNullAndEmpty) {
+  const Mode *mode = sta_->cmdMode();
+  PinSeq empty_pins;
+  EXPECT_TRUE(sta_->findFaninPins(nullptr, false, false, 0, 10,
+                                  false, false, mode).empty());
+  EXPECT_TRUE(sta_->findFanoutPins(nullptr, false, false, 0, 10,
+                                   false, false, mode).empty());
+  EXPECT_TRUE(sta_->findFaninInstances(nullptr, false, false, 0, 10,
+                                       false, false, mode).empty());
+  EXPECT_TRUE(sta_->findFanoutInstances(nullptr, false, false, 0, 10,
+                                        false, false, mode).empty());
+  EXPECT_TRUE(sta_->findFaninPins(&empty_pins, false, false, 0, 10,
+                                  false, false, mode).empty());
+  EXPECT_TRUE(sta_->findFanoutPins(&empty_pins, false, false, 0, 10,
+                                   false, false, mode).empty());
+  EXPECT_TRUE(sta_->findFaninInstances(&empty_pins, false, false, 0, 10,
+                                       false, false, mode).empty());
+  EXPECT_TRUE(sta_->findFanoutInstances(&empty_pins, false, false, 0, 10,
+                                        false, false, mode).empty());
+}
+
 // --- Sta: setVoltage ---
 
 TEST_F(StaDesignTest, SetVoltage) {
