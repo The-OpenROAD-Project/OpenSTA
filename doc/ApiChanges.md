@@ -6,6 +6,15 @@ This file summarizes STA API changes for each release.
 
 `Sdc::makeSceneBefore()` has been removed.
 
+## 2026/12/17
+
+Added `Sta::findDelays(Level min_level, Level level)`,
+`GraphDelayCalc::findDelays(Level min_level, Level level)`,
+`GraphDelayCalc::delaysExist()`, and
+`Search::findArrivals(Level min_level, Level level)` to compute incremental
+delays and arrivals within `[min_level, level]` without draining lower-level
+invalid queues.
+
 ## 2026/12/15
 
 Added `VertexVisitor::workerId()` and `VertexVisitor::setWorkerId(int)`.

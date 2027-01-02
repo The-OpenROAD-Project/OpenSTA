@@ -1476,6 +1476,10 @@ public:
   virtual void findDelays(Vertex *to_vertex);
   // Find arc delays and vertex slews thru to level.
   virtual void findDelays(Level level);
+  // OpenROAD fork: find arc delays and vertex slews from min_level thru level
+  // without draining invalid_delays_ below min_level.
+  virtual void findDelays(Level min_level,
+                          Level level);
   // Percentage (0.0:1.0) change in delay that causes downstream
   // delays to be recomputed during incremental delay calculation.
   // Defaults to 0.0 for maximum accuracy and slowest incremental speed.

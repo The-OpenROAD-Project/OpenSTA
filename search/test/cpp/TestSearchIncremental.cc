@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 #include <tcl.h>
 #include <cmath>
+#include "Bfs.hh"
+#include "Delay.hh"
 #include "MinMax.hh"
 #include "Transition.hh"
 #include "Scene.hh"
@@ -12,8 +14,11 @@
 #include "Network.hh"
 #include "Liberty.hh"
 #include "Graph.hh"
+#include "GraphDelayCalc.hh"
+#include "Path.hh"
 #include "Search.hh"
 #include "TimingArc.hh"
+#include "search/Levelize.hh"
 
 namespace sta {
 
@@ -2050,6 +2055,335 @@ TEST_F(IncrementalTimingTest, DeletePinCleansPortDelays) {
   EXPECT_EQ(sdc->outputDelays().size(), base_out_delays - 1);
   EXPECT_EQ(sdc->exceptions().size(), base_exc_cnt - 1);
   EXPECT_FALSE(std::isnan(sta_->worstSlack(MinMax::max())));
+}
+
+// Coverage for level-bounded incremental findDelays/findArrivals preserving
+// lower-level invalidations.
+TEST_F(IncrementalTimingTest, LevelBoundedDelaysAndArrivals) {
+  Network *network = sta_->cmdNetwork();
+  Graph *graph = sta_->graph();
+  Search *search = sta_->search();
+  GraphDelayCalc *gdc = sta_->graphDelayCalc();
+  Instance *and1 = network->findInstance("and1");
+  Instance *buf1 = network->findInstance("buf1");
+  Instance *reg1 = network->findInstance("reg1");
+  LibertyCell *and2_x4 = network->findLibertyCell("AND2_X4");
+  LibertyCell *buf_x4 = network->findLibertyCell("BUF_X4");
+  ASSERT_TRUE(and1 && buf1 && reg1 && and2_x4 && buf_x4);
+  EXPECT_TRUE(gdc->delaysExist());
+
+  Pin *and1_a1 = network->findPin(and1, "A1");
+  Pin *and1_zn = network->findPin(and1, "ZN");
+  Pin *buf1_a = network->findPin(buf1, "A");
+  Pin *buf1_z = network->findPin(buf1, "Z");
+  Pin *reg1_d = network->findPin(reg1, "D");
+  ASSERT_TRUE(and1_a1 && and1_zn && buf1_a && buf1_z && reg1_d);
+
+  Vertex *buf1_z_v = graph->pinDrvrVertex(buf1_z);
+  Vertex *reg1_d_v = graph->pinLoadVertex(reg1_d);
+  ASSERT_TRUE(buf1_z_v && reg1_d_v);
+
+  // Use 0ns input delay so gate-delay changes (~10-100ps) are not masked by
+  // float32 precision against SetUp()'s 0.5s input delay.
+  Sdc *sdc = sta_->cmdSdc();
+  Clock *clk = sdc->findClock("clk");
+  Instance *top = network->topInstance();
+  ASSERT_TRUE(clk && top);
+  sta_->setInputDelay(network->findPin(top, "in1"), RiseFallBoth::riseFall(),
+                      clk, RiseFall::rise(), nullptr, false, false,
+                      MinMaxAll::all(), false, 0.0f, sdc);
+  sta_->setInputDelay(network->findPin(top, "in2"), RiseFallBoth::riseFall(),
+                      clk, RiseFall::rise(), nullptr, false, false,
+                      MinMaxAll::all(), false, 0.0f, sdc);
+  sta_->updateTiming(true);
+
+  const DcalcAPIndex ap_index =
+      sta_->cmdScene()->dcalcAnalysisPtIndex(MinMax::max());
+  Edge *and1_edge = nullptr;
+  const TimingArc *and1_arc = nullptr;
+  graph->gateEdgeArc(and1_a1, RiseFall::rise(), and1_zn, RiseFall::rise(),
+                     and1_edge, and1_arc);
+  Edge *buf1_edge = nullptr;
+  const TimingArc *buf1_arc = nullptr;
+  graph->gateEdgeArc(buf1_a, RiseFall::rise(), buf1_z, RiseFall::rise(),
+                     buf1_edge, buf1_arc);
+  ASSERT_TRUE(and1_edge && and1_arc && buf1_edge && buf1_arc);
+
+  auto raw_max_rise_arrival = [this] (Vertex *v) {
+    VertexPathIterator path_iter(v, RiseFall::rise(), MinMax::max(), sta_);
+    EXPECT_TRUE(path_iter.hasNext());
+    return path_iter.hasNext() ? delayAsFloat(path_iter.next()->arrival()) : 0.0f;
+  };
+
+  const float and1_delay_before =
+      delayAsFloat(graph->arcDelay(and1_edge, and1_arc, ap_index));
+  const float buf1_delay_before =
+      delayAsFloat(graph->arcDelay(buf1_edge, buf1_arc, ap_index));
+  const float reg1_arr_before = raw_max_rise_arrival(reg1_d_v);
+
+  // Invalidate both lower-level and1 and higher-level buf1.
+  sta_->replaceCell(and1, and2_x4);
+  sta_->replaceCell(buf1, buf_x4);
+
+  // Re-fetch arcs after replaceCell swaps TimingArcSets on the edges.
+  graph->gateEdgeArc(and1_a1, RiseFall::rise(), and1_zn, RiseFall::rise(),
+                     and1_edge, and1_arc);
+  graph->gateEdgeArc(buf1_a, RiseFall::rise(), buf1_z, RiseFall::rise(),
+                     buf1_edge, buf1_arc);
+  ASSERT_TRUE(and1_edge && and1_arc && buf1_edge && buf1_arc);
+
+  sta_->findDelays(buf1_z_v->level(), reg1_d_v->level());
+  search->findArrivals(buf1_z_v->level(), reg1_d_v->level());
+  EXPECT_FALSE(search->arrivalsValid());
+
+  // Lower-level and1 stayed deferred while [buf1_z, reg1_d] updated.
+  const float and1_delay_mid =
+      delayAsFloat(graph->arcDelay(and1_edge, and1_arc, ap_index));
+  const float buf1_delay_mid =
+      delayAsFloat(graph->arcDelay(buf1_edge, buf1_arc, ap_index));
+  const float reg1_arr_mid = raw_max_rise_arrival(reg1_d_v);
+  EXPECT_FLOAT_EQ(and1_delay_mid, and1_delay_before);
+  EXPECT_NE(buf1_delay_mid, buf1_delay_before);
+  EXPECT_NE(reg1_arr_mid, reg1_arr_before);
+
+  sta_->updateTiming(false);
+  const float and1_delay_after =
+      delayAsFloat(graph->arcDelay(and1_edge, and1_arc, ap_index));
+  EXPECT_NE(and1_delay_after, and1_delay_before);
+
+  const Slack incr_wns = sta_->worstSlack(MinMax::max());
+  sta_->updateTiming(true);
+  EXPECT_NEAR(incr_wns, sta_->worstSlack(MinMax::max()), 1e-12f);
+}
+
+// Exercises pre-visit and post-visit iterator drain-back and negative min_level.
+TEST_F(IncrementalTimingTest, LevelBoundedDrainBackAndNegativeMinLevel) {
+  Network *network = sta_->cmdNetwork();
+  Graph *graph = sta_->graph();
+  Search *search = sta_->search();
+  Instance *and1 = network->findInstance("and1");
+  Instance *buf1 = network->findInstance("buf1");
+  Instance *reg1 = network->findInstance("reg1");
+  LibertyCell *and2_x4 = network->findLibertyCell("AND2_X4");
+  LibertyCell *buf_x4 = network->findLibertyCell("BUF_X4");
+  ASSERT_TRUE(and1 && buf1 && reg1 && and2_x4 && buf_x4);
+
+  Pin *and1_a1 = network->findPin(and1, "A1");
+  Pin *and1_zn = network->findPin(and1, "ZN");
+  Vertex *and1_zn_v = graph->pinDrvrVertex(and1_zn);
+  Vertex *buf1_z_v = graph->pinDrvrVertex(network->findPin(buf1, "Z"));
+  Vertex *reg1_d_v = graph->pinLoadVertex(network->findPin(reg1, "D"));
+  ASSERT_TRUE(and1_a1 && and1_zn && and1_zn_v && buf1_z_v && reg1_d_v);
+
+  // Use 0ns input delay so arrival changes (~ps/ns) are not masked by
+  // float32 precision against SetUp()'s 0.5s input delay.
+  Sdc *sdc = sta_->cmdSdc();
+  Clock *clk = sdc->findClock("clk");
+  Instance *top = network->topInstance();
+  ASSERT_TRUE(clk && top);
+  sta_->setInputDelay(network->findPin(top, "in1"), RiseFallBoth::riseFall(),
+                      clk, RiseFall::rise(), nullptr, false, false,
+                      MinMaxAll::all(), false, 0.0f, sdc);
+  sta_->setInputDelay(network->findPin(top, "in2"), RiseFallBoth::riseFall(),
+                      clk, RiseFall::rise(), nullptr, false, false,
+                      MinMaxAll::all(), false, 0.0f, sdc);
+  sta_->updateTiming(true);
+
+  const DcalcAPIndex ap_index =
+      sta_->cmdScene()->dcalcAnalysisPtIndex(MinMax::max());
+  Edge *and1_edge = nullptr;
+  const TimingArc *and1_arc = nullptr;
+  graph->gateEdgeArc(and1_a1, RiseFall::rise(), and1_zn, RiseFall::rise(),
+                     and1_edge, and1_arc);
+  ASSERT_TRUE(and1_edge && and1_arc);
+  const float and1_delay_before =
+      delayAsFloat(graph->arcDelay(and1_edge, and1_arc, ap_index));
+
+  sta_->replaceCell(and1, and2_x4);
+  sta_->replaceCell(buf1, buf_x4);
+  graph->gateEdgeArc(and1_a1, RiseFall::rise(), and1_zn, RiseFall::rise(),
+                     and1_edge, and1_arc);
+  ASSERT_TRUE(and1_edge && and1_arc);
+
+  // Stop at level 0 so and1/A1 stays queued in iter_ and arrival_iter_.
+  sta_->findDelays(0);
+  search->findArrivals(0);
+
+  // Pre-visit drains and1/A1 back to invalid queues (so and1 stays unchanged);
+  // stopping at buf1/Z leaves reg1/D queued and drains arrival_iter_ empty.
+  sta_->findDelays(buf1_z_v->level(), buf1_z_v->level());
+  search->findArrivals(buf1_z_v->level(), buf1_z_v->level());
+  EXPECT_FLOAT_EQ(delayAsFloat(graph->arcDelay(and1_edge, and1_arc, ap_index)),
+                  and1_delay_before);
+  EXPECT_TRUE(search->arrivalIterator()->empty());
+  EXPECT_FALSE(search->arrivalsValid());
+
+  // Negative min_level must take the unbounded-below path and move higher-level
+  // invalid_arrivals_ (buf1/Z, reg1/D) into arrival_iter_ even when max_level
+  // stops at and1/ZN.
+  sta_->findDelays(-1, and1_zn_v->level());
+  search->findArrivals(-1, and1_zn_v->level());
+  EXPECT_TRUE(search->arrivalsValid());
+  EXPECT_FALSE(search->arrivalIterator()->empty());
+
+  sta_->updateTiming(false);
+  const Slack incr_wns = sta_->worstSlack(MinMax::max());
+  sta_->updateTiming(true);
+  EXPECT_NEAR(incr_wns, sta_->worstSlack(MinMax::max()), 1e-12f);
+
+  // Isolate post-visit arrival drain-back with no delay calculation: bump
+  // buf1's arc delay directly in Graph so buf1/Z's arrival changes and
+  // enqueues reg1/D into arrival_iter_, which post-visit drain-back moves to
+  // invalid_arrivals_.
+  auto raw_max_rise_arrival = [this] (Vertex *v) {
+    VertexPathIterator path_iter(v, RiseFall::rise(), MinMax::max(), sta_);
+    EXPECT_TRUE(path_iter.hasNext());
+    return path_iter.hasNext() ? delayAsFloat(path_iter.next()->arrival()) : 0.0f;
+  };
+  const float reg1_arr_before = raw_max_rise_arrival(reg1_d_v);
+  Edge *buf1_edge = nullptr;
+  const TimingArc *buf1_arc = nullptr;
+  graph->gateEdgeArc(network->findPin(buf1, "A"), RiseFall::rise(),
+                     network->findPin(buf1, "Z"), RiseFall::rise(),
+                     buf1_edge, buf1_arc);
+  ASSERT_TRUE(buf1_edge && buf1_arc);
+  graph->setArcDelay(buf1_edge, buf1_arc, ap_index, 1e-9f);
+  search->arrivalInvalid(buf1_z_v);
+  search->findArrivals(buf1_z_v->level(), buf1_z_v->level());
+  EXPECT_TRUE(search->arrivalIterator()->empty());
+  EXPECT_FALSE(search->arrivalsValid());
+  EXPECT_FLOAT_EQ(raw_max_rise_arrival(reg1_d_v), reg1_arr_before);
+  sta_->updateTiming(false);
+  EXPECT_TRUE(search->arrivalsValid());
+  EXPECT_NE(raw_max_rise_arrival(reg1_d_v), reg1_arr_before);
+}
+
+// Regression test: level-bounded findDelays must not drop MultiDrvrNet
+// re-evaluation when a lower-level driver's fanin stays deferred.
+TEST_F(IncrementalTimingTest, LevelBoundedMultiDrvrDeferredFanin) {
+  Network *network = sta_->cmdNetwork();
+  Instance *top = network->topInstance();
+  Instance *buf1 = network->findInstance("buf1");
+  Net *n2 = network->findNet(top, "n2");
+  Net *in2_net = network->findNet(top, "in2");
+  LibertyCell *buf_x1 = network->findLibertyCell("BUF_X1");
+  LibertyCell *buf_x4 = network->findLibertyCell("BUF_X4");
+  ASSERT_TRUE(top && buf1 && n2 && in2_net && buf_x1 && buf_x4);
+  LibertyPort *buf_a = buf_x1->findLibertyPort("A");
+  LibertyPort *buf_z = buf_x1->findLibertyPort("Z");
+  ASSERT_TRUE(buf_a && buf_z);
+
+  // Add a deeper second driver d2 on net n2 so dcalcDrvr() == d2/Z.
+  Net *n_u2a = sta_->makeNet("n_u2a", top);
+  Net *n_u2b = sta_->makeNet("n_u2b", top);
+  Instance *u2a = sta_->makeInstance("u2a", buf_x1, top);
+  Instance *u2b = sta_->makeInstance("u2b", buf_x1, top);
+  Instance *d2 = sta_->makeInstance("d2", buf_x1, top);
+  sta_->connectPin(u2a, buf_a, in2_net);
+  sta_->connectPin(u2a, buf_z, n_u2a);
+  sta_->connectPin(u2b, buf_a, n_u2a);
+  sta_->connectPin(u2b, buf_z, n_u2b);
+  sta_->connectPin(d2, buf_a, n_u2b);
+  sta_->connectPin(d2, buf_z, n2);
+  // Full levelization assigns level_space = 10 per stage so d2/Z > buf1/Z.
+  sta_->levelize()->findLevels();
+  sta_->updateTiming(true);
+
+  Graph *graph = sta_->graph();
+  Search *search = sta_->search();
+  Vertex *buf1_z_v = graph->pinDrvrVertex(network->findPin(buf1, "Z"));
+  Vertex *d2_z_v = graph->pinDrvrVertex(network->findPin(d2, "Z"));
+  ASSERT_TRUE(buf1_z_v && d2_z_v);
+  ASSERT_GT(d2_z_v->level(), buf1_z_v->level());
+
+  // Resizing buf1 invalidates lower-level and1/ZN plus buf1/Z and d2/Z.
+  sta_->replaceCell(buf1, buf_x4);
+
+  // Drains buf1/Z and d2/Z while leaving and1/ZN deferred below min_level.
+  sta_->findDelays(buf1_z_v->level(), d2_z_v->level());
+  search->findArrivals(buf1_z_v->level(), d2_z_v->level());
+
+  const DcalcAPIndex ap_index =
+      sta_->cmdScene()->dcalcAnalysisPtIndex(MinMax::max());
+  Edge *buf1_edge = nullptr;
+  const TimingArc *buf1_arc = nullptr;
+  graph->gateEdgeArc(network->findPin(buf1, "A"), RiseFall::rise(),
+                     network->findPin(buf1, "Z"), RiseFall::rise(),
+                     buf1_edge, buf1_arc);
+  ASSERT_TRUE(buf1_edge && buf1_arc);
+  const float mid_buf1_delay =
+      delayAsFloat(graph->arcDelay(buf1_edge, buf1_arc, ap_index));
+
+  sta_->updateTiming(false);
+  const Slack incr_wns = sta_->worstSlack(MinMax::max());
+  const float incr_buf1_delay =
+      delayAsFloat(graph->arcDelay(buf1_edge, buf1_arc, ap_index));
+  EXPECT_NE(incr_buf1_delay, mid_buf1_delay);
+
+  sta_->updateTiming(true);
+  EXPECT_NEAR(incr_wns, sta_->worstSlack(MinMax::max()), 1e-12f);
+  EXPECT_NEAR(incr_buf1_delay,
+              delayAsFloat(graph->arcDelay(buf1_edge, buf1_arc, ap_index)),
+              1e-12f);
+
+  // Raise buf1/Z's level above d2/Z via incremental relevelization (stepping
+  // past the default level_space of 10 per stage) so levelChangedBefore
+  // discards the stale MultiDrvrNet and dcalcDrvr() switches to buf1/Z.
+  Pin *buf1_a = network->findPin(buf1, "A");
+  Net *n1 = network->findNet(top, "n1");
+  ASSERT_TRUE(buf1_a && n1);
+  sta_->disconnectPin(buf1_a);
+  Net *prev_net = n1;
+  for (int i = 0; i < 22; ++i) {
+    std::string suffix = std::to_string(i);
+    Net *next_net = sta_->makeNet(("n_pad_" + suffix).c_str(), top);
+    Instance *pad = sta_->makeInstance(("pad_" + suffix).c_str(), buf_x1, top);
+    sta_->connectPin(pad, buf_a, prev_net);
+    sta_->connectPin(pad, buf_z, next_net);
+    prev_net = next_net;
+  }
+  sta_->connectPin(buf1, buf_x4->findLibertyPort("A"), prev_net);
+  sta_->updateTiming(false);
+
+  ASSERT_GT(buf1_z_v->level(), d2_z_v->level());
+  Edge *d2_edge = nullptr;
+  const TimingArc *d2_arc = nullptr;
+  graph->gateEdgeArc(network->findPin(d2, "A"), RiseFall::rise(),
+                     network->findPin(d2, "Z"), RiseFall::rise(),
+                     d2_edge, d2_arc);
+  ASSERT_TRUE(d2_edge && d2_arc);
+  const float d2_delay_before =
+      delayAsFloat(graph->arcDelay(d2_edge, d2_arc, ap_index));
+
+  sta_->replaceCell(d2, buf_x4);
+  graph->gateEdgeArc(network->findPin(d2, "A"), RiseFall::rise(),
+                     network->findPin(d2, "Z"), RiseFall::rise(),
+                     d2_edge, d2_arc);
+  ASSERT_TRUE(d2_edge && d2_arc);
+
+  // Stopping at d2/Z (below buf1/Z) must not evaluate d2 because dcalcDrvr()
+  // switched to buf1/Z after levelChangedBefore discarded the stale entry.
+  sta_->findDelays(d2_z_v->level(), d2_z_v->level());
+  EXPECT_FLOAT_EQ(delayAsFloat(graph->arcDelay(d2_edge, d2_arc, ap_index)),
+                  d2_delay_before);
+
+  sta_->findDelays(d2_z_v->level(), buf1_z_v->level());
+  search->findArrivals(d2_z_v->level(), buf1_z_v->level());
+  const float mid_d2_delay =
+      delayAsFloat(graph->arcDelay(d2_edge, d2_arc, ap_index));
+  EXPECT_NE(mid_d2_delay, d2_delay_before);
+
+  sta_->updateTiming(false);
+  const Slack incr_wns2 = sta_->worstSlack(MinMax::max());
+  const float incr_d2_delay =
+      delayAsFloat(graph->arcDelay(d2_edge, d2_arc, ap_index));
+  EXPECT_NE(incr_d2_delay, mid_d2_delay);
+
+  sta_->updateTiming(true);
+  EXPECT_NEAR(incr_wns2, sta_->worstSlack(MinMax::max()), 1e-12f);
+  EXPECT_NEAR(incr_d2_delay,
+              delayAsFloat(graph->arcDelay(d2_edge, d2_arc, ap_index)),
+              1e-12f);
 }
 
 } // namespace sta

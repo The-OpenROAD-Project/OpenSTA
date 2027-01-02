@@ -140,6 +140,10 @@ public:
   void findArrivals();
   // Find arrival times up thru level.
   void findArrivals(Level level);
+  // OpenROAD fork: find arrival times from min_level thru level
+  // without draining invalid_arrivals_ below min_level.
+  void findArrivals(Level min_level,
+                    Level level);
   void findRequireds();
   // Find required times down thru level.
   void findRequireds(Level level);
@@ -430,7 +434,8 @@ protected:
   void deleteUnusedTagGroups();
   void clearInvalidVertices(InvalidVertexQueue &vertices,
                             BfsIndex flag);
-  void seedInvalidArrivals();
+  void seedInvalidArrivals(Level min_level,
+                           Level max_level);
   void seedArrivals();
   void findClockVertices(VertexSet &vertices);
   void seedClkDataArrival(const Pin *pin,
@@ -519,6 +524,8 @@ protected:
 
   void findAllArrivals(bool thru_latches);
   void findArrivals1(Level level);
+  void findArrivals1(Level min_level,
+                     Level level);
   void findArrivals2(Level level);
   Tag *mutateTag(Tag *from_tag,
                  const Pin *from_pin,
@@ -542,6 +549,8 @@ protected:
   void seedInvalidRequireds();
   void findFilteredArrivals(bool thru_latches);
   void findArrivalsSeed();
+  void findArrivalsSeed(Level min_level,
+                        Level max_level);
   void seedFilterStarts();
   [[nodiscard]] bool hasEnabledChecks(Vertex *vertex,
                                       const Mode *mode) const;
