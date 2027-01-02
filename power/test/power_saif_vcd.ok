@@ -1022,7 +1022,47 @@ Total                4.50451e-04 1.50352e-04 9.90521e-10 6.00804e-04 100.0%
    9.51e-06   1.09e-05   4.60e-12   2.04e-05 clkbuf_2_1__f_clk
    9.46e-06   9.73e-06   4.60e-12   1.92e-05 clkbuf_2_3__f_clk
    1.17e-05   5.01e-06   8.46e-12   1.68e-05 _430_
-highest_power_instances json: skipped (API removed)
+[
+{
+  "name": "clkbuf_2_2__f_clk",
+  "internal": 9.52e-06,
+  "switching": 1.09e-05,
+  "leakage": 4.60e-12,
+  "total": 2.05e-05
+}
+,
+{
+  "name": "clkbuf_2_0__f_clk",
+  "internal": 9.51e-06,
+  "switching": 1.09e-05,
+  "leakage": 4.60e-12,
+  "total": 2.04e-05
+}
+,
+{
+  "name": "clkbuf_2_1__f_clk",
+  "internal": 9.51e-06,
+  "switching": 1.09e-05,
+  "leakage": 4.60e-12,
+  "total": 2.04e-05
+}
+,
+{
+  "name": "clkbuf_2_3__f_clk",
+  "internal": 9.46e-06,
+  "switching": 9.73e-06,
+  "leakage": 4.60e-12,
+  "total": 1.92e-05
+}
+,
+{
+  "name": "_430_",
+  "internal": 1.17e-05,
+  "switching": 5.01e-06,
+  "leakage": 8.46e-12,
+  "total": 1.68e-05
+}
+]
    Internal  Switching    Leakage      Total
       Power      Power      Power      Power (Watts)
 --------------------------------------------

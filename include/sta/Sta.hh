@@ -1518,6 +1518,9 @@ public:
   void reportPowerInstsJson(const InstanceSeq &insts,
                             const Scene *scene,
                             int digits);
+  void reportPowerHighestInstsJson(size_t count,
+                                   const Scene *scene,
+                                   int digits);
   void power(const Scene *scene,
              // Return values.
              PowerResult &total,

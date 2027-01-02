@@ -11,6 +11,12 @@ and timing checks reflect the updated clock slew instead of keeping stale
 values. Existing flows that call these commands after delay calculation may
 observe different reported delays, slacks, and timing checks.
 
+## 2026/12/23
+
+Fixed `report_power -highest_power_instances` (which previously failed with
+`invalid command name "highest_power_instances"`) and added `-format json`
+support via `report_power_highest_insts_json`.
+
 ## 2026/12/18
 
 The read_saif command now annotates activities from `(PORT ...)` sections
