@@ -2,6 +2,13 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/22
+
+OpenROAD fork: `Power::setUserActivity()` and `Power::unsetUserActivity()`
+take an optional `bool new_input = true`. With `new_input` false, for a
+netlist edit that moves an existing annotation to another pin, activity
+simulation results are kept instead of being discarded.
+
 ## 2026/12/18
 
 `Sdc::makeSceneBefore()` has been removed.

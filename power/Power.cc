@@ -259,22 +259,28 @@ void
 Power::setUserActivity(const Pin *pin,
                        float density,
                        float duty,
-                       PwrActivityOrigin origin)
+                       PwrActivityOrigin origin,
+                       bool new_input)
 {
   user_activity_map_[pin] = {density, duty, origin};
   // OpenROAD fork: power activity simulation. A copied simulation
-  // annotation (netlist edits) is not a new input.
-  if (origin == PwrActivityOrigin::simulation)
+  // annotation or one moved by a netlist edit is not a new input.
+  if (origin == PwrActivityOrigin::simulation || !new_input)
     propagationInvalid();
   else
     activitiesInvalid();
 }
 
 void
-Power::unsetUserActivity(const Pin *pin)
+Power::unsetUserActivity(const Pin *pin,
+                         bool new_input)
 {
   user_activity_map_.erase(pin);
-  activitiesInvalid();
+  // OpenROAD fork: power activity simulation.
+  if (new_input)
+    activitiesInvalid();
+  else
+    propagationInvalid();
 }
 
 PwrActivity &
