@@ -552,6 +552,10 @@ STA_TESTS = [
         False,
     ),
     (
+        "test/write_timing_model_reduced",
+        False,
+    ),
+    (
         "test/write_timing_model_template_order",
         False,
     ),

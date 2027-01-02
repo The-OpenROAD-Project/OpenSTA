@@ -1054,10 +1054,13 @@ proc worst_clock_skew { args } {
 define_cmd_args "write_timing_model" {[-scene scene] \
                                         [-library_name lib_name]\
                                         [-cell_name cell_name]\
+                                        [-reduced]\
                                         filename} \
   -help {The `write_timing_model` command constructs a liberty timing model for the current design and writes it to filename. cell_name defaults to the cell name of the top level block in the design.
 
 A filename ending in `.blib` writes the model as binary liberty, the file `write_liberty_binary` makes of the Liberty text with `write_timing_model` recorded as its source (see `liberty_binary_info`), which `read_liberty` loads faster. The text is written to a temporary file beside the output and removed. Any other filename writes Liberty text.
+
+With `-reduced` the model keeps one combinational arc per output, from the input with the largest delay to it, and drops the other input to output arcs. When that input reaches the output on one transition only, the input with the largest delay on the other transition keeps an arc for that transition, so the output has its drive on both. The pins, their capacitances and limits, the setup and hold checks, the clock to output arcs and the clock tree paths are those of the full model. A block whose inputs reach its outputs through logic has an arc for each input and output pair in the full model; the reduced model is for steps that need the block's registers and the drive of each output but time no path through the block.
 
 The SDC used to extract the block should include the clock definitions. If the block contains a clock network `set_propagated_clock` should be used so the clock delays are included in the timing model. The following SDC commands are ignored when building the timing model.
 
@@ -1085,12 +1088,13 @@ The extracted timing model setup/hold checks are scalar (no input slew dependenc
     -library_name {The name to use for the liberty library. Defaults to cell_name.}
     -cell_name {The name to use for the liberty cell. Defaults to the top level module name.}
     -scene {The scene to use for extracting the model.}
+    -reduced {Keep one input to output arc per output.}
     filename {Filename for the liberty timing model. A `.blib` extension writes binary liberty.}
   }
 
 proc write_timing_model { args } {
   parse_key_args "write_timing_model" args \
-    keys {-library_name -cell_name -scene} flags {}
+    keys {-library_name -cell_name -scene} flags {-reduced}
   check_argc_eq1 "write_timing_model" $args
 
   set filename [file_tilde_expand [lindex $args 0]]
@@ -1105,7 +1109,8 @@ proc write_timing_model { args } {
     set lib_name $cell_name
   }
   set scene [parse_scene keys]
-  write_timing_model_cmd $lib_name $cell_name $filename $scene
+  set reduced [info exists flags(-reduced)]
+  write_timing_model_cmd $lib_name $cell_name $filename $scene $reduced
     
 }
 

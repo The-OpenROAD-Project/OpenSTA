@@ -4885,11 +4885,14 @@ Write the delay calculation delays for the design in SDF format to `filename`. I
     [<a href="#opt-write_timing_model-scene">-scene</a> scene]
     [<a href="#opt-write_timing_model-library_name">-library_name</a> lib_name]
     [<a href="#opt-write_timing_model-cell_name">-cell_name</a> cell_name]
+    [<a href="#opt-write_timing_model-reduced">-reduced</a>]
     filename</code></pre>
 
 The `write_timing_model` command constructs a liberty timing model for the current design and writes it to filename. cell_name defaults to the cell name of the top level block in the design.
 
 A filename ending in `.blib` writes the model as binary liberty, the file `write_liberty_binary` makes of the Liberty text with `write_timing_model` recorded as its source (see `liberty_binary_info`), which `read_liberty` loads faster. The text is written to a temporary file beside the output and removed. Any other filename writes Liberty text.
+
+With `-reduced` the model keeps one combinational arc per output, from the input with the largest delay to it, and drops the other input to output arcs. When that input reaches the output on one transition only, the input with the largest delay on the other transition keeps an arc for that transition, so the output has its drive on both. The pins, their capacitances and limits, the setup and hold checks, the clock to output arcs and the clock tree paths are those of the full model. A block whose inputs reach its outputs through logic has an arc for each input and output pair in the full model; the reduced model is for steps that need the block's registers and the drive of each output but time no path through the block.
 
 The SDC used to extract the block should include the clock definitions. If the block contains a clock network `set_propagated_clock` should be used so the clock delays are included in the timing model. The following SDC commands are ignored when building the timing model.
 
@@ -4924,6 +4927,9 @@ The extracted timing model setup/hold checks are scalar (no input slew dependenc
 
 `-cell_name` {: #opt-write_timing_model-cell_name }
 : The name to use for the liberty cell. Defaults to the top level module name.
+
+`-reduced` {: #opt-write_timing_model-reduced }
+: Keep one input to output arc per output.
 
 ## write_verilog
 
