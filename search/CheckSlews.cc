@@ -181,13 +181,15 @@ CheckSlews::check2(const Vertex *vertex,
   if (!sdc->isDisabledConstraint(pin)
       && !clk_network->isIdealClock(pin)) {
     ConstClockSet clks;
-    if (check_clks)
+    if (check_clks && sdc->haveClkSlewLimits())
       clks = clockDomains(vertex, scene);
+    float limit = 0.0;
+    bool exists = false;
+    if (clks.empty())
+      findLimit(pin, scene, RiseFall::rise(), min_max, clks, limit, exists);
     for (const RiseFall *rf : RiseFall::range()) {
-      float limit;
-      bool exists;
-      findLimit(pin, scene, rf, min_max, clks,
-                limit, exists);
+      if (!clks.empty())
+        findLimit(pin, scene, rf, min_max, clks, limit, exists);
       if (exists) {
         check3(vertex, scene, rf, min_max, limit,
                scene1, rf1, slew1, slack1, limit1);

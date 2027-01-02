@@ -109,17 +109,16 @@ CheckCapacitances::check(const Pin *pin,
       bool limit_exists;
       findLimit(pin, scene, min_max, limit, limit_exists);
       if (limit_exists) {
-        for (const RiseFall *rf : RiseFall::range()) {
-          float cap = dcalc->loadCap(pin, scene, min_max);
-          float slack = (min_max == MinMax::max())
-            ? limit - cap : cap - limit;
-          if ((!violators || fuzzyLess(slack, 0.0))
-              && (min_slack_check.pin() == nullptr
-                  || fuzzyLess(slack, min_slack_check.slack())
-                  // Break ties for the sake of regression stability.
-                  || (fuzzyEqual(slack, min_slack_check.slack())
-                      && rf->index() < min_slack_check.rf()->index())))
-            min_slack_check = CapacitanceCheck(pin, cap, limit, slack, scene, rf);
+        float cap = dcalc->loadCap(pin, scene, min_max);
+        float slack = (min_max == MinMax::max())
+          ? limit - cap : cap - limit;
+        if ((!violators || fuzzyLess(slack, 0.0))
+            && (min_slack_check.pin() == nullptr
+                || fuzzyLess(slack, min_slack_check.slack()))) {
+          // loadCap(pin, scene, min_max) folds rise and fall; keep rise
+          // to preserve reported transition output.
+          min_slack_check = CapacitanceCheck(pin, cap, limit, slack, scene,
+                                             RiseFall::rise());
         }
       }
     }
