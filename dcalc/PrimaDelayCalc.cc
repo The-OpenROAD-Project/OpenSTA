@@ -273,8 +273,13 @@ PrimaDelayCalc::checkArgs(ArcDcalcArgSeq &dcalc_args,
                          dcalc_arg.drvrCell()->name(),
                          dcalc_arg.drvrEdge()->to_string().c_str(),
                          scene->name());
-              LibertyCell *drvr_cell = dcalc_arg.drvrCell();
-              drvr_cell->ensureVoltageWaveforms(scenes_);
+              if (!vdd_exists)
+                report_->error(1753, "VDD not defined in library {}",
+                               drvr_library->name());
+              if (vdd == 0.0)
+                report_->error(1755, "VDD is 0 in library {}",
+                               drvr_library->name());
+              output_waveforms->ensureVoltageWaveforms(vdd);
             }
             else {
               failure_reason_ =
@@ -1302,8 +1307,10 @@ PrimaDelayCalc::holdResistanceBefore(const ArcDcalcArg &dcalc_arg)
     if (arc->toEdge()->asRiseFall() == rf_opp) {
       GateTableModel *table_model = arc->gateTableModel(scene_, min_max_);
       OutputWaveforms *output_waveforms = table_model->outputWaveforms();
-      if (output_waveforms)
+      if (output_waveforms) {
+        output_waveforms->ensureVoltageWaveforms(vdd_);
         return output_waveforms->finalResistance();
+      }
     }
   }
   return 0.0;

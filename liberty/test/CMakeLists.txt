@@ -2,6 +2,7 @@ sta_module_tests("liberty"
   TESTS
     arc_model_deep
     busport_mem_iter
+    ccs_waveform_query
     ccsn
     cell_classify_pgpin
     cell_deep

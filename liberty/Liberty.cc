@@ -43,7 +43,6 @@
 #include "LibertyClass.hh"
 #include "LibertyGenClk.hh"
 #include "MinMax.hh"
-#include "Mutex.hh"
 #include "Network.hh"
 #include "NetworkClass.hh"
 #include "ObjectId.hh"
@@ -1922,32 +1921,23 @@ LibertyCell::latchCheckEnableEdge(TimingArcSet *check_set)
 }
 
 void
-LibertyCell::ensureVoltageWaveforms(const SceneSeq &scenes)
+LibertyCell::ensureVoltageWaveforms()
 {
-  if (!have_voltage_waveforms_) {
-    LockGuard lock(waveform_lock_);
-    // Recheck with lock.
-    if (!have_voltage_waveforms_) {
-      float vdd = 0.0;  // shutup gcc
-      bool vdd_exists;
-      liberty_library_->supplyVoltage("VDD", vdd, vdd_exists);
-      if (!vdd_exists || vdd == 0.0)
-        criticalError(1120, "library missing vdd");
-      for (TimingArcSet *arc_set : timingArcSets()) {
-        for (TimingArc *arc : arc_set->arcs()) {
-          for (const Scene *scene : scenes) {
-            for (const MinMax *min_max : MinMax::range()) {
-              GateTableModel *model = arc->gateTableModel(scene, min_max);
-              if (model) {
-                OutputWaveforms *output_waveforms = model->outputWaveforms();
-                if (output_waveforms)
-                  output_waveforms->ensureVoltageWaveforms(vdd);
-              }
-            }
-          }
+  float vdd = 0.0;  // shutup gcc
+  bool vdd_exists;
+  liberty_library_->supplyVoltage("VDD", vdd, vdd_exists);
+  if (!vdd_exists || vdd == 0.0)
+    criticalError(1120, "library missing vdd");
+  for (TimingArcSet *arc_set : timingArcSets()) {
+    for (TimingArc *arc : arc_set->arcs()) {
+      for (TimingModel *model : {arc->model(), arc->retainModel()}) {
+        GateTableModel *gate_model = dynamic_cast<GateTableModel*>(model);
+        if (gate_model) {
+          OutputWaveforms *output_waveforms = gate_model->outputWaveforms();
+          if (output_waveforms)
+            output_waveforms->ensureVoltageWaveforms(vdd);
         }
       }
-      have_voltage_waveforms_ = true;
     }
   }
 }

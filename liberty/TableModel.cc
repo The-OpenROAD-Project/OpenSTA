@@ -29,6 +29,7 @@
 #include <cstddef>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <utility>
 
@@ -1832,7 +1833,7 @@ OutputWaveforms::checkAxes(const TableTemplate *tbl_template)
 void
 OutputWaveforms::ensureVoltageWaveforms(float vdd)
 {
-  if (voltage_waveforms_.empty()) {
+  std::call_once(voltage_waveforms_once_, [this, vdd] {
     vdd_ = vdd;
     size_t size = current_waveforms_.size();
     voltage_waveforms_.resize(size);
@@ -1844,7 +1845,7 @@ OutputWaveforms::ensureVoltageWaveforms(float vdd)
         findVoltages(wave_index, cap_axis_->axisValue(cap_index));
       }
     }
-  }
+  });
 }
 
 void

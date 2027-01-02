@@ -25,8 +25,6 @@
 #pragma once
 
 #include <memory>
-#include <mutex>
-#include <atomic>
 #include <functional>
 #include <set>
 #include <map>
@@ -632,7 +630,9 @@ public:
   // Check all liberty cells to make sure they exist
   // for all the defined scenes.
   static void checkLibertyScenes();
-  void ensureVoltageWaveforms(const SceneSeq &scenes);
+  // Make the voltage waveforms of the CCS output_current models of
+  // this cell's timing arcs.
+  void ensureVoltageWaveforms();
   const std::string &footprint() const { return footprint_; }
   void setFootprint(std::string_view footprint);
   const std::string &userFunctionClass() const { return user_function_class_; }
@@ -719,8 +719,6 @@ protected:
   float leakage_power_{0.0F};
   bool leakage_power_exists_{false};
   bool has_internal_ports_{false};
-  std::atomic<bool> have_voltage_waveforms_{false};
-  std::mutex waveform_lock_;
   std::string footprint_;
   std::string user_function_class_;
 

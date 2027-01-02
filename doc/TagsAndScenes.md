@@ -789,7 +789,7 @@ Each has a dedicated mutex (`LockGuard` = `std::scoped_lock<std::mutex>`,
 | Cycle accounting table | `Sdc::cycle_acctings_lock_` (`sdc/Sdc.cc:2411-2417` — "Determine cycle accounting on demand") | `CycleAccting` interning from required-time math in parallel required search |
 | CUDD BDD manager (`Sim`) | `bdd_lock_` (`search/Sim.cc:91,121`) | BDD evaluation — the shared CUDD manager is serialized |
 | Parasitic maps | `ConcreteParasitics::lock_` (`parasitics/ConcreteParasitics.cc:915-1187`) | on-demand reduced-parasitic creation and lookups from dcalc threads |
-| Lazy voltage waveforms | `LibertyCell::waveform_lock_` + atomic `have_voltage_waveforms_` double-check (`liberty/Liberty.cc:1861-1868`) | first dcalc thread to need CCS waveforms for a cell |
+| Lazy voltage waveforms | `OutputWaveforms::voltage_waveforms_once_` (`std::call_once` in `OutputWaveforms::ensureVoltageWaveforms`, `liberty/TableModel.cc`) | first dcalc thread to need the CCS waveforms of an output_current model |
 | Debug print buffers | `Debug::buffer_lock_` (`include/sta/Debug.hh:60-66`) | `debugPrint` from any thread |
 
 ### 7.7 Pre-populated, read-only during parallel phases
