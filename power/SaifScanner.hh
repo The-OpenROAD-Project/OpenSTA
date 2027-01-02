@@ -36,14 +36,12 @@
 namespace sta {
 
 class Report;
-class SaifReader;
 
 class SaifScanner : public SaifFlexLexer
 {
 public:
   SaifScanner(std::istream *stream,
              const std::string &filename,
-             SaifReader *reader,
              Report *report);
   virtual int lex(SaifParse::semantic_type *yylval,
                   SaifParse::location_type *yylloc);
@@ -51,13 +49,14 @@ public:
   // Method body created by flex in SaifLex.cc
 
   void error(const char *msg);
+  const char *filename() const { return filename_.c_str(); }
+  Report *report() const { return report_; }
 
   // Get rid of override virtual function warning.
   using FlexLexer::yylex;
 
 private:
   std::string filename_;
-  SaifReader *reader_;
   Report *report_;
   std::string token_;
 };

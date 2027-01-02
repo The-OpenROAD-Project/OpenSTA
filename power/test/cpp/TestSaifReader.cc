@@ -1,5 +1,6 @@
 // Unit tests for SAIF (PORT ...) parsing, zero/missing DURATION handling,
-// load-pin disconnect cleanup, and ActivitySim clock-load handling.
+// load-pin disconnect cleanup, ActivitySim clock-load handling, and
+// parseSaif handler callbacks.
 
 #include <gtest/gtest.h>
 #include <tcl.h>
@@ -10,7 +11,9 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "Error.hh"
 #include "Network.hh"
 #include "NetworkClass.hh"
 #include "PowerClass.hh"
@@ -46,6 +49,47 @@ public:
 
 private:
   std::string path_;
+};
+
+// Records parseSaif callbacks as strings.
+class RecordingSaifHandler : public SaifHandler
+{
+public:
+  void setDivider(char divider) override
+  {
+    events_.push_back(std::string("divider ") + divider);
+  }
+
+  void setTimescale(uint64_t multiplier,
+                    std::string &&units) override
+  {
+    events_.push_back("timescale " + std::to_string(multiplier) + " " + units);
+  }
+
+  void setDuration(uint64_t duration) override
+  {
+    events_.push_back("duration " + std::to_string(duration));
+  }
+
+  void instancePush(std::string &&instance_name,
+                    std::string &&module_name) override
+  {
+    events_.push_back("push " + instance_name + " module '" + module_name + "'");
+  }
+
+  void instancePop() override { events_.push_back("pop"); }
+
+  void setNetDurations(std::string &&net_name,
+                       const SaifStateDurations &durations) override
+  {
+    std::string event = "net " + net_name;
+    for (SaifState state : {SaifState::T0, SaifState::T1, SaifState::TX,
+                            SaifState::TC})
+      event += " " + std::to_string(durations[static_cast<int>(state)]);
+    events_.push_back(event);
+  }
+
+  std::vector<std::string> events_;
 };
 
 static constexpr const char *kSaifTestLib = R"(
@@ -446,6 +490,54 @@ endmodule
   EXPECT_TRUE(power->hasUserActivity(u1_z));
   EXPECT_TRUE(power->hasUserActivity(u2_a));
   EXPECT_EQ(power->userActivity(u2_a).origin(), PwrActivityOrigin::user);
+}
+
+TEST_F(SaifReaderTest, ParseSaifCallsHandler)
+{
+  constexpr const char *kSaif = R"(
+(SAIFILE
+  (SAIFVERSION "2.0")
+  (DIRECTION "backward")
+  (DESIGN "top")
+  (DIVIDER . )
+  (TIMESCALE 10 ps)
+  (DURATION 1000)
+  (INSTANCE tb
+    (INSTANCE "sub" u_sub
+      (NET
+        (n1 (T0 400) (T1 600) (TX 0) (TC 40))
+      )
+      (PORT
+        (in (T0 300) (T1 500) (TX 200) (TC 30))
+      )
+    )
+    (NET
+      (n2 (T0 1000) (T1 0) (TX 0) (TC 0))
+    )
+  )
+)
+)";
+  SaifScopedTempFile saif_file("handler.saif", kSaif);
+  RecordingSaifHandler handler;
+  ASSERT_TRUE(parseSaif(saif_file.path().c_str(), &handler, sta_->report()));
+
+  std::vector<std::string> expected = {
+    "divider .",
+    "timescale 10 ps",
+    "duration 1000",
+    "push tb module ''",
+    "push u_sub module 'sub'",
+    "net n1 400 600 0 40",
+    "net in 300 500 200 30",
+    "pop",
+    "net n2 1000 0 0 0",
+    "pop",
+  };
+  EXPECT_EQ(handler.events_, expected);
+
+  RecordingSaifHandler missing_handler;
+  EXPECT_THROW(parseSaif("missing_file.saif", &missing_handler, sta_->report()),
+               FileNotReadable);
 }
 
 TEST_F(SaifReaderTest, ActivitySimFullModeIgnoresSaifOnClockLoad)

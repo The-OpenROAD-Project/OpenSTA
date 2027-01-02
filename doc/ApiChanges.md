@@ -2,6 +2,12 @@
 
 This file summarizes STA API changes for each release.
 
+## 2026/12/30
+
+Added `parseSaif()` and the abstract `SaifHandler` class in
+`power/SaifReader.hh` to parse a SAIF file into any handler. `SaifState`
+and `SaifStateDurations` moved there from `power/SaifReaderPvt.hh`.
+
 ## 2026/12/18
 
 `Sdc::makeSceneBefore()` has been removed.
