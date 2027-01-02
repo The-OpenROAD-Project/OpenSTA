@@ -41,12 +41,22 @@ static constexpr char escape_ = '\\';
 
 ConcreteLibrary::ConcreteLibrary(std::string_view name,
                                  std::string_view filename,
-                                 bool is_liberty) :
+                                 bool is_liberty,
+                                 ObjectId *id_count) :
   name_(name),
   filename_(filename),
-  id_(ConcreteNetwork::nextObjectId()),
+  id_count_(id_count),
+  id_(nextObjectId()),
   is_liberty_(is_liberty)
 {
+}
+
+ObjectId
+ConcreteLibrary::nextObjectId()
+{
+  if (id_count_)
+    return (*id_count_)++;
+  return ConcreteNetwork::nextObjectId();
 }
 
 ConcreteLibrary::~ConcreteLibrary()
@@ -121,7 +131,7 @@ ConcreteCell::ConcreteCell(std::string_view name,
                            bool is_leaf,
                            ConcreteLibrary *library) :
   name_(name),
-  id_(ConcreteNetwork::nextObjectId()),
+  id_(library->nextObjectId()),
   filename_(filename),
   library_(library),
   is_leaf_(is_leaf)
@@ -405,7 +415,7 @@ ConcretePort::ConcretePort(std::string_view name,
                            ConcretePortSeq *member_ports,
                            ConcreteCell *cell) :
   name_(name),
-  id_(ConcreteNetwork::nextObjectId()),
+  id_(cell->library()->nextObjectId()),
   cell_(cell),
   direction_(PortDirection::unknown()),
   is_bundle_(is_bundle),

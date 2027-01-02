@@ -25,10 +25,15 @@
 #include "Sta.hh"
 
 #include <algorithm>
+#include <atomic>
+#include <condition_variable>
 #include <cstddef>
 #include <functional>
 #include <map>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <utility>
 
 #include "ArcDelayCalc.hh"
@@ -71,6 +76,7 @@
 #include "LibertyWriter.hh"
 #include "liberty/LibertyBinaryWriter.hh"
 #include "Machine.hh"
+#include "ConcreteNetwork.hh"
 #include "MakeConcreteNetwork.hh"
 #include "MakeTimingModel.hh"
 #include "MinMax.hh"
@@ -770,14 +776,6 @@ Sta::readLiberty(std::string_view filename,
 {
   Stats stats(debug_, report_);
   LibertyLibrary *library = readLibertyFile(filename, infer_latches);
-  if (library
-      // The default library is the first library read.
-      // This corresponds to a link_path of '*'.
-      && network_->defaultLibertyLibrary() == nullptr) {
-    network_->setDefaultLibertyLibrary(library);
-    // Set units from default (first) library.
-    *units_ = *library->units();
-  }
   stats.report("Read liberty");
   return library;
 }
@@ -787,16 +785,117 @@ Sta::readLibertyFile(std::string_view filename,
                      bool infer_latches)
 {
   LibertyLibrary *liberty = sta::readLibertyFile(filename, infer_latches, network_);
-  if (liberty) {
-    if (cmd_scene_->name() == "default") {
-      for (const MinMax *min_max : MinMax::range())
-        cmd_scene_->addLiberty(liberty, min_max);
-      LibertyLibrary::makeSceneMap(liberty, cmd_scene_, MinMaxAll::minMax(),
-                                   network_, report_);
-    }
-    network_->readLibertyAfter(liberty);
-  }
+  if (liberty)
+    readLibertyFinish(liberty);
   return liberty;
+}
+
+LibertyLibrarySeq
+Sta::readLibertyFiles(const StringSeq &filenames,
+                      bool infer_latches)
+{
+  LibertyLibrarySeq libraries;
+  ConcreteNetwork *network = dynamic_cast<ConcreteNetwork*>(network_);
+  LibertyPrivateReadSeq reads(filenames.size());
+  size_t private_count = 0;
+  // Debug output of reads on several threads would interleave.
+  if (network
+      && debug_->statsLevel() == 0
+      && !debug_->check("liberty", 1)
+      && !debug_->check("liberty_latch", 1)) {
+    for (size_t i = 0; i < filenames.size(); i++) {
+      if (isLibertyBinaryFile(filenames[i])) {
+        reads[i] = std::make_unique<LibertyPrivateRead>(filenames[i],
+                                                        infer_latches,
+                                                        debug_);
+        private_count++;
+      }
+    }
+  }
+  size_t thread_count = std::min(threadCount(), private_count);
+  if (thread_count < 2) {
+    for (const std::string &filename : filenames)
+      libraries.push_back(readLiberty(filename, infer_latches));
+  }
+  else
+    readLibertyFilesParallel(filenames, infer_latches, reads, thread_count, network,
+                             libraries);
+  return libraries;
+}
+
+void
+Sta::readLibertyFilesParallel(const StringSeq &filenames,
+                              bool infer_latches,
+                              LibertyPrivateReadSeq &reads,
+                              size_t thread_count,
+                              ConcreteNetwork *network,
+                              LibertyLibrarySeq &libraries)
+{
+  std::mutex lock;
+  std::condition_variable parsed;
+  std::vector<bool> done(filenames.size(), false);
+  std::atomic<size_t> next{0};
+  std::atomic<bool> stop{false};
+  auto parse = [&]() {
+    for (size_t i = next++; i < reads.size() && !stop; i = next++) {
+      if (reads[i]) {
+        reads[i]->parse();
+        std::lock_guard<std::mutex> guard(lock);
+        done[i] = true;
+        parsed.notify_all();
+      }
+    }
+  };
+  std::vector<std::thread> threads;
+  for (size_t t = 0; t < thread_count; t++)
+    threads.emplace_back(parse);
+  auto join = [&]() {
+    stop = true;
+    for (std::thread &thread : threads)
+      thread.join();
+  };
+  try {
+    for (size_t i = 0; i < filenames.size(); i++) {
+      LibertyLibrary *library = nullptr;
+      if (reads[i]) {
+        {
+          std::unique_lock<std::mutex> guard(lock);
+          parsed.wait(guard, [&] { return done[i]; });
+        }
+        library = reads[i]->finish(network, report_);
+        reads[i].reset();
+      }
+      if (library)
+        readLibertyFinish(library);
+      else
+        library = readLiberty(filenames[i], infer_latches);
+      libraries.push_back(library);
+    }
+  }
+  catch (...) {
+    join();
+    throw;
+  }
+  join();
+}
+
+void
+Sta::readLibertyFinish(LibertyLibrary *liberty)
+{
+  if (cmd_scene_->name() == "default") {
+    for (const MinMax *min_max : MinMax::range())
+      cmd_scene_->addLiberty(liberty, min_max);
+    LibertyLibrary::makeSceneMap(liberty, cmd_scene_, MinMaxAll::minMax(),
+                                 network_, report_);
+  }
+  network_->readLibertyAfter(liberty);
+  // The default library is the first library read.
+  // This corresponds to a link_path of '*'.
+  if (network_->defaultLibertyLibrary() == nullptr) {
+    network_->setDefaultLibertyLibrary(liberty);
+    // Set units from default (first) library.
+    *units_ = *liberty->units();
+  }
 }
 
 bool

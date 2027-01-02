@@ -74,8 +74,9 @@ deleteLiberty()
 }
 
 LibertyLibrary::LibertyLibrary(std::string_view name,
-                               std::string_view filename) :
-  ConcreteLibrary(name, filename, true),
+                               std::string_view filename,
+                               ObjectId *id_count) :
+  ConcreteLibrary(name, filename, true, id_count),
   units_(new Units())
 {
   // Scalar templates are builtin.

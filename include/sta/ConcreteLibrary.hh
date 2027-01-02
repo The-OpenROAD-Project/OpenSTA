@@ -56,12 +56,19 @@ using ConcretePortMemberIterator = VectorIterator<ConcretePortSeq, ConcretePort*
 class ConcreteLibrary
 {
 public:
+  // With id_count, the library, its cells and their ports take their ids
+  // from *id_count instead of the network's ids, until setIdCount(nullptr).
   ConcreteLibrary(std::string_view name,
                   std::string_view filename,
-                  bool is_liberty);
+                  bool is_liberty,
+                  ObjectId *id_count = nullptr);
   virtual ~ConcreteLibrary();
   const std::string &name() const { return name_; }
   ObjectId id() const { return id_; }
+  void setId(ObjectId id) { id_ = id; }
+  // The id of a new object of the library.
+  ObjectId nextObjectId();
+  void setIdCount(ObjectId *id_count) { id_count_ = id_count; }
   bool isLiberty() const { return is_liberty_; }
   const std::string &filename() const { return filename_; }
   void addCell(ConcreteCell *cell);
@@ -83,6 +90,7 @@ protected:
   std::string name_;
   std::string filename_;
   ConcreteCellMap cell_map_;
+  ObjectId *id_count_;
   ObjectId id_;
   bool is_liberty_;
   char bus_brkt_left_{'['};
@@ -99,6 +107,7 @@ public:
   virtual ~ConcreteCell();
   const std::string &name() const { return name_; }
   ObjectId id() const { return id_; }
+  void setId(ObjectId id) { id_ = id; }
   const std::string &filename() const { return filename_; }
   ConcreteLibrary *library() const { return library_; }
   LibertyCell *libertyCell() const { return liberty_cell_; }
@@ -180,6 +189,7 @@ public:
   virtual ~ConcretePort();
   const std::string &name() const { return name_; }
   ObjectId id() const { return id_; }
+  void setId(ObjectId id) { id_ = id; }
   std::string busName() const;
   Cell *cell() const;
   ConcreteLibrary *library() const { return cell_->library(); }
