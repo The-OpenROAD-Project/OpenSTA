@@ -11,6 +11,13 @@ and timing checks reflect the updated clock slew instead of keeping stale
 values. Existing flows that call these commands after delay calculation may
 observe different reported delays, slacks, and timing checks.
 
+## 2026/12/22
+
+`GraphDelayCalc` now notifies `Search` for incremental timing when a gate's
+previous delay was negative or when a shared net changes a parallel driver's
+delay, and invalidates drivers on wire-only delay changes. This can change
+incremental timing results where they were previously stale.
+
 ## 2026/12/18
 
 The read_saif command now annotates activities from `(PORT ...)` sections

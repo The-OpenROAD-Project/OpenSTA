@@ -305,20 +305,36 @@ TagGroupBldr::makePathIndexMap(const StaState *sta)
   return path_index_map;
 }
 
-void
+// ---- OpenROAD fork: preserve requireds on unchanged tags (begin) ----
+bool
 TagGroupBldr::copyPaths(TagGroup *tag_group,
-                        Path *paths)
+                        Path *paths,
+                        bool keep_requireds)
 {
+  bool requireds_kept = keep_requireds;
   for (auto const [tag1, path_index1] : path_index_map_) {
     size_t path_index2;
     bool exists2;
     tag_group->pathIndex(tag1, path_index2, exists2);
-    if (exists2)
-      paths[path_index2] = paths_[path_index1];
+    if (exists2) {
+      Path &path = paths[path_index2];
+      if (keep_requireds
+          && path.tagIndex(sta_) == tag1->index()) {
+        Required saved_req = path.required();
+        path = paths_[path_index1];
+        path.setRequired(saved_req);
+      }
+      else {
+        path = paths_[path_index1];
+        requireds_kept = false;
+      }
+    }
     else
       sta_->report()->critical(1360, "tag group missing tag");
   }
+  return requireds_kept;
 }
+// ---- OpenROAD fork: preserve requireds on unchanged tags (end) ----
 
 ////////////////////////////////////////////////////////////////
 
