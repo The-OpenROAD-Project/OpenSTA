@@ -1,0 +1,5 @@
+equiv_cells 1 equiv_cell_timing_arcs 0
+XOR2_COND                            u1/Y fall arrival 0.110
+XOR2_PLAIN                           u1/Y fall arrival 0.110
+XOR2_COND again                      u1/Y fall arrival 0.110
+after case analysis reset            u1/Y fall arrival 0.110

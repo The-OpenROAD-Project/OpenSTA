@@ -122,6 +122,7 @@ public:
   void deleteInstanceBefore(const Instance *inst);
   void makePinAfter(const Pin *pin);
   void deletePinBefore(const Pin *pin);
+  void deleteEdgeBefore(Edge *edge);
   void connectPinAfter(const Pin *pin);
   void disconnectPinBefore(const Pin *pin);
   void pinSetFuncAfter(const Pin *pin);
