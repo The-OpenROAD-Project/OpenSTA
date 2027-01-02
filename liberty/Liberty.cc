@@ -2185,7 +2185,7 @@ LibertyPort::capacitance(const RiseFall *rf,
                          const Pvt *pvt) const
 {
   if (scaled_ports_) {
-    LibertyPort *scaled_port = (*scaled_ports_)[op_cond];
+    LibertyPort *scaled_port = findKey(*scaled_ports_, op_cond);
     // Scaled capacitance is not derated because scale factors are wrt
     // nominal pvt.
     if (scaled_port)
@@ -2380,7 +2380,7 @@ LibertyPort::minPeriod(const OperatingConditions *op_cond,
                        bool &exists) const
 {
   if (scaled_ports_) {
-    LibertyPort *scaled_port = (*scaled_ports_)[op_cond];
+    LibertyPort *scaled_port = findKey(*scaled_ports_, op_cond);
     if (scaled_port) {
       scaled_port->minPeriod(min_period, exists);
       return;

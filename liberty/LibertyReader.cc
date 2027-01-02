@@ -3991,8 +3991,8 @@ PortNameBitIterator::init(std::string_view port_name)
                  library->busBrktRight(), '\\',
                  is_bus, is_range, bus_name, from, to, subscript_wild);
     if (is_range) {
-      port = visitor_->findPort(cell_, port_name);
-      if (port) {
+      port = visitor_->findPort(cell_, bus_name);
+      if (port && !port->isBundle()) {
         if (port->isBus()) {
           if (port->busIndexInRange(from)
               && port->busIndexInRange(to)) {
@@ -4036,7 +4036,7 @@ PortNameBitIterator::hasNext()
     || (range_bus_port_
         && ((range_from_ > range_to_)
             ? range_bit_ >= range_to_
-            : range_bit_ <= range_from_))
+            : range_bit_ <= range_to_))
     || (!range_bus_name_.empty()
         && range_name_next_);
 }
