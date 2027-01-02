@@ -11,6 +11,12 @@ and timing checks reflect the updated clock slew instead of keeping stale
 values. Existing flows that call these commands after delay calculation may
 observe different reported delays, slacks, and timing checks.
 
+## 2026/12/23
+
+Added `read_saif` warnings `STA-1454` (when the SAIF clock period differs
+from the SDC clock period by more than 10%) and `STA-1455` (when a clock pin
+has no SAIF transitions), mirroring `read_vcd` (`STA-1452`/`STA-1453`).
+
 ## 2026/12/18
 
 The read_saif command now annotates activities from `(PORT ...)` sections

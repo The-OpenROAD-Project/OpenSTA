@@ -26,9 +26,11 @@
 
 #include <algorithm>
 #include <cinttypes>
+#include <cmath>
 #include <string>
 #include <utility>
 
+#include "Clock.hh"
 #include "ContainerHelpers.hh"
 #include "Debug.hh"
 #include "Error.hh"
@@ -49,19 +51,31 @@ namespace sta {
 bool
 readSaif(const char *filename,
          const char *scope,
+         const Sdc *sdc,
          StaState *sta)
 {
-  SaifReader reader(filename, scope, sta);
+  SaifReader reader(filename, scope, sdc, sta);
   bool success = reader.read();
   return success;
 }
 
+// OpenROAD fork: keep 3-arg overload for backwards compatibility.
+bool
+readSaif(const char *filename,
+         const char *scope,
+         StaState *sta)
+{
+  return readSaif(filename, scope, nullptr, sta);
+}
+
 SaifReader::SaifReader(const char *filename,
                        const char *scope,
+                       const Sdc *sdc,
                        StaState *sta) :
   StaState(sta),
   filename_(filename),
-  scope_(scope)
+  scope_(scope),
+  sdc_(sdc)
 {
 }
 
@@ -192,8 +206,37 @@ SaifReader::setNetDurations(std::string &&net_name,
                      "{} duty {:.0f} / {} = {:.2f} tc {:.0f} density {:.2f}",
                      sdc_network_->pathName(pin), t1, duration_, duty, tc, density);
           power_->setUserActivity(pin, density, duty, PwrActivityOrigin::saif);
+          if (sdc_ && !annotated_pins_.contains(pin) && sdc_->isLeafPinClock(pin))
+            checkClkPeriod(pin, tc);
           annotated_pins_.insert(pin);
         }
+      }
+    }
+  }
+}
+
+// OpenROAD fork: mirror ReadVcdActivities::checkClkPeriod for SAIF.
+void
+SaifReader::checkClkPeriod(const Pin *pin,
+                           double transition_count)
+{
+  ClockSet *clks = sdc_->findLeafPinClocks(pin);
+  if (clks) {
+    for (Clock *clk : *clks) {
+      if (transition_count == 0)
+        report_->warn(1455, "clock {} pin {} has no saif transitions.",
+                      clk->name(), sdc_network_->pathName(pin));
+      else if (duration_ > 0) {
+        double sim_period = duration_ * timescale_ / (transition_count / 2.0);
+        double clk_period = clk->period();
+        if (clk->waveformValid() && clk_period > 0.0
+            && std::abs((clk_period - sim_period) / clk_period)
+                   > sim_clk_period_tolerance_)
+          // Warn if sim clock period differs from SDC by more than 10%.
+          report_->warn(1454,
+                        "clock {} saif period {} differs from SDC clock period {}",
+                        clk->name(), delayAsString(sim_period, this),
+                        delayAsString(clk_period, this));
       }
     }
   }
