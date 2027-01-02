@@ -11,6 +11,12 @@ and timing checks reflect the updated clock slew instead of keeping stale
 values. Existing flows that call these commands after delay calculation may
 observe different reported delays, slacks, and timing checks.
 
+## 2026/12/26
+
+The `write_verilog` command now escapes identifiers that match IEEE 1364-2005
+Verilog keywords (such as `assign`, `wire`, and `module`) so emitted netlists
+remain valid Verilog and round-trip cleanly through `read_verilog`.
+
 ## 2026/12/18
 
 The read_saif command now annotates activities from `(PORT ...)` sections

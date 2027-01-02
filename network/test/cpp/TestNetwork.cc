@@ -80,6 +80,21 @@ TEST_F(VerilogNamespaceTest, EscapedNameRoundTrip) {
   EXPECT_FALSE(sta.empty());
 }
 
+TEST_F(VerilogNamespaceTest, KeywordNamesAreEscaped) {
+  EXPECT_EQ(cellVerilogName("module"), "\\module ");
+  EXPECT_EQ(instanceVerilogName("assign"), "\\assign ");
+  EXPECT_EQ(netVerilogName("wire"), "\\wire ");
+  EXPECT_EQ(netVerilogName("wire[0]"), "\\wire [0]");
+  EXPECT_EQ(portVerilogName("input"), "\\input ");
+  EXPECT_EQ(portVerilogName("always"), "\\always ");
+  EXPECT_EQ(netVerilogName("uwire"), "\\uwire ");
+  EXPECT_EQ(netVerilogName("xor"), "\\xor ");
+  // Non-keyword names containing keywords stay unescaped.
+  EXPECT_EQ(cellVerilogName("module_a"), "module_a");
+  EXPECT_EQ(netVerilogName("wire1"), "wire1");
+  EXPECT_EQ(portVerilogName("WIRE"), "WIRE");
+}
+
 ////////////////////////////////////////////////////////////////
 // PortDirection tests - covers init, find, isAnyInput, isAnyOutput,
 // isAnyTristate, isPowerGround, and all identity predicates
