@@ -115,7 +115,7 @@ parseLibertyStream(std::istream *stream,
   }
   else {
     LibertyParser reader(filename, library_visitor, report);
-    LibertyScanner scanner(&input, filename, &reader, report);
+    LibertyScanner scanner(&input, filename, report);
     LibertyParse parser(&scanner, &reader);
     parser.parse();
   }
@@ -146,14 +146,9 @@ LibertyParser::LibertyParser(std::string_view filename,
 {
 }
 
-void
-LibertyParser::setFilename(std::string_view filename)
-{
-  filename_ = filename;
-}
-
 LibertyDefine *
 LibertyParser::makeDefine(const LibertyAttrValueSeq *values,
+                          std::string_view filename,
                           int line)
 {
   LibertyDefine *define = nullptr;
@@ -171,7 +166,7 @@ LibertyParser::makeDefine(const LibertyAttrValueSeq *values,
     delete values;
   }
   else
-    report_->fileWarn(24, filename_, line,
+    report_->fileWarn(24, filename, line,
                       "define does not have three arguments.");
   return define;
 }
@@ -209,16 +204,35 @@ LibertyParser::groupType(const std::string &group_type_name)
     return LibertyGroupType::unknown;
 }
 
+const char *
+LibertyParser::internFilename(std::string_view filename)
+{
+  const char *interned = nullptr;
+  if (!filename.empty()) {
+    if (filename == filename_)
+      interned = filename_.c_str();
+    else {
+      auto it = filenames_.find(filename);
+      if (it == filenames_.end())
+        it = filenames_.emplace(filename).first;
+      interned = it->c_str();
+    }
+  }
+  return interned;
+}
+
 void
 LibertyParser::groupBegin(std::string &&type,
                           LibertyAttrValueSeq *params,
-                          int line)
+                          int line,
+                          std::string_view filename)
 {
   LibertyGroup *group = new LibertyGroup(std::move(type),
                                          params
                                          ? std::move(*params)
                                          : LibertyAttrValueSeq(),
-                                         line);
+                                         line,
+                                         internFilename(filename));
   delete params;
   LibertyGroup *parent_group = group_stack_.empty() ? nullptr : group_stack_.back();
   group_visitor_->begin(group, parent_group);
@@ -253,10 +267,13 @@ LibertyParser::deleteGroups()
 LibertySimpleAttr *
 LibertyParser::makeSimpleAttr(std::string &&name,
                               LibertyAttrValue *value,
-                              int line)
+                              int line,
+                              std::string_view filename)
 {
   LibertySimpleAttr *attr = new LibertySimpleAttr(std::move(name),
-                                                  std::move(*value), line);
+                                                  std::move(*value),
+                                                  line,
+                                                  internFilename(filename));
   delete value;
   LibertyGroup *group = this->group();
   group->addAttr(attr);
@@ -270,15 +287,26 @@ LibertyParser::makeComplexAttr(std::string &&name,
                                LibertyAttrValueSeq *values,
                                int line)
 {
+  return makeComplexAttr(std::move(name), values, filename_, line);
+}
+
+LibertyComplexAttr *
+LibertyParser::makeComplexAttr(std::string &&name,
+                               LibertyAttrValueSeq *values,
+                               std::string_view filename,
+                               int line)
+{
   // Defines have the same syntax as complex attributes.
   // Detect and convert them.
   if (name == "define") {
-    makeDefine(values, line);
+    makeDefine(values, filename, line);
     return nullptr;  // Define is not a complex attr; already added to group
   }
   else {
     LibertyComplexAttr *attr = new LibertyComplexAttr(std::move(name),
-                                                      std::move(*values), line);
+                                                      std::move(*values),
+                                                      line,
+                                                      internFilename(filename));
     delete values;
     LibertyGroup *group = this->group();
     group->addAttr(attr);
@@ -323,19 +351,32 @@ LibertyParser::makeAttrValueFloatSeq(std::vector<float> &&values)
 
 LibertyScanner::LibertyScanner(std::istream *stream,
                                std::string_view filename,
-                               LibertyParser *reader,
                                Report *report) :
   yyFlexLexer(stream),
   stream_(stream),
   filename_(filename),
-  reader_(reader),
-  report_(report)
+  report_(report),
+  filename_ptr_(internFilename(filename_))
 {
 }
 
-bool
-LibertyScanner::includeBegin()
+LibertyScanner::~LibertyScanner()
 {
+  if (stream_prev_)
+    delete stream_;
+}
+
+std::string *
+LibertyScanner::internFilename(std::string_view filename)
+{
+  filenames_.emplace_back(filename);
+  return &filenames_.back();
+}
+
+bool
+LibertyScanner::includeBegin(LibertyParse::location_type *loc)
+{
+  bool opened = false;
   if (stream_prev_ != nullptr)
     error("nested include_file's are not supported");
   else {
@@ -346,18 +387,21 @@ LibertyScanner::includeBegin()
       std::string filename = matches[1].str();
       gzstream::igzstream *stream = new gzstream::igzstream(filename.c_str());
       if (stream->is_open()) {
+        lineno_prev_ = yylineno;
         yypush_buffer_state(yy_create_buffer(stream, 16384));
+        yylineno = 1;
 
         filename_prev_ = filename_;
         stream_prev_ = stream_;
+        loc_prev_ = *loc;
 
         filename_ = filename;
-        reader_->setFilename(filename);
         stream_ = stream;
-        return true;
+        loc->initialize(internFilename(filename_));
+        opened = true;
       }
       else {
-        report_->fileWarn(25, filename_, yylineno,
+        report_->fileWarn(25, filename_, loc->begin.line,
                           "cannot open include file {}.", filename);
         delete stream;
       }
@@ -365,19 +409,21 @@ LibertyScanner::includeBegin()
     else
       error("include_file syntax error.");
   }
-  return false;
+  return opened;
 }
 
 void
-LibertyScanner::fileEnd()
+LibertyScanner::fileEnd(LibertyParse::location_type *loc)
 {
   if (stream_prev_)
     delete stream_;
   stream_ = stream_prev_;
   filename_ = filename_prev_;
   stream_prev_ = nullptr;
+  *loc = loc_prev_;
 
   yypop_buffer_state();
+  yylineno = lineno_prev_;
 }
 
 void
@@ -390,9 +436,11 @@ LibertyScanner::error(const char *msg)
 
 LibertyGroup::LibertyGroup(std::string type,
                            LibertyAttrValueSeq params,
-                           int line) :
+                           int line,
+                           const char *filename) :
   type_(std::move(type)),
   params_(std::move(params)),
+  filename_(filename),
   line_(line)
 {
 }
@@ -619,8 +667,10 @@ LibertyGroup::findAttrInt(std::string_view attr_name,
 
 LibertySimpleAttr::LibertySimpleAttr(std::string &&name,
                                      LibertyAttrValue value,
-                                     int line) :
+                                     int line,
+                                     const char *filename) :
   name_(std::move(name)),
+  filename_(filename),
   line_(line),
   value_(std::move(value))
 {
@@ -630,9 +680,11 @@ LibertySimpleAttr::LibertySimpleAttr(std::string &&name,
 
 LibertyComplexAttr::LibertyComplexAttr(std::string &&name,
                                        LibertyAttrValueSeq values,
-                                       int line) :
+                                       int line,
+                                       const char *filename) :
   name_(std::move(name)),
   values_(std::move(values)),
+  filename_(filename),
   line_(line)
 {
 }

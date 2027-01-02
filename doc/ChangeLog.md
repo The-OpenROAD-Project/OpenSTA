@@ -11,6 +11,12 @@ and timing checks reflect the updated clock slew instead of keeping stale
 values. Existing flows that call these commands after delay calculation may
 observe different reported delays, slacks, and timing checks.
 
+## 2026/12/26
+
+Liberty parser and reader warnings and errors around `include_file` directives
+now report the originating filename and per-file line number instead of shifting
+at include boundaries or carrying line counts across included files.
+
 ## 2026/12/18
 
 The read_saif command now annotates activities from `(PORT ...)` sections

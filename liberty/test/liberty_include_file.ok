@@ -1,0 +1,6 @@
+Warning 24: liberty_include_file_outer.lib line 4, define does not have three arguments.
+Warning 24: liberty_include_file_child.lib line 3, define does not have three arguments.
+Warning 24: liberty_include_file_outer.lib line 6, define does not have three arguments.
+Warning 25: liberty_include_file_outer.lib line 8, cannot open include file liberty_include_file_missing.lib.
+inc_outer/INC_CELL
+inc_outer/MAIN_CELL

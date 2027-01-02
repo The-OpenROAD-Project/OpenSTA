@@ -30,6 +30,7 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <unordered_map>
 
@@ -59,8 +60,7 @@ class OutputWaveform;
 using LibraryGroupVisitor = void (LibertyReader::*)(const LibertyGroup *group,
                                                     LibertyGroup *parent_group);
 using LibraryGroupVisitorMap = std::unordered_map<std::string, LibraryGroupVisitor>;
-using LibertyPortGroupMap = std::map<const LibertyGroup*, LibertyPortSeq,
-                                     LibertyGroupLineLess>;
+using LibertyPortGroupSeq = std::vector<std::pair<const LibertyGroup*, LibertyPortSeq>>;
 using OutputWaveformSeq = std::vector<OutputWaveform>;
 
 // Timing group attributes most timing groups do not have.
@@ -68,9 +68,11 @@ class PendingTimingRare
 {
 public:
   std::string when;
+  const char *when_filename{nullptr};
   int when_line{0};
   bool has_related_output_pin{false};
   std::string related_output_pin;
+  const char *related_output_pin_filename{nullptr};
   int related_output_pin_line{0};
   StringSeq related_bus_pins;
 };
@@ -81,6 +83,7 @@ class PendingTiming
 public:
   TimingArcAttrsPtr attrs;
   StringSeq related_pins;
+  const char *filename{nullptr};
   int line{0};
   std::unique_ptr<PendingTimingRare> rare;
 };
@@ -154,7 +157,8 @@ protected:
                       LibertyPort *related_output_port,
                       const StringSeq &related_port_names,
                       const StringSeq &related_bus_names,
-                      int line);
+                      int line,
+                      const char *filename = nullptr);
   void readTimingSdfConds(const LibertyGroup *timing_group,
                           TimingArcAttrs &timing_attrs);
 
@@ -214,23 +218,23 @@ protected:
   void readCell(LibertyCell *cell,
                 const LibertyGroup *cell_group);
   void readScaledCell(const LibertyGroup *scaled_cell_group);
-  LibertyPortGroupMap makeCellPorts(LibertyCell *cell,
+  LibertyPortGroupSeq makeCellPorts(LibertyCell *cell,
                                     const LibertyGroup *cell_group);
   void makePinPort(LibertyCell *cell,
                    const LibertyGroup *pin_group,
-                   LibertyPortGroupMap &port_group_map);
+                   LibertyPortGroupSeq &port_group_map);
   void makeBusPort(LibertyCell *cell,
                    const LibertyGroup *bus_group,
-                   LibertyPortGroupMap &port_group_map);
+                   LibertyPortGroupSeq &port_group_map);
   void makeBusPinPorts(LibertyCell *cell,
                        const LibertyGroup *bus_group,
-                       LibertyPortGroupMap &port_group_map);
+                       LibertyPortGroupSeq &port_group_map);
   void makeBundlePort(LibertyCell *cell,
                       const LibertyGroup *bundle_group,
-                      LibertyPortGroupMap &port_group_map);
+                      LibertyPortGroupSeq &port_group_map);
   void makeBundlePinPorts(LibertyCell *cell,
                           const LibertyGroup *bundle_group,
-                          LibertyPortGroupMap &port_group_map);
+                          LibertyPortGroupSeq &port_group_map);
   void makePgPinPort(LibertyCell *cell,
                      const LibertyGroup *pg_pin_group);
   LibertyPort *makePort(LibertyCell *cell,
@@ -407,7 +411,8 @@ protected:
                       LibertyPort *related_out_port,
                       bool one_to_one,
                       const TimingArcAttrsPtr &timing_attrs,
-                      int timing_line);
+                      int timing_line,
+                      const char *timing_filename = nullptr);
   void makeTimingArcs(LibertyCell *cell,
                       LibertyPort *to_port,
                       LibertyPort *related_out_port,
@@ -461,7 +466,8 @@ protected:
                                std::string_view port_name_attr);
   LibertyPort *findLibertyPort(LibertyCell *cell,
                                const std::string &port_name,
-                               int line);
+                               int line,
+                               const char *filename = nullptr);
   LibertyPortSeq findLibertyPorts(LibertyCell *cell,
                                   const LibertyGroup *group,
                                   std::string_view port_name_attr);
@@ -499,7 +505,8 @@ protected:
 
   FloatSeq parseFloatList(const std::string &float_list,
                           float scale,
-                          int line);
+                          int line,
+                          const char *filename = nullptr);
   TableAxisPtr makeAxis(int index,
                         const LibertyGroup *group);
   FloatSeq readFloatSeq(const LibertyComplexAttr *attr,
@@ -510,14 +517,20 @@ protected:
   FuncExpr *parseFunc(std::string_view func,
                       std::string_view attr_name,
                       const LibertyCell *cell,
-                      int line);
+                      int line,
+                      const char *filename = nullptr);
+  std::string_view nodeFilename(const char *filename) const
+  {
+    return filename ? std::string_view(filename) : filename_;
+  }
   template <typename... Args>
   void warn(int id,
             const LibertyGroup *group,
             std::string_view fmt,
             Args &&...args) const
   {
-    report_->fileWarn(id, filename_, group->line(), fmt, std::forward<Args>(args)...);
+    report_->fileWarn(id, nodeFilename(group->filename()), group->line(),
+                      fmt, std::forward<Args>(args)...);
   }
   template <typename... Args>
   void warn(int id,
@@ -525,7 +538,8 @@ protected:
             std::string_view fmt,
             Args &&...args) const
   {
-    report_->fileWarn(id, filename_, attr->line(), fmt, std::forward<Args>(args)...);
+    report_->fileWarn(id, nodeFilename(attr->filename()), attr->line(),
+                      fmt, std::forward<Args>(args)...);
   }
   template <typename... Args>
   void warn(int id,
@@ -533,7 +547,17 @@ protected:
             std::string_view fmt,
             Args &&...args) const
   {
-    report_->fileWarn(id, filename_, attr->line(), fmt, std::forward<Args>(args)...);
+    report_->fileWarn(id, nodeFilename(attr->filename()), attr->line(),
+                      fmt, std::forward<Args>(args)...);
+  }
+  template <typename... Args>
+  void warn(int id,
+            std::string_view filename,
+            int line,
+            std::string_view fmt,
+            Args &&...args) const
+  {
+    report_->fileWarn(id, filename, line, fmt, std::forward<Args>(args)...);
   }
   template <typename... Args>
   void warn(int id,
@@ -549,8 +573,8 @@ protected:
                 std::string_view fmt,
                 Args &&...args) const
   {
-    report_->fileError(id, filename_, group->line(), fmt,
-                      std::forward<Args>(args)...);
+    report_->fileError(id, nodeFilename(group->filename()), group->line(), fmt,
+                       std::forward<Args>(args)...);
   }
   template <typename... Args>
   void error(int id,
@@ -558,8 +582,8 @@ protected:
                 std::string_view fmt,
                 Args &&...args) const
   {
-    report_->fileError(id, filename_, attr->line(), fmt,
-                      std::forward<Args>(args)...);
+    report_->fileError(id, nodeFilename(attr->filename()), attr->line(), fmt,
+                       std::forward<Args>(args)...);
   }
   template <typename... Args>
   void error(int id,
@@ -567,8 +591,8 @@ protected:
                 std::string_view fmt,
                 Args &&...args) const
   {
-    report_->fileError(id, filename_, attr->line(), fmt,
-                      std::forward<Args>(args)...);
+    report_->fileError(id, nodeFilename(attr->filename()), attr->line(), fmt,
+                       std::forward<Args>(args)...);
   }
 
   std::string_view filename_;
@@ -611,7 +635,8 @@ public:
   PortNameBitIterator(LibertyCell *cell,
                       std::string_view port_name,
                       LibertyReader *visitor,
-                      int line);
+                      int line,
+                      std::string_view filename = {});
   ~PortNameBitIterator() override;
   bool hasNext() override;
   LibertyPort *next() override;
@@ -623,6 +648,7 @@ protected:
   void init(std::string_view port_name);
   LibertyCell *cell_;
   LibertyReader *visitor_;
+  std::string_view filename_;
   int line_;
   LibertyPort *port_{nullptr};
   LibertyPortMemberIterator *bit_iterator_{nullptr};

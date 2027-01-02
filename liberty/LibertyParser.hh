@@ -25,10 +25,11 @@
 #pragma once
 
 #include <functional>
-#include <string_view>
-#include <vector>
 #include <map>
+#include <set>
+#include <string_view>
 #include <utility>
+#include <vector>
 
 #include "Zlib.hh"
 #include "StringUtil.hh"
@@ -68,26 +69,32 @@ public:
                 LibertyGroupVisitor *library_visitor,
                 Report *report);
   const std::string &filename() const { return filename_; }
-  void setFilename(std::string_view filename);
   Report *report() const { return report_; }
   LibertyDefine *makeDefine(const LibertyAttrValueSeq *values,
-                           int line);
+                            std::string_view filename,
+                            int line);
   LibertyAttrType attrValueType(const std::string &value_type_name);
   LibertyGroupType groupType(const std::string &group_type_name);
   void groupBegin(std::string &&type,
                   LibertyAttrValueSeq *params,
-                  int line);
+                  int line,
+                  std::string_view filename = {});
   LibertyGroup *groupEnd();
   LibertyGroup *group();
   void deleteGroups();
   // OpenROAD fork: binary liberty support.
   LibertySimpleAttr *makeSimpleAttr(std::string &&name,
                                     LibertyAttrValue *value,
-                                    int line);
+                                    int line,
+                                    std::string_view filename = {});
   // OpenROAD fork: binary liberty support.
   LibertyComplexAttr *makeComplexAttr(std::string &&name,
-                                     LibertyAttrValueSeq *values,
-                                     int line);
+                                      LibertyAttrValueSeq *values,
+                                      int line);
+  LibertyComplexAttr *makeComplexAttr(std::string &&name,
+                                      LibertyAttrValueSeq *values,
+                                      std::string_view filename,
+                                      int line);
   LibertyAttrValue *makeAttrValueString(std::string &&value);
   LibertyAttrValue *makeAttrValueFloat(float value);
   // OpenROAD fork: binary liberty support.
@@ -97,7 +104,10 @@ public:
                                 int line);
 
 private:
+  const char *internFilename(std::string_view filename);
+
   std::string filename_;
+  std::set<std::string, std::less<>> filenames_;
   LibertyGroupVisitor *group_visitor_;
   Report *report_;
   LibertyGroupSeq group_stack_;
@@ -134,7 +144,8 @@ class LibertyGroup
 public:
   LibertyGroup(std::string type,
                LibertyAttrValueSeq params,
-               int line);
+               int line,
+               const char *filename = nullptr);
   ~LibertyGroup();
   void clear();
   bool empty() const;
@@ -145,6 +156,7 @@ public:
   const std::string &firstParam() const;
   bool hasSecondParam() const;
   const std::string &secondParam() const;
+  const char *filename() const { return filename_; }
   int line() const { return line_; }
 
   const LibertyGroupSeq &findSubgroups(std::string_view type) const;
@@ -175,6 +187,7 @@ public:
 protected:
   std::string type_;
   LibertyAttrValueSeq params_;
+  const char *filename_;
   int line_;
 
   LibertySimpleAttrMap simple_attr_map_;
@@ -185,15 +198,6 @@ protected:
   LibertyVariableSeq variables_;
 };
 
-class LibertyGroupLineLess
-{
-public:
-  bool
-  operator()(const LibertyGroup *group1,
-             const LibertyGroup *group2) const {
-    return group1->line() < group2->line();
-  }
-};
 
 // Simple attributes: name : value;
 class LibertySimpleAttr
@@ -201,14 +205,17 @@ class LibertySimpleAttr
 public:
   LibertySimpleAttr(std::string &&name,
                     LibertyAttrValue value,
-                    int line);
+                    int line,
+                    const char *filename = nullptr);
   const std::string &name() const { return name_; }
   const LibertyAttrValue &value() const { return value_; };
   const std::string &stringValue() const { return value_.stringValue(); }
+  const char *filename() const { return filename_; }
   int line() const { return line_; }
 
 private:
   std::string name_;
+  const char *filename_;
   int line_;
   LibertyAttrValue value_;
 };
@@ -220,16 +227,19 @@ class LibertyComplexAttr
 public:
   LibertyComplexAttr(std::string &&name,
                      LibertyAttrValueSeq values,
-                     int line);
+                     int line,
+                     const char *filename = nullptr);
   ~LibertyComplexAttr();
   const std::string &name() const { return name_; }
   const LibertyAttrValue *firstValue() const;
   const LibertyAttrValueSeq &values() const { return values_; }
+  const char *filename() const { return filename_; }
   int line() const { return line_; }
 
 private:
   std::string name_;
   LibertyAttrValueSeq values_;
+  const char *filename_;
   int line_;
 };
 

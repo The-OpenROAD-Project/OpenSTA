@@ -13,6 +13,7 @@ sta_module_tests("liberty"
     equiv_deep
     equiv_map_libs
     func_expr
+    include_file
     leakage_power_deep
     multi_corner
     multi_lib_equiv
