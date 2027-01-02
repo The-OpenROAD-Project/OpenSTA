@@ -27,6 +27,8 @@ sta_cpp_test(TestSearchIncremental)
 sta_cpp_test(TestInvalidVertexQueue)
 # OpenROAD fork: BFS per-worker enqueue buffering.
 sta_cpp_test(TestBfsParallelEnqueue)
+# OpenROAD fork: LibertyCell dont_use property override and handler removal.
+sta_cpp_test(TestProperty)
 
 # Compatibility aggregate target for legacy scripts that still build TestSearch.
 add_custom_target(TestSearch
@@ -39,4 +41,5 @@ add_custom_target(TestSearch
     TestSearchIncremental
     TestInvalidVertexQueue
     TestBfsParallelEnqueue
+    TestProperty
 )
